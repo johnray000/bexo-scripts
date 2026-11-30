@@ -354,15 +354,20 @@ function dashboardP2P_(vivos, okxVivos) {
   // Mapa de calor v2: solo UYU, últimas 8 semanas, USDT por día × hora (8 a 23), ventas y compras por separado.
   var hace56 = new Date(ahora.getTime() - 56 * 864e5);
   var vacio = function () { var m = []; for (var d2 = 0; d2 < 7; d2++) { m.push([]); for (var h2 = 8; h2 <= 23; h2++) m[d2].push(0); } return m; };
-  var mapa = { semanas: 8, venta: vacio(), compra: vacio(), ventaN: vacio(), compraN: vacio(),
+  // Un mapa por moneda (ruta): UYU primero, después las demás por volumen. Así se puede seguir si las rutas chicas crecen.
+  var mapa = { semanas: 8, rutas: {}, orden: [],
                ahora: { dia: (+Utilities.formatDate(ahora, zona, 'u')) - 1, hora: +Utilities.formatDate(ahora, zona, 'H') } };
-  ok.filter(function (o) { return o.f >= hace56 && o.mon === 'UYU'; }).forEach(function (o) {
+  var volRuta = {};
+  ok.filter(function (o) { return o.f >= hace56 && o.mon; }).forEach(function (o) {
     var dia = (+Utilities.formatDate(o.f, zona, 'u')) - 1, h = +Utilities.formatDate(o.f, zona, 'H');
-    if (h < 8) return;
+    var r = mapa.rutas[o.mon] || (mapa.rutas[o.mon] = { venta: vacio(), compra: vacio(), ventaN: vacio(), compraN: vacio(), fuera: 0 });
+    volRuta[o.mon] = (volRuta[o.mon] || 0) + o.cant;
+    if (h < 8) { r.fuera++; return; }   // de madrugada: se cuenta aparte
     var k = o.tipo === 'Venta' ? 'venta' : 'compra';
-    mapa[k][dia][h - 8] = dashR_(mapa[k][dia][h - 8] + o.cant);
-    mapa[k + 'N'][dia][h - 8]++;
+    r[k][dia][h - 8] = dashR_(r[k][dia][h - 8] + o.cant);
+    r[k + 'N'][dia][h - 8]++;
   });
+  mapa.orden = Object.keys(mapa.rutas).sort(function (a, b) { return a === 'UYU' ? -1 : b === 'UYU' ? 1 : volRuta[b] - volRuta[a]; });
 
   // Cupo de cuentas UYU (mes actual) y conciliación
   var movs = [];
