@@ -282,6 +282,15 @@ caso('Ganancias: vender 100 USDT a 41 y recomprar a 40 deja 2,5 USDT ese día; l
   igual([d.uyu, d.total, d16.total, g.hoy, g.semanas[0].total, g.semanas[0].trabajados], [2.5, 2.5, 0, 2.5, 2.5, 2], 'ganancia');
 });
 
+caso('30/11: anuncio activo de Bybit en VES aparece (USDT/VES, sin sugerencia); uno pausado en VES no', () => {
+  const r = correr(base, {}, adsBybit(1, [
+    { id: '3', tipo: 'Venta', cripto: 'USDT', fiat: 'VES', precio: 1120, estado: 'activo' },
+    { id: '4', tipo: 'Compra', cripto: 'USDT', fiat: 'ARS', precio: 1450, estado: 'pausado' }]));
+  const v = r.anuncios.filter((a) => a.fiat === 'VES');
+  igual(v.map((a) => [a.ex, a.tipo, a.precio, a.accion, a.estado, a.nuevo]), [['Bybit', 'Venta', 1120, 'Info', 'activo', null]], 'VES');
+  igual(r.anuncios.filter((a) => a.fiat === 'ARS').length, 0, 'ARS pausado');
+});
+
 let bien = 0;
 casos.forEach(([nombre, f]) => {
   try { f(); bien++; console.log('BIEN', nombre); } catch (e) { console.log('MAL ', nombre, '\n     ', e.message); }

@@ -572,14 +572,15 @@ td.n,th.n{text-align:right}
         : a.accion === 'Bajar' ? '<span class="pill p-down">▼ Bajar</span>'
         : a.accion === 'No sé' ? '<span class="pill p-warn">No sé</span>'
         : a.accion === 'Pausado' ? '<span class="pill p-off">Pausado</span>'
-        : a.accion === 'Revisar' ? '<span class="pill p-bad">Revisar</span>' : '<span class="pill p-off">Mantener</span>';
+        : a.accion === 'Revisar' ? '<span class="pill p-bad">Revisar</span>'
+        : a.accion === 'Info' ? '<span class="pill p-off">—</span>' : '<span class="pill p-off">Mantener</span>';
       // Última orden, chica y en su propia línea: "⏱ 45 h" (el detalle completo queda en el tooltip).
       var hace = '<span class="ult" title="' + (a.minUltima == null ? 'Sin órdenes en los últimos 7 días' : 'Última orden hace ' + hAbrev(a.minUltima)) + '">⏱ ' + hAbrev(a.minUltima) + '</span>';
       var vivoBin = a.puesto && (a.fuente === 'vivo' || a.estado === 'activo')
         ? '<span class="ult">puesto ' + a.puesto + (a.total ? ' de ' + a.total + (a.completo === false ? '+' : '') : '') + (a.mejor ? ' · mejor otro ' + n(a.mejor, 2) : '') + '</span>' : '';
       var punto = enLinea(a) ? '<span class="punto" title="Activo' + (a.estadoHace != null ? ' (dato de hace ' + (a.estadoHace < 1 ? 'menos de 1 h' : Math.round(a.estadoHace) + ' h') + ')' : '') + '"></span>' : '';
       return '<tr class="' + (compra ? 'r-buy' : 'r-sell') + (off ? ' r-off' : '') + '"><td><div class="anu">' + (punto || '<span class="punto vacio"></span>') + '<span class="tag ' + (compra ? 't-buy">Compra' : 't-sell">Venta') +
-        '</span><b>' + esc(a.ex) + '</b>&nbsp;<span class="par">' + esc(a.cripto || 'USDT') + '/UYU</span></div>' +
+        '</span><b>' + esc(a.ex) + '</b>&nbsp;<span class="par">' + esc(a.cripto || 'USDT') + '/' + esc(a.fiat || 'UYU') + '</span></div>' +
         '<div class="anu-sub">' + hace + vivoBin + '</div></td>' +
         '<td class="n">' + n(a.precio, 2) + '</td><td>' + pill + '</td><td class="n">' + (a.nuevo == null ? '—' : n(a.nuevo, 2)) + '</td>' +
         '<td class="note">' + esc(a.porque) + '</td></tr>';

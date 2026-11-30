@@ -328,6 +328,25 @@ function dashboardP2P_(vivos, okxVivos) {
              mejor: a.mejor || null, metodos: a.metodos || null, cuantos: a.cuantos || null,
              fuente: a.visible ? 'vivo' : a.estado === 'activo' ? 'anuncio' : 'orden', estado: a.estado || null, estadoHace: a.estadoHace || null };
   }).sort(function (a, b) { return (a.tipo === b.tipo ? 0 : a.tipo === 'Compra' ? -1 : 1) || a.ex.localeCompare(b.ex); });
+  // Anuncios en otras monedas (VES, ARS…): se muestran para que sepas que están prendidos, pero sin sugerencia de precio
+  // (la cuenta de cuánto debés y el techo son de UYU). Hoy solo Bybit dice qué anuncios tenés activos en otras monedas.
+  if (bybitAds && Array.isArray(bybitAds.lista) && bybitHace !== null && bybitHace < 6) {
+    var otras = {};
+    bybitAds.lista.forEach(function (x) {
+      if (!x.fiat || x.fiat === 'UYU' || x.estado !== 'activo') return;
+      var k = x.tipo + '|' + x.cripto + '|' + x.fiat;
+      if (!otras[k]) otras[k] = x;
+    });
+    Object.keys(otras).forEach(function (k) {
+      var x = otras[k];
+      var ult = ords.filter(function (o) { return o.ex === 'Bybit' && o.mon === x.fiat && o.tipo === x.tipo && o.cripto === x.cripto && o.estado !== 'Cancelada'; })
+        .sort(function (a, b) { return b.f - a.f; })[0];
+      var min = ult && ult.f >= hace7 ? Math.round((ahora - ult.f) / 60000) : null;
+      anuncios.push({ ex: 'Bybit', tipo: x.tipo, cripto: x.cripto, fiat: x.fiat, precio: dashR_(+x.precio), accion: 'Info', nuevo: null,
+        porque: 'Activo. En ' + x.fiat + ' no te sugiero precio: la cuenta de lo que debés es de UYU.',
+        minUltima: min, hoy: 0, vivo: true, fuente: 'anuncio', estado: 'activo', estadoHace: Math.round(bybitHace * 10) / 10 });
+    });
+  }
 
   // Rutas
   var ultimas = function (filtro, n) {
