@@ -210,6 +210,19 @@ def probar_okx():
         for i, a in enumerate(lista[:15], 1):
             marca = '  <- vos' if OKX_APODO and str(a.get('nickName') or '').strip().casefold() == OKX_APODO.casefold() else ''
             print(f"  {i:>2}. {a.get('price')}  {a.get('nickName')}{marca}")
+    # Resumen de todos los listados que revisa (VES, ARS, BTC, ETH): si estás y en qué puesto.
+    yo = (OKX_APODO or '').casefold()
+    print('Tus anuncios en los otros listados de OKX:')
+    for fiat in ('UYU', 'VES', 'ARS'):
+        for cripto in ('USDT', 'USDC', 'BTC', 'ETH'):
+            for tipo, lado in (('Venta', 'sell'), ('Compra', 'buy')):
+                try:
+                    lista = libro_okx(cripto, lado, fiat.lower())
+                except Exception as e:  # noqa: BLE001
+                    print(f'  {tipo} {cripto}/{fiat}: NO RESPONDE ({str(e)[:60]})')
+                    continue
+                pos = [i for i, a in enumerate(lista, 1) if str(a.get('nickName') or '').strip().casefold() == yo]
+                print(f'  {tipo} {cripto}/{fiat}: {len(lista)} anuncios' + (f' · vos en el puesto {pos[0]}' if pos else ''))
 
 
 def actualizar(okx=False):
