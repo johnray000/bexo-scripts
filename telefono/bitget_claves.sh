@@ -2,7 +2,7 @@
 # Guarda las claves de la API de Bitget sin editar archivos y corre la prueba:
 #   sh ~/bexo-scripts/telefono/bitget_claves.sh
 # Pide las 3 claves de a una (se pegan con toque largo → Pegar), las guarda en ~/.subir-ordenes.env
-# reemplazando las anteriores si había, y después corre bitget_probar.py.
+# reemplazando las anteriores si había, y después corre bitget_hitos.py --probar.
 ENV=~/.subir-ordenes.env
 touch "$ENV"
 
@@ -25,4 +25,4 @@ printf 'BITGET_KEY=%s\nBITGET_SECRET=%s\nBITGET_PASSPHRASE=%s\n' "$KEY" "$SECRET
 mv "$ENV.tmp" "$ENV"
 chmod 600 "$ENV"
 echo "✅ Claves guardadas. Probando Bitget…"
-python ~/bexo-scripts/bitget_probar.py
+python ~/bexo-scripts/bitget_hitos.py --probar

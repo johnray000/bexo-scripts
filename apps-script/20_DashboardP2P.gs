@@ -497,8 +497,8 @@ function dashboardP2P_(vivos, okxVivos) {
 }
 
 /**
- * Hitos para habilitar anuncios en Bitget. No hay API de Bitget: la hoja Bitget_Hitos la completa Claude cuando john
- * le manda la captura del cartel "No se puede crear el anuncio". Se usa la última fila con datos.
+ * Hitos para habilitar anuncios en Bitget. La hoja Bitget_Hitos la llena sola bitget_hitos.py desde el teléfono
+ * (API de Bitget, cada 4 horas con telefono/subir.sh), vía doPost → recibirBitgetHitos_. Se usa la última fila con datos.
  * Columnas: Fecha | Órdenes completadas | Usuarios únicos | Tasa de finalización % | Volumen neto USDT | Alta de la cuenta
  */
 function dashBitget_(zona) {
@@ -548,4 +548,43 @@ function dashRemesas_(pArs, pVes, vesSemana) {
     semanaUSDT: Math.round(vesSemana),
     gananciaUSDT: real && neta ? Math.round(vesSemana * (1 - neta / real)) : null
   };
+}
+
+/**
+ * doPost {bitgetHitos: {ordenes, usuarios, tasa, volumen, alta (ms)}, token}: lo manda bitget_hitos.py.
+ * Una fila por día: si la última es de hoy, la pisa (así la hoja no crece cada 4 horas).
+ */
+function recibirBitgetHitos_(data) {
+  var salida = function (obj) {
+    return ContentService.createTextOutput(JSON.stringify(obj)).setMimeType(ContentService.MimeType.JSON);
+  };
+  var token = PropertiesService.getScriptProperties().getProperty('ORDENES_TOKEN');
+  if (!token || data.token !== token) return salida({ error: 'no autorizado' });
+  var h = data.bitgetHitos || {};
+  var lock = LockService.getScriptLock();
+  try {
+    lock.waitLock(30000);
+    var ss = SpreadsheetApp.getActiveSpreadsheet();
+    var sh = ss.getSheetByName('Bitget_Hitos');
+    if (!sh) {
+      sh = ss.insertSheet('Bitget_Hitos');
+      sh.appendRow(['Fecha', 'Órdenes completadas', 'Usuarios únicos', 'Tasa de finalización %', 'Volumen neto USDT', 'Alta de la cuenta']);
+      sh.getRange('A1:F1').setFontWeight('bold');
+    }
+    var ahora = new Date(), zona = Session.getScriptTimeZone();
+    var fila = [ahora, Number(h.ordenes) || 0, Number(h.usuarios) || 0, Number(h.tasa) || 0, Number(h.volumen) || 0,
+                h.alta ? new Date(Number(h.alta)) : ''];
+    var ult = sh.getLastRow(), donde = ult + 1;
+    if (ult >= 2) {
+      var f = sh.getRange(ult, 1).getValue();
+      if (f instanceof Date && Utilities.formatDate(f, zona, 'yyyy-MM-dd') === Utilities.formatDate(ahora, zona, 'yyyy-MM-dd')) donde = ult;
+    }
+    sh.getRange(donde, 1, 1, 6).setValues([fila]);
+    return salida({ ok: true, fila: donde });
+  } catch (e) {
+    logError_('recibirBitgetHitos_', e.message || e);
+    return salida({ error: String(e.message || e) });
+  } finally {
+    lock.releaseLock();
+  }
 }
