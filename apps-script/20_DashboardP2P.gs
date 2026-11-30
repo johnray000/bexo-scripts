@@ -356,7 +356,7 @@ function dashboardP2P_(vivos, okxVivos) {
   Object.keys(okxVivos || {}).forEach(function (g) {
     var p3 = g.split('|'), v = okxVivos[g] || {};
     if (p3.length < 3 || !v.visible) return;
-    otraFila('OKX', p3[0], p3[1], p3[2], v.precio, 0, { puesto: v.puesto || null, total: v.total || null, mejor: v.mejor || null });
+    otraFila('OKX', p3[0], p3[1], p3[2], v.precio, (+v.haceMin || 0) / 60, { puesto: v.puesto || null, total: v.total || null, mejor: v.mejor || null });
   });
 
   // Rutas
