@@ -273,6 +273,14 @@ caso('Clientes: quien manda cada ~5 días y hace 12 que no aparece sale en "les 
   igual(r.semana.reduce((a, b) => a + b, 0), 80000 + 100000 + 40000 + 30000, 'pesos por día de semana');
 });
 
+caso('Ganancias: vender 100 USDT a 41 y recomprar a 40 deja 2,5 USDT ese día; la compra sola no suma', () => {
+  const filas = [F('Binance', '16/11/2026 10:00', 'Compra', 'USDT', 100, 'UYU', 4000, 40),
+                 F('Binance', '17/11/2026 12:00', 'Venta', 'USDT', 100, 'UYU', 4100, 41)];
+  const g = correr(filas, {}).ganancias;
+  const d = g.ultimos.filter((x) => x.f === '17/11')[0], d16 = g.ultimos.filter((x) => x.f === '16/11')[0];
+  igual([d.uyu, d.total, d16.total, g.hoy, g.semanas[0].total, g.semanas[0].trabajados], [2.5, 2.5, 0, 2.5, 2.5, 2], 'ganancia');
+});
+
 let bien = 0;
 casos.forEach(([nombre, f]) => {
   try { f(); bien++; console.log('BIEN', nombre); } catch (e) { console.log('MAL ', nombre, '\n     ', e.message); }

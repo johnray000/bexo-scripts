@@ -429,7 +429,13 @@ function dashboardP2P_(vivos, okxVivos) {
   }).sort(function (a, b) { return (b.entro + b.salio) - (a.entro + a.salio); });
   var sinMoneda = ok.filter(function (o) { return o.f >= desde && !o.mon; });
   // Cómo va cada vuelta: arbitraje por moneda y remesas de clientes BEXO (ver 24_RemesasBrujula.gs).
-  var clasif = dashClasificarRemesas_(ok, desde, dashLeerClientesRemesa_(desde, ahora), dashLeerTasasNeta_());
+  var tasasNeta = dashLeerTasasNeta_();
+  var clasif = dashClasificarRemesas_(ok, desde, dashLeerClientesRemesa_(desde, ahora), tasasNeta);
+  // Ganancias: clasifica las últimas 7 semanas (no solo el ciclo) para saber qué venta fue remesa.
+  var desdeGan = new Date(ahora.getTime() - 49 * 864e5);
+  var clasifGan = desdeGan < desde ? dashClasificarRemesas_(ok, desdeGan, dashLeerClientesRemesa_(desdeGan, ahora), tasasNeta) : clasif;
+  var ganancias = null;
+  try { ganancias = dashGanancias_(ok, ahora, zona, desde, clasifGan.esRemesa, tasasNeta); } catch (e) { logError_('dashGanancias_', e.message || e); }
   var vueltas = clasif.vueltas;
   if (clasif.aviso) avisos.push({ nivel: 'warn', texto: clasif.aviso });
   if (errMovs) avisos.push({ nivel: 'bad', texto: 'No pude leer Movs UY: ' + errMovs });
@@ -474,6 +480,7 @@ function dashboardP2P_(vivos, okxVivos) {
     calor: calor,
     mapa: mapa,
     clientes: dashClientesBexo_(ahora, zona),
+    ganancias: ganancias,
     cupo: { limite: DASH_CUPO_CUENTA, cuentas: cupo },
     cargadas: cargadas,
     subidas: subidas,

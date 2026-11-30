@@ -122,6 +122,16 @@ td.n,th.n{text-align:right}
 .rueda td.pos{color:var(--ok)}.rueda td.neg{color:var(--bad)}
 @media (max-width:700px){.rueda th:nth-child(n+5),.rueda td:nth-child(n+5){display:none}.rueda th,.rueda td{padding:7px 4px}}
 .hm-c{aspect-ratio:auto;height:24px}
+:root{--g-uyu:#3fb950;--g-rem:#58a6ff;--g-otr:#d29922}
+.cli-kpis.gan-kpis{grid-template-columns:repeat(3,minmax(0,1fr))}.gan-kpis .up{color:var(--ok);font-size:12px;font-weight:600}.gan-kpis .down{color:var(--bad);font-size:12px;font-weight:600}
+.gbars{display:flex;align-items:flex-end;gap:6px;height:170px;border-bottom:1px solid var(--line);padding-top:4px}
+.gb{flex:1;min-width:0;height:100%;display:flex;flex-direction:column;justify-content:flex-end;align-items:stretch;position:relative;cursor:default}
+.gb i{display:block;width:100%}.gb i:first-of-type{border-radius:3px 3px 0 0}
+.gb .t{font-size:10.5px;color:var(--mut);text-align:center;margin-bottom:3px;font-variant-numeric:tabular-nums}.gb .t.neg{color:var(--bad)}
+.gb .x{position:absolute;bottom:-19px;left:0;right:0;text-align:center;font-size:10px;color:var(--mut);white-space:nowrap}
+.gb.hoy .x{color:var(--tx);font-weight:700}.gb.off .x{opacity:.5}
+.gan-leg{font-size:11.5px;color:var(--mut);margin-top:26px}.gan-leg i{display:inline-block;width:9px;height:9px;border-radius:2px;margin:0 4px 0 12px}.gan-leg i:first-child{margin-left:0}
+@media (max-width:560px){.cli-kpis.gan-kpis{grid-template-columns:1fr 1fr 1fr;gap:6px}.gan-kpis b{font-size:16px}.gan-kpis span{font-size:10.5px}.gb .x .dn{display:none}.gbars{gap:3px;height:140px}.gb .t{font-size:8.5px}.gb .x{font-size:8.5px}}
 .cli{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);gap:22px}
 .cli h3{font-size:12px;font-weight:600;color:var(--mut);text-transform:uppercase;letter-spacing:.04em;margin:0 0 8px}
 .falta{display:flex;justify-content:space-between;gap:10px;padding:8px 0;border-top:1px solid var(--line)}
@@ -260,6 +270,14 @@ td.n,th.n{text-align:right}
     <div class="routes4" id="rutas"></div>
   </div>
 
+  <div class="card" id="ganCard" style="margin-bottom:14px">
+    <h2>Ganancias <span>últimos 14 días · en USDT</span></h2>
+    <div class="cli-kpis gan-kpis" id="ganKpis"></div>
+    <div class="gbars" id="ganBars"></div>
+    <div class="leg gan-leg"><i style="background:var(--g-uyu)"></i>Arbitraje UYU<i style="background:var(--g-rem)"></i>Remesas<i style="background:var(--g-otr)"></i>Otros arbitrajes</div>
+    <div class="legend" id="ganLeyenda"></div>
+  </div>
+
   <div class="grid row3">
     <div class="card" style="grid-column:span 2">
       <h2>Cuándo se llenan las órdenes <span class="hm-tabs"><button class="chip on" type="button" data-k="venta">Ventas</button><button class="chip" type="button" data-k="compra">Compras</button></span></h2>
@@ -358,6 +376,33 @@ td.n,th.n{text-align:right}
   // ---------- Mapa de calor: USDT en UYU por día × hora, ventas o compras ----------
   var MAPA = null, MAPA_K = 'venta', MAPA_R = 'UYU';
   try { MAPA_K = localStorage.getItem('brujulaMapa') || 'venta'; MAPA_R = localStorage.getItem('brujulaRuta') || 'UYU'; } catch (e) {}
+  function pintarGanancias(g) {
+    var card = $('ganCard');
+    if (!g) { card.style.display = 'none'; return; }
+    card.style.display = '';
+    var sem = g.semanas || [], esta = sem[0] || {}, pasada = sem[1] || {};
+    var var_ = pasada.total > 0 ? Math.round((esta.total / pasada.total - 1) * 100) : null;
+    // la semana en curso todavía no terminó: se compara contra la pasada hasta el mismo día
+    var diasEsta = (esta.dias || []).length, pasadaIgual = (pasada.dias || []).slice(0, diasEsta).reduce(function (a, x) { return a + x.total; }, 0);
+    var_ = pasadaIgual > 0 ? Math.round((esta.total / pasadaIgual - 1) * 100) : null;
+    $('ganKpis').innerHTML = '<div><b>' + n(g.hoy, 1) + '</b><span>hoy</span></div>' +
+      '<div><b>' + n(esta.total, 0) + (var_ != null ? ' <span class="' + (var_ >= 0 ? 'up' : 'down') + '">' + (var_ >= 0 ? '▲ ' : '▼ ') + Math.abs(var_) + '%</span>' : '') +
+      '</b><span>esta semana <span class="note">vs la pasada al mismo día</span></span></div>' +
+      '<div><b>' + n(g.ciclo, 0) + '</b><span>ciclo (desde ' + esc(g.cicloDesde) + ')</span></div>';
+    var u = g.ultimos || [];
+    var max = Math.max.apply(null, u.map(function (x) { return Math.max(0, x.uyu) + Math.max(0, x.rem) + Math.max(0, x.otros); }).concat([1]));
+    $('ganBars').innerHTML = u.map(function (x, i) {
+      var seg = function (v, c) { return v > 0 ? '<i style="height:' + (v / max * 82) + '%;background:var(' + c + ')"></i>' : ''; };
+      return '<div class="gb' + (i === u.length - 1 ? ' hoy' : '') + (x.trabajado ? '' : ' off') + '" title="' + x.dia + ' ' + x.f + ': ' + n(x.total, 1) +
+        ' USDT · UYU ' + n(x.uyu, 1) + ' · remesas ' + n(x.rem, 1) + ' · otros ' + n(x.otros, 1) + '">' +
+        '<div class="t' + (x.total < 0 ? ' neg' : '') + '">' + (x.trabajado ? n(x.total, 0) : '') + '</div>' +
+        seg(x.otros, '--g-otr') + seg(x.rem, '--g-rem') + seg(x.uyu, '--g-uyu') +
+        '<div class="x">' + (i === u.length - 1 ? 'hoy' : '<span class="dn">' + x.dia.slice(0, 2) + ' </span>' + x.f.slice(0, 2)) + '</div></div>';
+    }).join('');
+    $('ganLeyenda').textContent = 'Estimado: cada venta contra tu precio de recompra de esos días; remesas con la tasa neta.' +
+      (g.sinTasa ? ' ' + g.sinTasa.ordenes + ' ventas de remesa sin tasa (COP, PEN, USD: ' + n(g.sinTasa.usdt, 0) + ' USDT) no suman.' : '');
+  }
+
   function pintarClientes(c) {
     var card = $('cliCard');
     if (!c) { card.style.display = 'none'; return; }
@@ -568,6 +613,7 @@ td.n,th.n{text-align:right}
     MAPA = d.mapa || null;
     pintarMapa();
     pintarClientes(d.clientes || null);
+    pintarGanancias(d.ganancias || null);
 
     var cu = d.cupo || { cuentas: [] };
     $('cupoLim').textContent = n(cu.limite) + ' / mes c/u';
