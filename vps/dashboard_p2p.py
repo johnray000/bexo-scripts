@@ -18,6 +18,7 @@ import base64
 import hmac
 import json
 import os
+import sqlite3
 import threading
 import time
 import urllib.parse
@@ -36,6 +37,9 @@ ULTIMO_PEDIDO = 0
 NTFY_TEMA = os.environ.get('DASH_NTFY_TEMA', '')   # el de ~/.bexo-ntfy del teléfono (opcional)
 TELEFONO = {'pedido': 0}
 OKX_APODO = os.environ.get('DASH_OKX_APODO', '').strip()
+# El radar (otro servicio en este mismo VPS) ya lee los listados de OKX y guarda TUS anuncios en mis_hist.
+# Si está andando, la Brújula lo usa en vez de pedirle a OKX de nuevo (OKX corta con 429 si le piden de más).
+RADAR_DB = os.environ.get('DASH_RADAR_DB', '/opt/radar-p2p/radar.db')
 ESPERADO = 'Basic ' + base64.b64encode(f'{USUARIO}:{CLAVE}'.encode()).decode()
 
 
@@ -157,12 +161,46 @@ def libro_okx(cripto, lado, fiat='uyu'):
     return (res.get('data') or {}).get(lado) or []
 
 
+def anuncios_desde_radar(ex='okexp2p'):
+    """Tus anuncios de un exchange según el radar, fuera de USDT/USDC en UYU: {"Compra|ETH|ARS": {...}} (solo los que
+    aparecen en los 20 primeros de cada listado). None si el radar no está, no anduvo en los últimos 15 min o no se puede leer."""
+    if not os.path.exists(RADAR_DB):
+        return None
+    try:
+        con = sqlite3.connect(f'file:{RADAR_DB}?mode=ro', uri=True, timeout=5)
+        try:
+            ultimo = con.execute('SELECT MAX(ts) FROM ciclos').fetchone()[0]
+            if not ultimo or time.time() - ultimo > 15 * 60:
+                return None
+            filas = con.execute('SELECT k, precio, pos, total, p1, MAX(ts) FROM mis_hist WHERE ts >= ? AND k LIKE ? GROUP BY k',
+                                (ultimo - 5 * 60, ex + '|%')).fetchall()
+        finally:
+            con.close()
+    except Exception as e:  # noqa: BLE001
+        log(f'radar: no pude leer {RADAR_DB}: {e}')
+        return None
+    vivos = {}
+    for k, precio, pos, total, p1, ts in filas:
+        try:
+            _, coin, fiat, lado = k.split('|')
+        except ValueError:
+            continue
+        tipo = 'Venta' if lado == 'venta' else 'Compra'
+        if fiat == 'UYU' and coin in ('USDT', 'USDC'):
+            continue   # esos los busca la Brújula misma en todo el listado (el radar mira solo los 20 primeros)
+        clave = f'{tipo}|{coin}|{fiat}'
+        vivos[clave] = {'tipo': tipo, 'cripto': coin, 'visible': True, 'precio': float(precio or 0), 'puesto': pos,
+                        'total': total, 'mejor': p1, 'cuantos': 1, 'haceMin': round((time.time() - ts) / 60)}
+    return vivos
+
+
 def anuncios_okx_vivos():
     """Busca TUS anuncios de OKX en el listado público UYU por tu apodo (DASH_OKX_APODO). Mismo formato que Binance:
     {"Venta|USDT": {visible: True, precio, puesto, total, mejor} | {visible: False, revisados}}.
     Si OKX no responde o no sé tu apodo, ese grupo no va (el tablero sigue sin saber si está activo)."""
     global ESTADO_OKX
     ESTADO_OKX = {'usuario': OKX_APODO, 'grupos': 0, 'encontrados': 0, 'error': ''}
+    radar = anuncios_desde_radar('okexp2p')   # BTC/ETH y VES/ARS: del radar si anda (sin pedirle más a OKX)
     if not OKX_APODO:
         ESTADO_OKX['error'] = 'falta tu apodo de OKX (DASH_OKX_APODO)'
         return {}
@@ -176,7 +214,7 @@ def anuncios_okx_vivos():
     pares = otros
     turno = [pares[(OKX_ROTA + i) % len(pares)] for i in range(OKX_POR_VUELTA)]
     OKX_ROTA = (OKX_ROTA + OKX_POR_VUELTA) % len(pares)
-    combos = [(c, 'UYU', True) for c in ('USDT', 'USDC')] + [(c, f, False) for c, f in turno]
+    combos = [(c, 'UYU', True) for c in ('USDT', 'USDC')] + ([(c, f, False) for c, f in turno] if radar is None else [])
     ahora = time.time()
     for cripto, fiat, completo in combos:
         for tipo, lado in (('Venta', 'sell'), ('Compra', 'buy')):
@@ -212,7 +250,11 @@ def anuncios_okx_vivos():
                 vivos[clave] = {'tipo': tipo, 'cripto': cripto, 'visible': False, 'revisados': len(lista)}
             else:
                 OKX_OTROS[clave] = (ahora, None)
-    # Los otros listados: lo último que se vio, si es de hace menos de 90 min (con cuántos minutos tiene el dato).
+    if radar is not None:
+        vivos.update(radar)
+        ESTADO_OKX['encontrados'] += len(radar)
+        OKX_OTROS.clear()
+    # Los otros listados (sin radar): lo último que se vio, si es de hace menos de 90 min.
     for clave, (cuando, dato) in OKX_OTROS.items():
         if dato and ahora - cuando < 90 * 60:
             vivos[clave] = dict(dato, haceMin=round((ahora - cuando) / 60))
@@ -240,7 +282,15 @@ def probar_okx():
         for i, a in enumerate(lista[:15], 1):
             marca = '  <- vos' if OKX_APODO and str(a.get('nickName') or '').strip().casefold() == OKX_APODO.casefold() else ''
             print(f"  {i:>2}. {a.get('price')}  {a.get('nickName')}{marca}")
-    # Resumen de todos los listados que revisa (VES, ARS, BTC, ETH): si estás y en qué puesto.
+    # Resumen de los otros listados (VES, ARS, BTC, ETH): del radar si anda; si no, preguntando a OKX despacio.
+    radar = anuncios_desde_radar('okexp2p')
+    if radar is not None:
+        print('Tus anuncios de OKX en otras monedas (los lee el radar, sin pedirle más a OKX):')
+        for k, v in sorted(radar.items()):
+            print(f"  {k.replace('|', ' ')}: {v['precio']:g}  puesto {v['puesto']} de {v['total']}")
+        if not radar:
+            print('  ninguno en los 20 primeros de cada listado')
+        return
     yo = (OKX_APODO or '').casefold()
     print('Tus anuncios en los otros listados de OKX (va despacio para que OKX no corte):')
     for fiat in ('UYU', 'VES', 'ARS'):
