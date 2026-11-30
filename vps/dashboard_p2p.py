@@ -3,7 +3,7 @@
 
 - Cada 10 min le pide los números al Apps Script (DASH_URL, que ya trae ?dash=1&k=TOKEN) y los guarda en data.json.
 - Sirve index.html y data.json con usuario y clave (Basic Auth).
-- Hitos de Bitget: vienen del Apps Script (hoja Bitget_Hitos, la completa Claude con la captura del cartel de Bitget).
+- Hitos de Bitget: vienen del Apps Script (hoja Bitget_Hitos, la llena bitget_hitos.py desde el teléfono con la API de Bitget).
 - Configuración en /etc/dashboard-p2p.env (no está en el repo):
     DASH_URL=https://script.google.com/macros/s/.../exec?dash=1&k=...
     DASH_USUARIO=john
