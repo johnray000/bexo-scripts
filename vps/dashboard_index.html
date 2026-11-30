@@ -112,11 +112,14 @@ td.n,th.n{text-align:right}
 .r-off td{opacity:.3}
 .r-off:hover td{opacity:.7}
 .grp td{padding:14px 8px 6px!important;border-top:0!important;font-size:13px;background:transparent}
-.grp:not(:first-child) td{padding-top:22px!important}
+.grp:not(:first-child) td{padding-top:18px!important}
 .grp .flag{font-size:16px;margin-right:7px;vertical-align:-2px}.grp .mon{font-size:11px;color:var(--mut);margin-left:4px;letter-spacing:.04em}
 .grp .cnt{float:right;font-size:11.5px;color:var(--mut)}
 .grp.g-UYU td{box-shadow:inset 0 -2px 0 #58a6ff}.grp.g-VES td{box-shadow:inset 0 -2px 0 #e3b341}.grp.g-ARS td{box-shadow:inset 0 -2px 0 #d2a8ff}
 .par .fiat{font-weight:700}.f-UYU{color:#58a6ff}.f-VES{color:#e3b341}.f-ARS{color:#d2a8ff}.f-COP,.f-PEN,.f-USD{color:#56d4bc}
+.recs td{padding:6px 8px}.recs .anu-sub{margin-top:1px;flex-wrap:nowrap;white-space:nowrap}
+.recs tr:not(.grp) td:last-child{font-size:12.5px;line-height:1.35}
+.grp td{padding:12px 8px 5px!important}
 .anu{display:flex;align-items:center;white-space:nowrap}
 .anu .tag{margin-right:8px}
 .punto{width:12px;height:12px;border-radius:50%;background:var(--ok);box-shadow:0 0 0 3px rgba(63,185,80,.22);margin-right:10px;flex:none}
@@ -173,6 +176,7 @@ td.n,th.n{text-align:right}
  .recs td{border:0;padding:0;font-size:12.5px}
  .recs td:nth-child(5){grid-column:1/-1;font-size:11.5px;line-height:1.35}
  .recs td:first-child .note{font-size:10.5px}
+ .recs .anu-sub{flex-wrap:wrap;white-space:normal;gap:2px 8px}
  .recs td:nth-child(4){font-weight:650}
  .recs .tag{font-size:9px;padding:1px 5px;margin-right:5px}
  .recs .pill{font-size:10px;padding:2px 6px}
@@ -253,12 +257,10 @@ td.n,th.n{text-align:right}
 
   <div class="card" style="margin-bottom:14px">
     <h2>Qué anuncio mover ahora <span>se recalcula cada 10 min</span></h2>
-    <div class="why" id="situacion"></div>
+    <div class="why" id="situacion" hidden></div>
     <div class="cargadas" id="cargadas"></div>
-    <div class="leg2"><span><i style="background:var(--buy)"></i>Compra</span><span><i style="background:var(--sell)"></i>Venta</span></div>
     <div class="tbl-wrap">
     <table class="recs">
-      <thead><tr><th>Anuncio</th><th class="n">Precio hoy</th><th>Acción</th><th class="n">Nuevo precio</th><th>Por qué</th></tr></thead>
       <tbody id="recs"></tbody>
     </table>
     </div>
@@ -580,7 +582,7 @@ td.n,th.n{text-align:right}
       if (hayVarias && x.mon !== monPrev) {
         var mm = MON[x.mon] || ['', x.mon];
         var nAct = lista.filter(function (y) { return y.mon === x.mon && !y.off; }).length;
-        cab = '<tr class="grp g-' + esc(x.mon) + '"><td colspan="5"><span class="flag">' + mm[0] + '</span><b>' + esc(mm[1]) + '</b> <span class="mon">' + esc(x.mon) + '</span>' +
+        cab = '<tr class="grp g-' + esc(x.mon) + '"><td colspan="5"><b>' + esc(mm[1]) + '</b> <span class="mon">' + esc(x.mon) + '</span>' +
           '<span class="cnt">' + nAct + ' activo' + (nAct === 1 ? '' : 's') + '</span></td></tr>';
         monPrev = x.mon;
       }
@@ -594,12 +596,12 @@ td.n,th.n{text-align:right}
       // Última orden, chica y en su propia línea: "⏱ 45 h" (el detalle completo queda en el tooltip).
       var hace = '<span class="ult" title="' + (a.minUltima == null ? 'Sin órdenes en los últimos 7 días' : 'Última orden hace ' + hAbrev(a.minUltima)) + '">⏱ ' + hAbrev(a.minUltima) + '</span>';
       var vivoBin = a.puesto && (a.fuente === 'vivo' || a.estado === 'activo')
-        ? '<span class="ult">puesto ' + a.puesto + (a.total ? ' de ' + a.total + (a.completo === false ? '+' : '') : '') + (a.mejor ? ' · mejor otro ' + n(a.mejor, 2) : '') + '</span>' : '';
+        ? '<span class="ult">puesto ' + a.puesto + (a.total ? ' de ' + a.total + (a.completo === false ? '+' : '') : '') + (a.mejor ? ' · mejor otro ' + n(a.mejor, a.mejor >= 1000 ? 0 : 2) : '') + '</span>' : '';
       var punto = enLinea(a) ? '<span class="punto" title="Activo' + (a.estadoHace != null ? ' (dato de hace ' + (a.estadoHace < 1 ? 'menos de 1 h' : Math.round(a.estadoHace) + ' h') + ')' : '') + '"></span>' : '';
       return cab + '<tr class="' + (compra ? 'r-buy' : 'r-sell') + (off ? ' r-off' : '') + '"><td><div class="anu">' + (punto || '<span class="punto vacio"></span>') + '<span class="tag ' + (compra ? 't-buy">Compra' : 't-sell">Venta') +
         '</span><b>' + esc(a.ex) + '</b>&nbsp;<span class="par">' + esc(a.cripto || 'USDT') + '/<span class="fiat f-' + esc(x.mon) + '">' + esc(x.mon) + '</span></span></div>' +
         '<div class="anu-sub">' + hace + vivoBin + '</div></td>' +
-        '<td class="n">' + n(a.precio, 2) + '</td><td>' + pill + '</td><td class="n">' + (a.nuevo == null ? '—' : n(a.nuevo, 2)) + '</td>' +
+        '<td class="n">' + n(a.precio, a.precio >= 1000 ? 0 : 2) + '</td><td>' + pill + '</td><td class="n">' + (a.nuevo == null ? '—' : n(a.nuevo, a.nuevo >= 1000 ? 0 : 2)) + '</td>' +
         '<td class="note">' + esc(a.porque) + '</td></tr>';
     }).join('') || '<tr><td colspan="5" class="empty">Sin órdenes UYU en los últimos 7 días.</td></tr>';
 
