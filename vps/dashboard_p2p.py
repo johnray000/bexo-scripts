@@ -21,6 +21,7 @@ import os
 import threading
 import time
 import urllib.parse
+import urllib.error
 import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
@@ -142,8 +143,15 @@ def libro_okx(cripto, lado, fiat='uyu'):
     Devuelve la lista en el orden en que la muestra OKX (el primero es el mejor precio)."""
     url = OKX_LIBRO.format(fiat=fiat, cripto=cripto.lower(), lado=lado)
     req = urllib.request.Request(url, headers={'User-Agent': 'Mozilla/5.0', 'Accept': 'application/json'})
-    with urllib.request.urlopen(req, timeout=15) as r:
-        res = json.load(r)
+    for intento in (1, 2):   # OKX corta con 429 si se le pide muy seguido: un reintento después de una pausa
+        try:
+            with urllib.request.urlopen(req, timeout=15) as r:
+                res = json.load(r)
+            break
+        except urllib.error.HTTPError as e:
+            if e.code != 429 or intento == 2:
+                raise
+            time.sleep(4)
     if str(res.get('code')) not in ('0', ''):
         raise ValueError(f"OKX code {res.get('code')}: {res.get('msg') or res.get('error_message') or ''}"[:120])
     return (res.get('data') or {}).get(lado) or []
@@ -160,12 +168,20 @@ def anuncios_okx_vivos():
         return {}
     yo = OKX_APODO.casefold()
     vivos = {}
-    # UYU en USDT/USDC: estado completo (activo o no) para sugerir precio. El resto (VES, ARS y BTC/ETH): solo si
-    # aparece tu anuncio, para mostrarlo como activo (clave "Compra|ETH|ARS").
-    combos = [(c, 'UYU', True) for c in ('USDT', 'USDC')] + [(c, 'UYU', False) for c in ('BTC', 'ETH')] + \
-             [(c, f, False) for f in ('VES', 'ARS') for c in ('USDT', 'USDC', 'BTC', 'ETH')]
+    # UYU en USDT/USDC: estado completo en cada vuelta (activo o no) para sugerir precio.
+    # El resto (BTC/ETH en UYU, y VES y ARS): OKX corta con 429 si se le piden 32 listados juntos, así que se revisan
+    # OKX_POR_VUELTA por vuelta, rotando (cada uno ~1 vez por hora), y se recuerda lo último que se vio.
+    global OKX_ROTA
+    otros = [(c, 'UYU') for c in ('BTC', 'ETH')] + [(c, f) for f in ('VES', 'ARS') for c in ('USDT', 'USDC', 'BTC', 'ETH')]
+    pares = otros
+    turno = [pares[(OKX_ROTA + i) % len(pares)] for i in range(OKX_POR_VUELTA)]
+    OKX_ROTA = (OKX_ROTA + OKX_POR_VUELTA) % len(pares)
+    combos = [(c, 'UYU', True) for c in ('USDT', 'USDC')] + [(c, f, False) for c, f in turno]
+    ahora = time.time()
     for cripto, fiat, completo in combos:
         for tipo, lado in (('Venta', 'sell'), ('Compra', 'buy')):
+            time.sleep(1.5)
+            clave = f'{tipo}|{cripto}' if completo else f'{tipo}|{cripto}|{fiat}'
             try:
                 lista = libro_okx(cripto, lado, fiat.lower())
             except Exception as e:  # noqa: BLE001
@@ -174,6 +190,8 @@ def anuncios_okx_vivos():
                     ESTADO_OKX['error'] = f'OKX no respondió: {e}'[:160]
                 continue
             if not lista:   # listado vacío = no sé (puede ser un bloqueo, no que no tengas anuncio)
+                if not completo:
+                    OKX_OTROS[clave] = (ahora, None)
                 continue
             if completo:
                 ESTADO_OKX['grupos'] += 1
@@ -183,18 +201,30 @@ def anuncios_okx_vivos():
                     mias.append({'precio': float(a.get('price') or 0), 'puesto': i})
                 elif mejor is None:
                     mejor = float(a.get('price') or 0)
-            clave = f'{tipo}|{cripto}' if completo else f'{tipo}|{cripto}|{fiat}'
             if mias:
-                vivos[clave] = dict(mias[0], tipo=tipo, cripto=cripto, visible=True, total=len(lista),
-                                    mejor=mejor, cuantos=len(mias))
-                ESTADO_OKX['encontrados'] += 1
+                dato = dict(mias[0], tipo=tipo, cripto=cripto, visible=True, total=len(lista), mejor=mejor, cuantos=len(mias))
+                if completo:
+                    vivos[clave] = dato
+                    ESTADO_OKX['encontrados'] += 1
+                else:
+                    OKX_OTROS[clave] = (ahora, dato)
             elif completo:
                 vivos[clave] = {'tipo': tipo, 'cripto': cripto, 'visible': False, 'revisados': len(lista)}
+            else:
+                OKX_OTROS[clave] = (ahora, None)
+    # Los otros listados: lo último que se vio, si es de hace menos de 90 min (con cuántos minutos tiene el dato).
+    for clave, (cuando, dato) in OKX_OTROS.items():
+        if dato and ahora - cuando < 90 * 60:
+            vivos[clave] = dict(dato, haceMin=round((ahora - cuando) / 60))
+            ESTADO_OKX['encontrados'] += 1
     log(f"OKX en vivo: {ESTADO_OKX['encontrados']} grupos con anuncio tuyo visible")
     return vivos
 
 
 ESTADO_OKX = {}
+OKX_OTROS = {}      # "Compra|ETH|ARS" -> (cuándo se miró, dato o None)
+OKX_ROTA = 0
+OKX_POR_VUELTA = 4  # listados extra por vuelta (x2 lados)
 
 
 def probar_okx():
@@ -212,10 +242,11 @@ def probar_okx():
             print(f"  {i:>2}. {a.get('price')}  {a.get('nickName')}{marca}")
     # Resumen de todos los listados que revisa (VES, ARS, BTC, ETH): si estás y en qué puesto.
     yo = (OKX_APODO or '').casefold()
-    print('Tus anuncios en los otros listados de OKX:')
+    print('Tus anuncios en los otros listados de OKX (va despacio para que OKX no corte):')
     for fiat in ('UYU', 'VES', 'ARS'):
         for cripto in ('USDT', 'USDC', 'BTC', 'ETH'):
             for tipo, lado in (('Venta', 'sell'), ('Compra', 'buy')):
+                time.sleep(2)
                 try:
                     lista = libro_okx(cripto, lado, fiat.lower())
                 except Exception as e:  # noqa: BLE001
