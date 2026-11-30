@@ -111,6 +111,12 @@ td.n,th.n{text-align:right}
 .pill{white-space:nowrap}
 .r-off td{opacity:.3}
 .r-off:hover td{opacity:.7}
+.grp td{padding:14px 8px 6px!important;border-top:0!important;font-size:13px;background:transparent}
+.grp:not(:first-child) td{padding-top:22px!important}
+.grp .flag{font-size:16px;margin-right:7px;vertical-align:-2px}.grp .mon{font-size:11px;color:var(--mut);margin-left:4px;letter-spacing:.04em}
+.grp .cnt{float:right;font-size:11.5px;color:var(--mut)}
+.grp.g-UYU td{box-shadow:inset 0 -2px 0 #58a6ff}.grp.g-VES td{box-shadow:inset 0 -2px 0 #e3b341}.grp.g-ARS td{box-shadow:inset 0 -2px 0 #d2a8ff}
+.par .fiat{font-weight:700}.f-UYU{color:#58a6ff}.f-VES{color:#e3b341}.f-ARS{color:#d2a8ff}.f-COP,.f-PEN,.f-USD{color:#56d4bc}
 .anu{display:flex;align-items:center;white-space:nowrap}
 .anu .tag{margin-right:8px}
 .punto{width:12px;height:12px;border-radius:50%;background:var(--ok);box-shadow:0 0 0 3px rgba(63,185,80,.22);margin-right:10px;flex:none}
@@ -559,14 +565,25 @@ td.n,th.n{text-align:right}
     // apodo). Sin dato no se apaga ni lleva punto: pocas órdenes no quiere decir pausado (25/11).
     var apagado = function (a) { return (a.ex === 'Binance' && a.accion === 'No sé') || a.estado === 'pausado'; };
     var enLinea = function (a) { return a.estado === 'activo' || (a.ex === 'Binance' && a.fuente === 'vivo'); };
-    var lista = (d.anuncios || []).map(function (a, i) { return { a: a, i: i, off: apagado(a) }; })
-      .sort(function (x, y) { return (x.off - y.off) || (x.i - y.i); });   // activos arriba, apagados abajo
+    // Un bloque por moneda (UYU primero); dentro de cada bloque, activos arriba y apagados abajo.
+    var MON = { UYU: ['🇺🇾', 'Uruguay'], VES: ['🇻🇪', 'Venezuela'], ARS: ['🇦🇷', 'Argentina'], COP: ['🇨🇴', 'Colombia'], PEN: ['🇵🇪', 'Perú'], USD: ['🇺🇸', 'Dólares'] };
+    var ordenMon = function (m) { return m === 'UYU' ? 0 : m === 'VES' ? 1 : m === 'ARS' ? 2 : 3; };
+    var lista = (d.anuncios || []).map(function (a, i) { return { a: a, i: i, off: apagado(a), mon: a.fiat || 'UYU' }; })
+      .sort(function (x, y) { return (ordenMon(x.mon) - ordenMon(y.mon)) || x.mon.localeCompare(y.mon) || (x.off - y.off) || (x.i - y.i); });
+    var hayVarias = lista.some(function (x) { return x.mon !== 'UYU'; }), monPrev = null;
     var hAbrev = function (min) {
       if (min == null) return 'sin órdenes en 7 d';
       return min < 90 ? min + ' min' : min < 48 * 60 ? Math.round(min / 60) + ' h' : Math.round(min / 1440) + ' d';
     };
     $('recs').innerHTML = lista.map(function (x) {
-      var a = x.a, off = x.off;
+      var a = x.a, off = x.off, cab = '';
+      if (hayVarias && x.mon !== monPrev) {
+        var mm = MON[x.mon] || ['', x.mon];
+        var nAct = lista.filter(function (y) { return y.mon === x.mon && !y.off; }).length;
+        cab = '<tr class="grp g-' + esc(x.mon) + '"><td colspan="5"><span class="flag">' + mm[0] + '</span><b>' + esc(mm[1]) + '</b> <span class="mon">' + esc(x.mon) + '</span>' +
+          '<span class="cnt">' + nAct + ' activo' + (nAct === 1 ? '' : 's') + '</span></td></tr>';
+        monPrev = x.mon;
+      }
       var compra = a.tipo === 'Compra';
       var pill = a.accion === 'Subir' ? '<span class="pill p-up">▲ Subir</span>'
         : a.accion === 'Bajar' ? '<span class="pill p-down">▼ Bajar</span>'
@@ -579,8 +596,8 @@ td.n,th.n{text-align:right}
       var vivoBin = a.puesto && (a.fuente === 'vivo' || a.estado === 'activo')
         ? '<span class="ult">puesto ' + a.puesto + (a.total ? ' de ' + a.total + (a.completo === false ? '+' : '') : '') + (a.mejor ? ' · mejor otro ' + n(a.mejor, 2) : '') + '</span>' : '';
       var punto = enLinea(a) ? '<span class="punto" title="Activo' + (a.estadoHace != null ? ' (dato de hace ' + (a.estadoHace < 1 ? 'menos de 1 h' : Math.round(a.estadoHace) + ' h') + ')' : '') + '"></span>' : '';
-      return '<tr class="' + (compra ? 'r-buy' : 'r-sell') + (off ? ' r-off' : '') + '"><td><div class="anu">' + (punto || '<span class="punto vacio"></span>') + '<span class="tag ' + (compra ? 't-buy">Compra' : 't-sell">Venta') +
-        '</span><b>' + esc(a.ex) + '</b>&nbsp;<span class="par">' + esc(a.cripto || 'USDT') + '/' + esc(a.fiat || 'UYU') + '</span></div>' +
+      return cab + '<tr class="' + (compra ? 'r-buy' : 'r-sell') + (off ? ' r-off' : '') + '"><td><div class="anu">' + (punto || '<span class="punto vacio"></span>') + '<span class="tag ' + (compra ? 't-buy">Compra' : 't-sell">Venta') +
+        '</span><b>' + esc(a.ex) + '</b>&nbsp;<span class="par">' + esc(a.cripto || 'USDT') + '/<span class="fiat f-' + esc(x.mon) + '">' + esc(x.mon) + '</span></span></div>' +
         '<div class="anu-sub">' + hace + vivoBin + '</div></td>' +
         '<td class="n">' + n(a.precio, 2) + '</td><td>' + pill + '</td><td class="n">' + (a.nuevo == null ? '—' : n(a.nuevo, 2)) + '</td>' +
         '<td class="note">' + esc(a.porque) + '</td></tr>';
