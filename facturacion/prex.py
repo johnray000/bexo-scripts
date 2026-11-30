@@ -39,7 +39,7 @@ ESPERA_HUELLA_S = 120
 # Si Prex abre sin mostrar el cartel de la huella, se toca su botón de huella (texto o descripción con esto).
 # Entradas que no son cobros (devoluciones de compras con tarjeta): no se leen ni se mandan.
 EXCLUIR = re.compile(r'^GOOGLE\*', re.I)
-BOTON_HUELLA = re.compile(r'huella|biom|fingerprint|digital', re.I)
+BOTON_HUELLA = re.compile(r'huella|biom|finger|digital|touch', re.I)
 ROTULOS = ('Fecha y hora', 'Recibiste de', 'Titular', 'Entidad financiera', 'País', 'N° de cuenta', 'Motivo',
            'N° de referencia')
 
@@ -124,15 +124,18 @@ def esperar_huella():
             return True
         if time.time() - ultimo_toque > 10:
             cerrar_cortina()
-            for t, x, y, _ in lista:
-                if BOTON_HUELLA.search(t) and y > 0 and not t.startswith('Poné tu huella'):   # no nuestro aviso
+            for t, x, y, rid in lista:
+                if (BOTON_HUELLA.search(t) or BOTON_HUELLA.search(rid)) and y > 0 \
+                        and not t.startswith('Poné tu huella'):   # no nuestro aviso
                     adb('shell', 'input', 'tap', str(x), str(y))
                     ultimo_toque = time.time()
                     print('Toqué "%s" para que aparezca la huella' % t, flush=True)
                     break
             else:
-                if not guardada and lista and time.time() > fin - ESPERA_HUELLA_S + 20:
+                if not guardada and time.time() > fin - ESPERA_HUELLA_S + 20:
                     guardar_pantalla('prex_ingreso')   # para ajustar el botón si no lo encontró
+                    adb('shell', 'screencap', '-p', '/sdcard/Download/prex_ingreso.png')
+                    print('No vi el botón de huella. Guardé Descargas/prex_ingreso.xml y .png', flush=True)
                     guardada = True
         time.sleep(3)
     return False

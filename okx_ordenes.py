@@ -187,8 +187,10 @@ def llegar_a_completadas(paquete):
     # Camino directo: el enlace okx://p2p/orders abre la lista de órdenes P2P sin pasar por el inicio ni el menú.
     for intento in range(1, 3):
         adb('shell', 'am', 'force-stop', paquete)
+        cerrar_cortina()                      # si quedó abajo después de tocar el botón de la notificación
         adb('shell', 'am', 'start', '-a', 'android.intent.action.VIEW', '-d', ENLACE_ORDENES, paquete)
         time.sleep(8 + 4 * intento)
+        cerrar_cortina()
         cerrar_carteles()
         if not tocar('Completadas', intentos=3):
             adb('shell', 'input', 'tap', str(int(ancho * COMPLETADAS[0])), str(int(alto * COMPLETADAS[1])))
@@ -199,12 +201,14 @@ def llegar_a_completadas(paquete):
     # Si el enlace dejó de andar (OKX lo cambió): el camino largo, por el menú del inicio.
     for intento in range(1, 4):
         adb('shell', 'am', 'force-stop', paquete)
+        cerrar_cortina()
         adb('shell', 'monkey', '-p', paquete, '-c', 'android.intent.category.LAUNCHER', '1')
         # El menú de arriba a la izquierda tarda en cargar y en el inicio (animado) leer la pantalla puede colgarse:
         # se toca por posición y se mira si apareció el menú (ahí sí se puede leer). Si no, se espera más y se repite.
         llego = False
         for espera in (8, 6, 8, 10):
             time.sleep(espera)
+            cerrar_cortina()
             adb('shell', 'input', 'tap', str(int(ancho * MENU[0])), str(int(alto * MENU[1])))
             time.sleep(3)
             if tocar('Trading P2P', intentos=2):
