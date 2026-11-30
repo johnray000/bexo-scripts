@@ -124,6 +124,7 @@ td.n,th.n{text-align:right}
 .hm-c{aspect-ratio:auto;height:24px}
 :root{--g-uyu:#3fb950;--g-rem:#58a6ff;--g-otr:#d29922}
 .cli-kpis.gan-kpis{grid-template-columns:repeat(3,minmax(0,1fr))}.gan-kpis .up{color:var(--ok);font-size:12px;font-weight:600}.gan-kpis .down{color:var(--bad);font-size:12px;font-weight:600}
+.gan-partes{display:block;font-size:11px;color:var(--mut);margin-top:2px}
 .gbars{display:flex;align-items:flex-end;gap:6px;height:170px;border-bottom:1px solid var(--line);padding-top:4px}
 .gb{flex:1;min-width:0;height:100%;display:flex;flex-direction:column;justify-content:flex-end;align-items:stretch;position:relative;cursor:default}
 .gb i{display:block;width:100%}.gb i:first-of-type{border-radius:3px 3px 0 0}
@@ -131,7 +132,7 @@ td.n,th.n{text-align:right}
 .gb .x{position:absolute;bottom:-19px;left:0;right:0;text-align:center;font-size:10px;color:var(--mut);white-space:nowrap}
 .gb.hoy .x{color:var(--tx);font-weight:700}.gb.off .x{opacity:.5}
 .gan-leg{font-size:11.5px;color:var(--mut);margin-top:26px}.gan-leg i{display:inline-block;width:9px;height:9px;border-radius:2px;margin:0 4px 0 12px}.gan-leg i:first-child{margin-left:0}
-@media (max-width:560px){.cli-kpis.gan-kpis{grid-template-columns:1fr 1fr 1fr;gap:6px}.gan-kpis b{font-size:16px}.gan-kpis span{font-size:10.5px}.gb .x .dn{display:none}.gbars{gap:3px;height:140px}.gb .t{font-size:8.5px}.gb .x{font-size:8.5px}}
+@media (max-width:560px){.cli-kpis.gan-kpis{grid-template-columns:1fr 1fr;gap:6px}.gan-kpis div:last-child{grid-column:span 2}.gan-kpis b{font-size:16px}.gan-kpis span{font-size:10.5px}.gb .x .dn{display:none}.gbars{gap:3px;height:140px}.gb .t{font-size:8.5px}.gb .x{font-size:8.5px}}
 .cli{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);gap:22px}
 .cli h3{font-size:12px;font-weight:600;color:var(--mut);text-transform:uppercase;letter-spacing:.04em;margin:0 0 8px}
 .falta{display:flex;justify-content:space-between;gap:10px;padding:8px 0;border-top:1px solid var(--line)}
@@ -380,15 +381,12 @@ td.n,th.n{text-align:right}
     var card = $('ganCard');
     if (!g) { card.style.display = 'none'; return; }
     card.style.display = '';
-    var sem = g.semanas || [], esta = sem[0] || {}, pasada = sem[1] || {};
-    var var_ = pasada.total > 0 ? Math.round((esta.total / pasada.total - 1) * 100) : null;
-    // la semana en curso todavía no terminó: se compara contra la pasada hasta el mismo día
-    var diasEsta = (esta.dias || []).length, pasadaIgual = (pasada.dias || []).slice(0, diasEsta).reduce(function (a, x) { return a + x.total; }, 0);
-    var_ = pasadaIgual > 0 ? Math.round((esta.total / pasadaIgual - 1) * 100) : null;
+    var r = g.ritmo || {}, cp = g.cicloPartes || {};
     $('ganKpis').innerHTML = '<div><b>' + n(g.hoy, 1) + '</b><span>hoy</span></div>' +
-      '<div><b>' + n(esta.total, 0) + (var_ != null ? ' <span class="' + (var_ >= 0 ? 'up' : 'down') + '">' + (var_ >= 0 ? '▲ ' : '▼ ') + Math.abs(var_) + '%</span>' : '') +
-      '</b><span>esta semana <span class="note">vs la pasada al mismo día</span></span></div>' +
-      '<div><b>' + n(g.ciclo, 0) + '</b><span>ciclo (desde ' + esc(g.cicloDesde) + ')</span></div>';
+      '<div title="Promedio de los últimos 14 días (' + n(r.porDia, 1) + ' por día' + (r.porDiaTrabajado != null ? ', ' + n(r.porDiaTrabajado, 1) + ' por día trabajado' : '') +
+      ') × 30"><b>≈ ' + n(r.mes, 0) + '</b><span>al mes a este ritmo (' + n(r.porDia, 1) + '/día)</span></div>' +
+      '<div><b>' + n(g.ciclo, 0) + '</b><span>ciclo desde ' + esc(g.cicloDesde) + '</span><span class="gan-partes">UYU ' + n(cp.uyu, 0) + ' · remesas ' + n(cp.rem, 0) +
+      (cp.otros ? ' · otros ' + n(cp.otros, 0) : '') + '</span></div>';
     var u = g.ultimos || [];
     var max = Math.max.apply(null, u.map(function (x) { return Math.max(0, x.uyu) + Math.max(0, x.rem) + Math.max(0, x.otros); }).concat([1]));
     $('ganBars').innerHTML = u.map(function (x, i) {
@@ -607,7 +605,7 @@ td.n,th.n{text-align:right}
         var m = r.remesas || {};
         return ruta('Remesas: últimos 7 días', m.gananciaUSDT != null ? '≈ ' + n(m.gananciaUSDT) + ' USDT' : '—', m.gananciaUSDT > 0 ? 'ok' : '',
           'Pagaste ' + n(m.semanaUSDT) + ' USDT en Bs y compraste ' + n(r.ars && r.ars.semanaARS) + ' ARS',
-          m.gananciaUSDT != null ? 'Estimado con el margen de remesas' : '');
+          m.gananciaUSDT != null ? 'Misma cuenta que la tarjeta Ganancias' : '');
       })();
 
     MAPA = d.mapa || null;

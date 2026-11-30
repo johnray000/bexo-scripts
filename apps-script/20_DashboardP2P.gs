@@ -436,6 +436,8 @@ function dashboardP2P_(vivos, okxVivos) {
   var clasifGan = desdeGan < desde ? dashClasificarRemesas_(ok, desdeGan, dashLeerClientesRemesa_(desdeGan, ahora), tasasNeta) : clasif;
   var ganancias = null;
   try { ganancias = dashGanancias_(ok, ahora, zona, desde, clasifGan.esRemesa, tasasNeta); } catch (e) { logError_('dashGanancias_', e.message || e); }
+  // Una sola cuenta de ganancia para toda la página: la tarjeta UYU usa la misma parte UYU que la tarjeta Ganancias.
+  if (ganancias && pVenta) ganUYU = ganancias.cicloPartes.uyu * pVenta;
   var vueltas = clasif.vueltas;
   if (clasif.aviso) avisos.push({ nivel: 'warn', texto: clasif.aviso });
   if (errMovs) avisos.push({ nivel: 'bad', texto: 'No pude leer Movs UY: ' + errMovs });
@@ -474,7 +476,7 @@ function dashboardP2P_(vivos, okxVivos) {
       uyu: { margen: pCompra ? dashR_((pVenta / pCompra - 1) * 100, 1) : 0, gananciaUSD: pVenta ? dashR_(ganUYU / pVenta, 0) : 0 },
       ars: { precio: dashR_(dashP_(ars), 1), semanaARS: Math.round(arsSemana) },
       ves: { precio: dashR_(dashP_(ves), 1), semanaUSDT: dashR_(vesSemana, 0) },
-      remesas: dashRemesas_(dashP_(ars), dashP_(ves), vesSemana),
+      remesas: dashRemesas_(dashP_(ars), dashP_(ves), vesSemana, ganancias ? ganancias.rem7 : null),
       usdc: { precio: dashR_(dashP_(usdc)), margen: usdc.length && ventaHoy ? dashR_((ventaHoy / dashP_(usdc) - 1) * 100, 1) : 0 }
     },
     calor: calor,
@@ -533,7 +535,7 @@ function dashBitget_(zona) {
  * Margen = real / neta - 1. Ganancia de la semana ≈ USDT pagados en Bs × (1 - neta / real).
  * "mercado" = tasa bruta de la última lectura de la hoja Tasas (primer anuncio de Binance), para comparar.
  */
-function dashRemesas_(pArs, pVes, vesSemana) {
+function dashRemesas_(pArs, pVes, vesSemana, ganancia7) {
   var neta = 0, mercado = 0;
   try {
     var sh = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(typeof HOJA_TASAS === 'string' ? HOJA_TASAS : 'Tasas');
@@ -553,7 +555,8 @@ function dashRemesas_(pArs, pVes, vesSemana) {
     // Por cada 100.000 ARS del cliente: USDT que comprás con esos pesos menos USDT que vendés para darle sus Bs.
     por100k: pArs && pVes && neta ? dashR_(100000 / pArs - 100000 * neta / pVes, 1) : null,
     semanaUSDT: Math.round(vesSemana),
-    gananciaUSDT: real && neta ? Math.round(vesSemana * (1 - neta / real)) : null
+    // Si hay tarjeta de ganancias, la misma cuenta (remesa por remesa); si no, con el margen promedio.
+    gananciaUSDT: ganancia7 != null ? Math.round(ganancia7) : real && neta ? Math.round(vesSemana * (1 - neta / real)) : null
   };
 }
 

@@ -346,10 +346,22 @@ function dashGanancias_(ok, ahora, zona, desde, esRemesa, tasas) {
       actual: w === 0, uyu: dashR_(s.uyu, 1), rem: dashR_(s.rem, 1), otros: dashR_(s.otros, 1), total: dashR_(s.total, 1),
       trabajados: s.trabajados, porDia: s.trabajados ? dashR_(s.total / s.trabajados, 1) : null, dias: s.dias });
   }
-  var ciclo = 0;
-  Object.keys(dias).forEach(function (k) { if (+k >= +dia0(desde)) { var d = dias[k]; ciclo += d.uyu + d.rem + d.otros; } });
+  var ciclo = 0, partes = { uyu: 0, rem: 0, otros: 0 }, nCiclo = 0;
+  Object.keys(dias).forEach(function (k) {
+    if (+k < +dia0(desde)) return;
+    var d = dias[k];
+    ciclo += d.uyu + d.rem + d.otros; partes.uyu += d.uyu; partes.rem += d.rem; partes.otros += d.otros;
+    if (d.n) nCiclo++;
+  });
+  // Ritmo: promedio por día de los últimos 14 (contando los parados) y lo que daría en 30 días a ese ritmo.
+  var suma14 = ultimos.reduce(function (a, x) { return a + x.total; }, 0);
+  var trab14 = ultimos.filter(function (x) { return x.trabajado; }).length;
+  var rem7 = ultimos.slice(7).reduce(function (a, x) { return a + x.rem; }, 0);
   return {
     hoy: ultimos[13].total, ultimos: ultimos, semanas: semanas, ciclo: dashR_(ciclo, 0),
+    cicloPartes: { uyu: dashR_(partes.uyu, 1), rem: dashR_(partes.rem, 1), otros: dashR_(partes.otros, 1) }, cicloDiasTrabajados: nCiclo,
+    ritmo: { porDia: dashR_(suma14 / 14, 1), porDiaTrabajado: trab14 ? dashR_(suma14 / trab14, 1) : null, mes: Math.round(suma14 / 14 * 30) },
+    rem7: dashR_(rem7, 1),
     cicloDesde: Utilities.formatDate(desde, zona, 'dd/MM'), cicloCompleto: dia0(desde) >= inicio,
     sinTasa: sinTasaN ? { ordenes: sinTasaN, usdt: dashR_(sinTasa, 0) } : null
   };

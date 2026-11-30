@@ -276,7 +276,8 @@ caso('Clientes: quien manda cada ~5 días y hace 12 que no aparece sale en "les 
 caso('Ganancias: vender 100 USDT a 41 y recomprar a 40 deja 2,5 USDT ese día; la compra sola no suma', () => {
   const filas = [F('Binance', '16/11/2026 10:00', 'Compra', 'USDT', 100, 'UYU', 4000, 40),
                  F('Binance', '17/11/2026 12:00', 'Venta', 'USDT', 100, 'UYU', 4100, 41)];
-  const g = correr(filas, {}).ganancias;
+  const r = correr(filas, {}), g = r.ganancias;
+  igual(Math.round(r.rutas.uyu.gananciaUSD * 10), Math.round(g.cicloPartes.uyu * 10), 'tarjeta UYU = parte UYU de Ganancias');
   const d = g.ultimos.filter((x) => x.f === '17/11')[0], d16 = g.ultimos.filter((x) => x.f === '16/11')[0];
   igual([d.uyu, d.total, d16.total, g.hoy, g.semanas[0].total, g.semanas[0].trabajados], [2.5, 2.5, 0, 2.5, 2.5, 2], 'ganancia');
 });
