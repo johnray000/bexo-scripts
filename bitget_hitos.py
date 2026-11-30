@@ -75,6 +75,7 @@ def ordenes(cfg, desde_ms, hasta_ms):
             for o in lista:
                 if o.get('orderId') not in vistas:
                     vistas.add(o.get('orderId'))
+                    o['_tramo'] = fin       # por si Bitget no trae la fecha: la orden es de este tramo de 7 días
                     todas.append(o)
             menor = datos.get('minOrderId')
             if len(lista) < 100 or not menor:
@@ -83,6 +84,17 @@ def ordenes(cfg, desde_ms, hasta_ms):
         fin = inicio - 1
         time.sleep(0.15)
     return todas
+
+
+def creada(o):
+    """Fecha de la orden en ms. Bitget la manda como cTime (la doc dice ctime); si no viene, el fin de su tramo."""
+    for k in ('cTime', 'ctime', 'createTime'):
+        try:
+            if int(o.get(k) or 0):
+                return int(o[k])
+        except (TypeError, ValueError):
+            pass
+    return int(o.get('_tramo') or 0)
 
 
 def contraparte(o):
@@ -94,7 +106,7 @@ def contraparte(o):
 
 def calcular(perfil, lista, ahora):
     hechas = [o for o in lista if str(o.get('status', '')).lower() == 'completed']
-    h30 = [o for o in hechas if int(o.get('ctime') or 0) >= ahora - 30 * DIA_MS]
+    h30 = [o for o in hechas if creada(o) >= ahora - 30 * DIA_MS]
     usuarios = {contraparte(o) for o in h30 if contraparte(o)}
     volumen = sum(float(o.get('count') or 0) for o in hechas if str(o.get('coin', '')).upper() in ('USDT', 'USDC'))
     tasa = float(perfil.get('completionRate30d') or 0)
@@ -146,9 +158,9 @@ if __name__ == '__main__':
 
     if args.probar:
         print('=== Tus órdenes P2P de los últimos 6 meses: %d ===' % len(lista))
-        for o in sorted(lista, key=lambda x: int(x.get('ctime') or 0)):
+        for o in sorted(lista, key=creada):
             print('%s  %-4s %8s %s  %s  con: %s' % (
-                datetime.datetime.fromtimestamp(int(o.get('ctime') or 0) / 1000).strftime('%d/%m/%Y'),
+                datetime.datetime.fromtimestamp(creada(o) / 1000).strftime('%d/%m/%Y'),
                 o.get('side'), o.get('count'), o.get('coin'), o.get('status'), contraparte(o) or '?'))
         print('\n=== Anuncios de otros en Bitget: comprar USDT con ARS ===')
         probar_anuncios(cfg, ahora)
