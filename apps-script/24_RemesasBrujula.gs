@@ -187,3 +187,92 @@ function dashClasificarRemesas_(ok, desde, clientes, tasas) {
                filas: sinUnir.slice(0, 8).map(function (o) { return o.fila; }) }
   };
 }
+
+/**
+ * Clientes BEXO para marketing (tarjeta "Clientes de remesas"), todo de Movimientos:
+ *   faltan   clientes con ritmo conocido (3+ días con envío) que ya pasaron bastante de su ritmo: a esos se les escribe.
+ *   tramos   pesos por tramo del mes (1–5, 6–10…) y por día de la semana, para saber cuándo lanzar promos.
+ *   mes      últimos 30 días: clientes, envíos, pesos, parte de los 10 mejores, clientes nuevos.
+ * Un "envío" es un cliente en un día (si partió el pago en dos comprobantes cuenta una vez). Solo cuentan los pesos
+ * (Moneda ARS); los comprobantes en Bs suman al ritmo del cliente pero no al monto. null si no se puede leer.
+ */
+function dashClientesBexo_(ahora, zona) {
+  try {
+    var sh = SpreadsheetApp.getActiveSpreadsheet().getSheetByName('Movimientos');
+    if (!sh || sh.getLastRow() < 2) return null;
+    var v = sh.getDataRange().getValues();
+    var h = {};
+    v[0].forEach(function (n, i) { h[String(n).trim()] = i; });
+    if (h['Estado'] === undefined || h['Nombre'] === undefined || h['Recibido'] === undefined) return null;
+    var meses = { ene: 0, feb: 1, mar: 2, abr: 3, may: 4, jun: 5, jul: 6, ago: 7, sep: 8, oct: 9, nov: 10, dic: 11 };
+    var dia0 = function (d) { return new Date(d.getFullYear(), d.getMonth(), d.getDate()); };
+    var hoy = dia0(ahora);
+    var clientes = {}, primero = null;
+    v.slice(1).forEach(function (r) {
+      var est = String(r[h['Estado']]).trim();
+      if (est === 'DESCARTADO' || est === 'DUPLICADO' || est === '') return;
+      var nombre = String(r[h['Nombre']] || '').trim();
+      if (!/^bexo\s/i.test(nombre) || /john ray/i.test(nombre)) return;   // solo clientes BEXO, sin tus propias cuentas
+      var rec = r[h['Recibido']], f = null;
+      if (rec instanceof Date) f = dia0(rec);
+      else {
+        var t = String(rec || '').toLowerCase().match(/(\d{1,2})\s+([a-z]{3})/);
+        if (t && meses[t[2]] !== undefined) {
+          f = new Date(ahora.getFullYear(), meses[t[2]], +t[1]);
+          if (f - ahora > 7 * 864e5) f.setFullYear(f.getFullYear() - 1);
+        }
+      }
+      if (!f || f > ahora) return;
+      var ars = String(r[h['Moneda']] || '').trim() === 'ARS' ? (dashNum_(r[h['Monto']]) || 0) : 0;
+      var k = nombre.toLowerCase().replace(/\s+/g, ' ');
+      var c = clientes[k] || (clientes[k] = { nombre: nombre.replace(/^bexo\s+/i, ''), dias: {} });
+      c.dias[+f] = (c.dias[+f] || 0) + ars;
+      if (!primero || f < primero) primero = f;
+    });
+    if (!primero) return null;
+    var hace30 = new Date(hoy.getTime() - 29 * 864e5);
+    var historia = Math.round((hoy - primero) / 864e5) + 1;
+    var tramos = [0, 0, 0, 0, 0, 0], semana = [0, 0, 0, 0, 0, 0, 0];
+    var faltan = [], mes = { clientes: 0, envios: 0, ars: 0, nuevos: [] }, porCliente30 = [];
+    Object.keys(clientes).forEach(function (k) {
+      var c = clientes[k];
+      var dias = Object.keys(c.dias).map(Number).sort(function (a, b) { return a - b; });
+      var total = 0, en30 = 0, n30 = 0;
+      dias.forEach(function (d) {
+        var fd = new Date(d), ars = c.dias[d];
+        total += ars;
+        tramos[Math.min(5, Math.floor((fd.getDate() - 1) / 5))] += ars;
+        semana[(fd.getDay() + 6) % 7] += ars;
+        if (fd >= hace30) { en30 += ars; n30++; }
+      });
+      if (n30) {
+        mes.clientes++; mes.envios += n30; mes.ars += en30; porCliente30.push(en30);
+        if (dias[0] >= +hace30 && historia >= 45) mes.nuevos.push(c.nombre);   // nuevo solo si hay historia de antes
+      }
+      if (dias.length < 3) return;
+      // Ritmo = días promedio entre envíos (del primero al último). La mediana engaña con ráfagas (3 envíos en 3 días).
+      var ritmo = Math.max(3, Math.round((dias[dias.length - 1] - dias[0]) / 864e5 / (dias.length - 1)));
+      var hace = Math.round((hoy - dias[dias.length - 1]) / 864e5);
+      var envios = dias.length, promedio = total / envios;
+      if (hace >= Math.max(ritmo * 1.5, ritmo + 4) && hace <= 75) {
+        faltan.push({ nombre: c.nombre, ritmo: ritmo, hace: hace, envios: envios, promedio: Math.round(promedio / 100) * 100,
+          ultima: Utilities.formatDate(new Date(dias[dias.length - 1]), zona, 'dd/MM'),
+          // cuánto se pierde por mes si no vuelve: lo que manda en 30 días a su ritmo
+          valorMes: Math.round(promedio * 30 / ritmo) });
+      }
+    });
+    faltan.sort(function (a, b) { return b.valorMes - a.valorMes; });
+    porCliente30.sort(function (a, b) { return b - a; });
+    var top10 = porCliente30.slice(0, 10).reduce(function (s, x) { return s + x; }, 0);
+    return {
+      historia: historia, desde: Utilities.formatDate(primero, zona, 'dd/MM'),
+      faltan: faltan.slice(0, 8), faltanTotal: faltan.length,
+      tramos: tramos.map(Math.round), semana: semana.map(Math.round),
+      mes: { clientes: mes.clientes, envios: mes.envios, ars: Math.round(mes.ars),
+             top10: mes.ars ? Math.round(top10 / mes.ars * 100) : null, nuevos: mes.nuevos }
+    };
+  } catch (e) {
+    logError_('dashClientesBexo_', e.message || e);
+    return null;
+  }
+}

@@ -351,6 +351,19 @@ function dashboardP2P_(vivos, okxVivos) {
     if (h >= 8) calor[dia][h - 8]++;
   });
 
+  // Mapa de calor v2: solo UYU, últimas 8 semanas, USDT por día × hora (8 a 23), ventas y compras por separado.
+  var hace56 = new Date(ahora.getTime() - 56 * 864e5);
+  var vacio = function () { var m = []; for (var d2 = 0; d2 < 7; d2++) { m.push([]); for (var h2 = 8; h2 <= 23; h2++) m[d2].push(0); } return m; };
+  var mapa = { semanas: 8, venta: vacio(), compra: vacio(), ventaN: vacio(), compraN: vacio(),
+               ahora: { dia: (+Utilities.formatDate(ahora, zona, 'u')) - 1, hora: +Utilities.formatDate(ahora, zona, 'H') } };
+  ok.filter(function (o) { return o.f >= hace56 && o.mon === 'UYU'; }).forEach(function (o) {
+    var dia = (+Utilities.formatDate(o.f, zona, 'u')) - 1, h = +Utilities.formatDate(o.f, zona, 'H');
+    if (h < 8) return;
+    var k = o.tipo === 'Venta' ? 'venta' : 'compra';
+    mapa[k][dia][h - 8] = dashR_(mapa[k][dia][h - 8] + o.cant);
+    mapa[k + 'N'][dia][h - 8]++;
+  });
+
   // Cupo de cuentas UYU (mes actual) y conciliación
   var movs = [];
   var errMovs = '';
@@ -454,6 +467,8 @@ function dashboardP2P_(vivos, okxVivos) {
       usdc: { precio: dashR_(dashP_(usdc)), margen: usdc.length && ventaHoy ? dashR_((ventaHoy / dashP_(usdc) - 1) * 100, 1) : 0 }
     },
     calor: calor,
+    mapa: mapa,
+    clientes: dashClientesBexo_(ahora, zona),
     cupo: { limite: DASH_CUPO_CUENTA, cuentas: cupo },
     cargadas: cargadas,
     subidas: subidas,

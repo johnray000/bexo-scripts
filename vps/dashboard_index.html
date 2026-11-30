@@ -44,7 +44,13 @@ td.n,th.n{text-align:right}
 .tick{position:absolute;top:0;transform:translateX(-50%);text-align:center;font-size:11.5px;color:var(--mut);white-space:nowrap}
 .tick b{display:block;color:var(--tx);font-size:12.5px}
 .tick:after{content:"";display:block;width:2px;height:14px;background:var(--tx);margin:2px auto 0;opacity:.7}
-.hm{display:grid;grid-template-columns:34px repeat(16,minmax(0,1fr));gap:3px}
+.hm{display:grid;grid-template-columns:34px repeat(16,minmax(0,1fr)) 46px;gap:3px}
+.hm-tot{font-size:10.5px;color:var(--mut);align-self:center;text-align:right;font-variant-numeric:tabular-nums}
+.hm-tot.mx,.hm-h.mx,.hm-lab.mx{color:var(--ok);font-weight:700}
+.hm-c.ya{outline:2px solid var(--tx);outline-offset:1px}
+.hm-c.l5{background:#7ee29b}
+.hm-tabs{display:flex;gap:6px}.hm-tabs .chip.on{color:var(--tx);border-color:var(--ok)}
+.hm-res{font-size:13px;margin:-2px 0 10px}
 .hm-c{aspect-ratio:1/1;border-radius:3px;background:#1a2029}
 .hm-c.l1{background:var(--h1)}.hm-c.l2{background:var(--h2)}.hm-c.l3{background:var(--h3)}.hm-c.l4{background:var(--h4)}
 .hm-h{font-size:10px;color:var(--mut);text-align:center}
@@ -93,7 +99,7 @@ td.n,th.n{text-align:right}
 .mnow small{font-size:11.5px;color:#9fd8ae;font-weight:500;font-variant-numeric:tabular-nums}
 .foot{margin-top:18px;color:var(--mut);font-size:12px}
 @media (max-width:1100px){.kpis .wide{grid-column:span 2}.kpis{grid-template-columns:repeat(2,minmax(0,1fr))}.row2,.row3{grid-template-columns:1fr}}
-@media (max-width:560px){.page{padding:16px}.kpis{grid-template-columns:1fr 1fr;gap:10px}.val{font-size:24px}.card{padding:13px}.hm{grid-template-columns:28px repeat(16,minmax(0,1fr));gap:2px}.hm-h{font-size:8px}.tbl-wrap{overflow-x:auto}}
+@media (max-width:560px){.page{padding:16px}.kpis{grid-template-columns:1fr 1fr;gap:10px}.val{font-size:24px}.card{padding:13px}.hm{grid-template-columns:26px repeat(16,minmax(0,1fr)) 30px;gap:2px}.hm-tot{font-size:8.5px}.hm-h{font-size:8px}.tbl-wrap{overflow-x:auto}}
 .chip{cursor:pointer;font:inherit;font-size:12px}
 .live.stale .dot{background:var(--warn)}.live.err .dot{background:var(--bad)}
 .empty{color:var(--mut);font-size:13px;padding:8px 0}
@@ -111,6 +117,17 @@ td.n,th.n{text-align:right}
 .rueda td.pos{color:var(--ok)}.rueda td.neg{color:var(--bad)}
 @media (max-width:700px){.rueda th:nth-child(n+5),.rueda td:nth-child(n+5){display:none}.rueda th,.rueda td{padding:7px 4px}}
 .hm-c{aspect-ratio:auto;height:24px}
+.cli{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);gap:22px}
+.cli h3{font-size:12px;font-weight:600;color:var(--mut);text-transform:uppercase;letter-spacing:.04em;margin:0 0 8px}
+.cli-res{font-size:13px;margin:-2px 0 14px}
+.falta{display:flex;justify-content:space-between;gap:10px;padding:8px 0;border-top:1px solid var(--line)}
+.falta:first-of-type{border-top:0}
+.falta b{font-weight:600}.falta .note{font-size:12px}
+.falta .hace{color:var(--warn);font-variant-numeric:tabular-nums;white-space:nowrap;text-align:right;font-size:13px}
+.cb{display:grid;grid-template-columns:44px minmax(0,1fr) 54px;gap:4px 8px;align-items:center;font-size:12px;margin-bottom:14px}
+.cb .lab{color:var(--mut)}.cb .v{color:var(--mut);text-align:right;font-variant-numeric:tabular-nums;font-size:11.5px}
+.cb .bar{margin-top:0;height:8px}.cb .bar i{background:var(--h3)}.cb .mx i{background:var(--ok)}.cb .lab.mx,.cb .v.mx{color:var(--ok);font-weight:700}
+@media (max-width:900px){.cli{grid-template-columns:1fr}}
 @media (max-width:700px){
  body{font-size:13px}
  .page{padding:14px 12px 28px}
@@ -232,9 +249,10 @@ td.n,th.n{text-align:right}
 
   <div class="grid row3">
     <div class="card" style="grid-column:span 2">
-      <h2>Cuándo se llenan las órdenes <span>hora × día · últimos 28 días</span></h2>
+      <h2>Cuándo se llenan las órdenes <span class="hm-tabs"><button class="chip on" type="button" data-k="venta">Ventas</button><button class="chip" type="button" data-k="compra">Compras</button></span></h2>
+      <div class="hm-res" id="hmRes"></div>
       <div class="hm" id="hm"></div>
-      <div class="legend">Verde más fuerte = más órdenes completadas.</div>
+      <div class="legend" id="hmLeg">USDT en UYU, últimas 8 semanas. Verde más fuerte = más USDT. El recuadro es la hora de ahora.</div>
     </div>
     <div class="card">
       <h2>Cupo cuentas UYU <span id="cupoLim">120.000 / mes c/u</span></h2>
@@ -242,6 +260,18 @@ td.n,th.n{text-align:right}
       <div class="note" style="margin-top:8px" id="cupoNota"></div>
     </div>
   </div>
+
+  <div class="card" id="cliCard" style="margin-bottom:14px">
+    <h2>Clientes de remesas</h2>
+    <div class="cli-res" id="cliRes"></div>
+    <div class="cli">
+      <div><h3>Les toca mandar y no aparecen</h3><div id="cliFaltan"></div></div>
+      <div><h3>Qué parte del mes mandan más</h3><div class="cb" id="cliTramos"></div>
+           <h3>Qué día de la semana</h3><div class="cb" id="cliSemana"></div></div>
+    </div>
+    <div class="legend" id="cliLeg"></div>
+  </div>
+
 
   <div class="card" style="margin-bottom:14px">
     <h2>Últimas órdenes <span>así las leyó el tablero</span></h2>
@@ -309,6 +339,80 @@ td.n,th.n{text-align:right}
     $('ppNota').textContent = 'Podés subir la compra hasta ' + n(p.techo, 2) + ' y bajar la venta hasta ' + n(p.piso, 2) +
       '. Las dos puntas comparten el mismo margen: si subís una, la otra tiene menos lugar.';
   }
+
+  // ---------- Mapa de calor: USDT en UYU por día × hora, ventas o compras ----------
+  var MAPA = null, MAPA_K = 'venta';
+  try { MAPA_K = localStorage.getItem('brujulaMapa') || 'venta'; } catch (e) {}
+  function pintarClientes(c) {
+    var card = $('cliCard');
+    if (!c) { card.style.display = 'none'; return; }
+    card.style.display = '';
+    var m = c.mes;
+    $('cliRes').innerHTML = 'Últimos 30 días: <b>' + m.clientes + ' clientes</b> · ' + m.envios + ' envíos · <b>' + n(m.ars / 1e6, 1) + ' M ARS</b>' +
+      (m.top10 != null ? ' · tus 10 mejores clientes hacen el <b>' + m.top10 + '%</b>' : '') +
+      (m.nuevos.length ? ' · nuevos: ' + m.nuevos.map(esc).join(', ') : '');
+    $('cliFaltan').innerHTML = c.faltan.length ? c.faltan.map(function (f) {
+      return '<div class="falta"><div><b>' + esc(f.nombre) + '</b><div class="note">manda cada ~' + f.ritmo + ' días · suele mandar ' + n(f.promedio) +
+        ' ARS · ' + f.envios + ' envíos</div></div><div class="hace">hace ' + f.hace + ' días<div class="note">últ. ' + esc(f.ultima) + '</div></div></div>';
+    }).join('') + (c.faltanTotal > c.faltan.length ? '<div class="note" style="margin-top:6px">y ' + (c.faltanTotal - c.faltan.length) + ' más</div>' : '')
+      : '<div class="empty">Nadie atrasado: todos mandaron dentro de su ritmo.</div>';
+    var barras = function (labs, vals) {
+      var max = Math.max.apply(null, vals) || 1, top = vals.indexOf(max);
+      return labs.map(function (l, i) {
+        var mx = i === top && vals[i] > 0 ? ' mx' : '';
+        return '<div class="lab' + mx + '">' + l + '</div><div class="bar' + mx + '"><i style="width:' + Math.round(vals[i] / max * 100) + '%"></i></div>' +
+          '<div class="v' + mx + '">' + (vals[i] >= 1e6 ? n(vals[i] / 1e6, 1) + ' M' : n(vals[i] / 1e3, 0) + ' k') + '</div>';
+      }).join('');
+    };
+    // ARS por día de cada tramo (el último tiene 6 días), para comparar parejo
+    var tam = [5, 5, 5, 5, 5, 6];
+    $('cliTramos').innerHTML = barras(['1–5', '6–10', '11–15', '16–20', '21–25', '26–31'], c.tramos.map(function (v, i) { return v / tam[i]; }));
+    $('cliSemana').innerHTML = barras(['Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb', 'Dom'], c.semana);
+    $('cliLeg').textContent = 'De Movimientos, desde el ' + c.desde + ' (' + c.historia + ' días). Un envío es un cliente en un día. ' +
+      'Los del mes son pesos por día de cada tramo. "Les toca" = ya pasó 1,5 veces su ritmo; ordenados por cuánto mandan por mes.';
+  }
+
+  function pintarMapa() {
+    var dias = ['Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb', 'Dom'];
+    document.querySelectorAll('.hm-tabs .chip').forEach(function (b) { b.classList.toggle('on', b.getAttribute('data-k') === MAPA_K); });
+    if (!MAPA) { $('hm').innerHTML = ''; $('hmRes').textContent = 'Todavía sin datos.'; return; }
+    var m = MAPA[MAPA_K], cnt = MAPA[MAPA_K + 'N'], sem = MAPA.semanas || 8, ya = MAPA.ahora || {};
+    // Niveles por percentil de las celdas con algo (un pico no apaga todo lo demás).
+    var vals = [];
+    m.forEach(function (f) { f.forEach(function (v) { if (v > 0) vals.push(v); }); });
+    vals.sort(function (a, b) { return a - b; });
+    var q = function (p) { return vals.length ? vals[Math.min(vals.length - 1, Math.floor(p * vals.length))] : 0; };
+    var cortes = [q(0.2), q(0.4), q(0.6), q(0.8)];
+    var nivel = function (v) { if (!v) return 0; var l = 1; cortes.forEach(function (c) { if (v > c) l++; }); return Math.min(5, l); };
+    var totD = m.map(function (f) { return f.reduce(function (a, b) { return a + b; }, 0); });
+    var totH = m[0].map(function (_, j) { return m.reduce(function (a, f) { return a + f[j]; }, 0); });
+    var maxD = totD.indexOf(Math.max.apply(null, totD)), maxH = totH.indexOf(Math.max.apply(null, totH));
+    var mejor = { v: 0 };
+    m.forEach(function (f, i) { f.forEach(function (v, j) { if (v > mejor.v) mejor = { v: v, i: i, j: j }; }); });
+    var total = totD.reduce(function (a, b) { return a + b; }, 0);
+    var h = '<div class="hm-lab"></div>';
+    for (var hh = 8; hh <= 23; hh++) h += '<div class="hm-h' + (hh - 8 === maxH && total ? ' mx' : '') + '">' + hh + '</div>';
+    h += '<div class="hm-tot">USDT</div>';
+    m.forEach(function (f, i) {
+      h += '<div class="hm-lab' + (i === maxD && total ? ' mx' : '') + '">' + dias[i] + '</div>';
+      f.forEach(function (v, j) {
+        var c = cnt[i][j];
+        h += '<div class="hm-c l' + nivel(v) + (ya.dia === i && ya.hora === j + 8 ? ' ya' : '') + '" title="' + dias[i] + ' ' + (j + 8) + ' h: ' +
+          n(v, 0) + ' USDT en ' + c + ' órdenes (' + sem + ' semanas) · ≈ ' + n(v / sem, 0) + ' USDT por semana"></div>';
+      });
+      h += '<div class="hm-tot' + (i === maxD && total ? ' mx' : '') + '">' + n(totD[i], 0) + '</div>';
+    });
+    h += '<div class="hm-lab"></div>';
+    totH.forEach(function (v, j) { h += '<div class="hm-tot' + (j === maxH && total ? ' mx' : '') + '" style="text-align:center">' + (v >= 1000 ? n(v / 1000, 1) + 'k' : n(v, 0)) + '</div>'; });
+    h += '<div class="hm-tot">' + n(total, 0) + '</div>';
+    $('hm').innerHTML = h;
+    var que = MAPA_K === 'venta' ? 'vendés' : 'recomprás';
+    $('hmRes').innerHTML = total ? 'Donde más ' + que + ': <b>' + dias[mejor.i] + ' ' + (mejor.j + 8) + ' h</b> · mejor día <b>' + dias[maxD] +
+      '</b> · mejor hora <b>' + (maxH + 8) + ' h</b> · ≈ ' + n(total / sem, 0) + ' USDT por semana' : 'Sin órdenes UYU en las últimas ' + sem + ' semanas.';
+  }
+  document.querySelectorAll('.hm-tabs .chip').forEach(function (b) {
+    b.onclick = function () { MAPA_K = b.getAttribute('data-k'); try { localStorage.setItem('brujulaMapa', MAPA_K); } catch (e) {} pintarMapa(); };
+  });
 
   function render(d) {
     var c = d.ciclo, p = d.punta || {};
@@ -427,20 +531,9 @@ td.n,th.n{text-align:right}
           m.gananciaUSDT != null ? 'Estimado con el margen de remesas' : '');
       })();
 
-    var dias = ['Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb', 'Dom'];
-    var cal = d.calor || [];
-    var mx = 1;
-    cal.forEach(function (f) { f.forEach(function (v) { if (v > mx) mx = v; }); });
-    var h = '<div class="hm-lab"></div>';
-    for (var hh = 8; hh <= 23; hh++) h += '<div class="hm-h">' + hh + '</div>';
-    cal.forEach(function (f, i) {
-      h += '<div class="hm-lab">' + dias[i] + '</div>';
-      f.forEach(function (v, j) {
-        var l = v ? Math.min(4, Math.ceil(v / mx * 4)) : 0;
-        h += '<div class="hm-c l' + l + '" title="' + dias[i] + ' ' + (j + 8) + ' h: ' + v + ' órdenes"></div>';
-      });
-    });
-    $('hm').innerHTML = h;
+    MAPA = d.mapa || null;
+    pintarMapa();
+    pintarClientes(d.clientes || null);
 
     var cu = d.cupo || { cuentas: [] };
     $('cupoLim').textContent = n(cu.limite) + ' / mes c/u';
