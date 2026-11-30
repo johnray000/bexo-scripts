@@ -132,7 +132,9 @@ function dashClasificarRemesas_(ok, desde, clientes, tasas) {
 
   var arb = {}, rem = { entro: 0, salio: 0, n: 0, destinos: {} }, sueltas = [], arsCompras = [];
   var a0 = function (m) { return arb[m] || (arb[m] = { entro: 0, salio: 0, n: 0 }); };
+  var esRemesa = {};   // fila de la venta -> true si pagó una remesa (para la tarjeta de ganancias)
   var dest = function (o) {
+    esRemesa[o.fila] = true;
     rem.salio += o.cant; rem.n++;
     var d = rem.destinos[o.mon] || (rem.destinos[o.mon] = { moneda: o.mon, usdt: 0, ordenes: 0 });
     d.usdt += o.cant; d.ordenes++;
@@ -182,7 +184,7 @@ function dashClasificarRemesas_(ok, desde, clientes, tasas) {
     vueltas.push(v);
   }
   return {
-    vueltas: vueltas, aviso: aviso,
+    vueltas: vueltas, aviso: aviso, esRemesa: esRemesa,
     sinUnir: { n: sinUnir.length, usdt: dashR_(sinUnir.reduce(function (s, o) { return s + o.cant; }, 0)),
                filas: sinUnir.slice(0, 8).map(function (o) { return o.fila; }) }
   };
@@ -275,4 +277,80 @@ function dashClientesBexo_(ahora, zona) {
     logError_('dashClientesBexo_', e.message || e);
     return null;
   }
+}
+
+/**
+ * Ganancia estimada por día (en USDT) de las últimas 6 semanas, separada en arbitraje UYU, remesas y otros arbitrajes.
+ *   Arbitraje (cualquier moneda): cada VENTA deja cant × (precio de venta / precio de recompra − 1). El precio de
+ *     recompra es el promedio de tus compras en esa moneda desde 7 días antes hasta 2 días después de la venta
+ *     (si no hubo, el de las 6 semanas). La compra en sí no suma: su costo ya está en la venta.
+ *   Remesa en Bs: el cliente pagó en pesos y vos vendiste USDT para darle sus Bs. Deja
+ *     cant × (precio VES / (tasa neta × precio de recompra ARS) − 1): los USDT que comprás con sus pesos menos los que vendiste.
+ *   Remesas en otras monedas (COP, PEN, USD): no hay tasa para saber cuánto pagó el cliente, así que no suman (se avisa).
+ * Es una estimación: la recompra real puede ser otro día y a otro precio.
+ */
+function dashGanancias_(ok, ahora, zona, desde, esRemesa, tasas) {
+  var dia0 = function (d) { return new Date(d.getFullYear(), d.getMonth(), d.getDate()); };
+  var hoy = dia0(ahora);
+  var lunes = new Date(hoy.getTime() - ((hoy.getDay() + 6) % 7) * 864e5);
+  var inicio = new Date(lunes.getTime() - 5 * 7 * 864e5);   // 6 semanas, de lunes a domingo
+  var ords = ok.filter(function (o) { return o.f >= new Date(inicio.getTime() - 7 * 864e5) && o.mon && o.cant > 0 && o.monto > 0; });
+  var precio = function (o) { return o.monto / o.cant; };
+  var recompra = function (mon, f) {   // promedio ponderado de compras en mon cerca de f
+    var t = f.getTime(), m = 0, c = 0, m2 = 0, c2 = 0;
+    ords.forEach(function (o) {
+      if (o.tipo !== 'Compra' || o.mon !== mon) return;
+      m2 += o.monto; c2 += o.cant;
+      if (o.f.getTime() >= t - 7 * 864e5 && o.f.getTime() <= t + 2 * 864e5) { m += o.monto; c += o.cant; }
+    });
+    return c ? m / c : c2 ? m2 / c2 : 0;
+  };
+  var dias = {}, sinTasa = 0, sinTasaN = 0;
+  var d0 = function (f) {
+    var k = +dia0(f);
+    return dias[k] || (dias[k] = { uyu: 0, rem: 0, otros: 0, n: 0 });
+  };
+  ords.forEach(function (o) {
+    if (o.f < inicio) return;
+    var d = d0(o.f);
+    d.n++;
+    if (o.tipo !== 'Venta') return;
+    if (esRemesa && esRemesa[o.fila]) {
+      var neta = o.mon === 'VES' && tasas && tasas.length ? dashNetaEn_(tasas, o.f) : 0, pa = recompra('ARS', o.f);
+      if (neta && pa) d.rem += o.cant * (precio(o) / (neta * pa) - 1);
+      else { sinTasa += o.cant; sinTasaN++; }
+      return;
+    }
+    var pc = recompra(o.mon, o.f);
+    if (!pc) return;
+    d[o.mon === 'UYU' ? 'uyu' : 'otros'] += o.cant * (precio(o) / pc - 1);
+  });
+  var fila = function (f) {
+    var d = dias[+f] || { uyu: 0, rem: 0, otros: 0, n: 0 };
+    return { f: Utilities.formatDate(f, zona, 'dd/MM'), dia: ['Dom', 'Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb'][f.getDay()],
+             uyu: dashR_(d.uyu, 1), rem: dashR_(d.rem, 1), otros: dashR_(d.otros, 1), total: dashR_(d.uyu + d.rem + d.otros, 1), trabajado: d.n > 0 };
+  };
+  var ultimos = [];
+  for (var i = 13; i >= 0; i--) ultimos.push(fila(new Date(hoy.getTime() - i * 864e5)));
+  var semanas = [];
+  for (var w = 0; w < 6; w++) {
+    var ini = new Date(lunes.getTime() - w * 7 * 864e5), s = { uyu: 0, rem: 0, otros: 0, total: 0, trabajados: 0, dias: [] };
+    for (var j = 0; j < 7; j++) {
+      var f = new Date(ini.getTime() + j * 864e5);
+      if (f > hoy) break;
+      var x = fila(f);
+      s.uyu += x.uyu; s.rem += x.rem; s.otros += x.otros; s.total += x.total; if (x.trabajado) s.trabajados++;
+      s.dias.push(x);
+    }
+    semanas.push({ desde: Utilities.formatDate(ini, zona, 'dd/MM'), hasta: Utilities.formatDate(new Date(ini.getTime() + 6 * 864e5), zona, 'dd/MM'),
+      actual: w === 0, uyu: dashR_(s.uyu, 1), rem: dashR_(s.rem, 1), otros: dashR_(s.otros, 1), total: dashR_(s.total, 1),
+      trabajados: s.trabajados, porDia: s.trabajados ? dashR_(s.total / s.trabajados, 1) : null, dias: s.dias });
+  }
+  var ciclo = 0;
+  Object.keys(dias).forEach(function (k) { if (+k >= +dia0(desde)) { var d = dias[k]; ciclo += d.uyu + d.rem + d.otros; } });
+  return {
+    hoy: ultimos[13].total, ultimos: ultimos, semanas: semanas, ciclo: dashR_(ciclo, 0),
+    cicloDesde: Utilities.formatDate(desde, zona, 'dd/MM'), cicloCompleto: dia0(desde) >= inicio,
+    sinTasa: sinTasaN ? { ordenes: sinTasaN, usdt: dashR_(sinTasa, 0) } : null
+  };
 }
