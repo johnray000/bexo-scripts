@@ -291,6 +291,13 @@ caso('30/11: anuncio activo de Bybit en VES aparece (USDT/VES, sin sugerencia); 
   igual(r.anuncios.filter((a) => a.fiat === 'ARS').length, 0, 'ARS pausado');
 });
 
+caso('30/11: OKX ETH/ARS visible en el listado aparece como activo en Argentina, con puesto y sin sugerencia', () => {
+  const r = correr(base, {}, {}, '', { 'Compra|ETH|ARS': { tipo: 'Compra', cripto: 'ETH', visible: true, precio: 2870417, puesto: 1, total: 15, mejor: 2820254 } });
+  const a = r.anuncios.filter((x) => x.fiat === 'ARS');
+  igual(a.map((x) => [x.ex, x.tipo, x.cripto, x.precio, x.accion, x.puesto]), [['OKX', 'Compra', 'ETH', 2870417, 'Info', 1]], 'OKX ARS');
+  igual(r.anuncios.filter((x) => x.ex === 'OKX' && x.cripto === 'ETH' && !x.fiat).length, 0, 'no se mezcla con UYU');
+});
+
 let bien = 0;
 casos.forEach(([nombre, f]) => {
   try { f(); bien++; console.log('BIEN', nombre); } catch (e) { console.log('MAL ', nombre, '\n     ', e.message); }
