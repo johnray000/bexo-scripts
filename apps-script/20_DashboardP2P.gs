@@ -468,6 +468,7 @@ function dashboardP2P_(vivos, okxVivos) {
     },
     calor: calor,
     mapa: mapa,
+    clientes: dashClientesBexo_(ahora, zona),
     cupo: { limite: DASH_CUPO_CUENTA, cuentas: cupo },
     cargadas: cargadas,
     subidas: subidas,

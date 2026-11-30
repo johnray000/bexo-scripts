@@ -250,6 +250,29 @@ caso('Revisión: monto que no cierra con cantidad × precio', () => {
   igual(rev(correr(filas, {}), 'Monto = cantidad × precio').estado, 'mal', 'monto');
 });
 
+// Clientes de remesas: Movimientos de mentira (Estado, Recibido, Nombre, Monto, Cuenta, Moneda).
+function clientesBexo(movs) {
+  const MH = ['Estado', 'Recibido', 'Nombre', 'Monto', 'Cuenta', 'Moneda'];
+  const ctx = { SpreadsheetApp: { getActiveSpreadsheet: () => ({ getSheetByName: () => ({ getLastRow: () => movs.length + 1,
+      getDataRange: () => ({ getValues: () => [MH].concat(movs) }) }) }) },
+    Utilities: { formatDate: (d) => String(d.getDate()).padStart(2, '0') + '/' + String(d.getMonth() + 1).padStart(2, '0') },
+    logError_: () => {}, PropertiesService: {}, HOJA_ORDENES_P2P: '', CONFIG: {} };
+  return new Function(...Object.keys(ctx), GS + '\nreturn dashClientesBexo_;')(...Object.values(ctx))(AHORA, 'x');
+}
+
+caso('Clientes: quien manda cada ~5 días y hace 12 que no aparece sale en "les toca"; descartados y tus cuentas no cuentan', () => {
+  const M = (est, dia, nom, monto, mon) => [est, dia + ' nov', nom, String(monto), 'LJ', mon || 'ARS'];
+  const r = clientesBexo([
+    M('CONTADO', 15, 'Bexo Regular', 20000), M('CONTADO', 16, 'Bexo Regular', 20000),   // al día (ritmo 5, hace 1)
+    M('CONTADO', 10, 'Bexo Regular', 20000), M('CONTADO', 5, 'Bexo Regular', 20000),
+    M('CONTADO', 5, 'Bexo Perdida', 50000), M('CONTADO', 5, 'Bexo Perdida', 50000),       // dos comprobantes el mismo día = 1 envío
+    M('CONTADO', 1, 'Bexo Perdida', 40000), ['CONTADO', '27 oct', 'Bexo Perdida', '30000', 'LJ', 'ARS'],
+    M('DESCARTADO', 16, 'Bexo Perdida', 99999), M('CONTADO', 16, 'Bexo John Ray UY 2024', 5000)]);
+  igual(r.faltan.map((f) => [f.nombre, f.ritmo, f.hace, f.envios]), [['Perdida', 5, 12, 3]], 'faltan');
+  igual(r.mes.clientes, 2, 'clientes del mes');
+  igual(r.semana.reduce((a, b) => a + b, 0), 80000 + 100000 + 40000 + 30000, 'pesos por día de semana');
+});
+
 let bien = 0;
 casos.forEach(([nombre, f]) => {
   try { f(); bien++; console.log('BIEN', nombre); } catch (e) { console.log('MAL ', nombre, '\n     ', e.message); }

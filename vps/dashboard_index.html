@@ -117,6 +117,17 @@ td.n,th.n{text-align:right}
 .rueda td.pos{color:var(--ok)}.rueda td.neg{color:var(--bad)}
 @media (max-width:700px){.rueda th:nth-child(n+5),.rueda td:nth-child(n+5){display:none}.rueda th,.rueda td{padding:7px 4px}}
 .hm-c{aspect-ratio:auto;height:24px}
+.cli{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);gap:22px}
+.cli h3{font-size:12px;font-weight:600;color:var(--mut);text-transform:uppercase;letter-spacing:.04em;margin:0 0 8px}
+.cli-res{font-size:13px;margin:-2px 0 14px}
+.falta{display:flex;justify-content:space-between;gap:10px;padding:8px 0;border-top:1px solid var(--line)}
+.falta:first-of-type{border-top:0}
+.falta b{font-weight:600}.falta .note{font-size:12px}
+.falta .hace{color:var(--warn);font-variant-numeric:tabular-nums;white-space:nowrap;text-align:right;font-size:13px}
+.cb{display:grid;grid-template-columns:44px minmax(0,1fr) 54px;gap:4px 8px;align-items:center;font-size:12px;margin-bottom:14px}
+.cb .lab{color:var(--mut)}.cb .v{color:var(--mut);text-align:right;font-variant-numeric:tabular-nums;font-size:11.5px}
+.cb .bar{margin-top:0;height:8px}.cb .bar i{background:var(--h3)}.cb .mx i{background:var(--ok)}.cb .lab.mx,.cb .v.mx{color:var(--ok);font-weight:700}
+@media (max-width:900px){.cli{grid-template-columns:1fr}}
 @media (max-width:700px){
  body{font-size:13px}
  .page{padding:14px 12px 28px}
@@ -250,6 +261,18 @@ td.n,th.n{text-align:right}
     </div>
   </div>
 
+  <div class="card" id="cliCard" style="margin-bottom:14px">
+    <h2>Clientes de remesas</h2>
+    <div class="cli-res" id="cliRes"></div>
+    <div class="cli">
+      <div><h3>Les toca mandar y no aparecen</h3><div id="cliFaltan"></div></div>
+      <div><h3>Qué parte del mes mandan más</h3><div class="cb" id="cliTramos"></div>
+           <h3>Qué día de la semana</h3><div class="cb" id="cliSemana"></div></div>
+    </div>
+    <div class="legend" id="cliLeg"></div>
+  </div>
+
+
   <div class="card" style="margin-bottom:14px">
     <h2>Últimas órdenes <span>así las leyó el tablero</span></h2>
     <div class="tbl-wrap"><table>
@@ -320,6 +343,35 @@ td.n,th.n{text-align:right}
   // ---------- Mapa de calor: USDT en UYU por día × hora, ventas o compras ----------
   var MAPA = null, MAPA_K = 'venta';
   try { MAPA_K = localStorage.getItem('brujulaMapa') || 'venta'; } catch (e) {}
+  function pintarClientes(c) {
+    var card = $('cliCard');
+    if (!c) { card.style.display = 'none'; return; }
+    card.style.display = '';
+    var m = c.mes;
+    $('cliRes').innerHTML = 'Últimos 30 días: <b>' + m.clientes + ' clientes</b> · ' + m.envios + ' envíos · <b>' + n(m.ars / 1e6, 1) + ' M ARS</b>' +
+      (m.top10 != null ? ' · tus 10 mejores clientes hacen el <b>' + m.top10 + '%</b>' : '') +
+      (m.nuevos.length ? ' · nuevos: ' + m.nuevos.map(esc).join(', ') : '');
+    $('cliFaltan').innerHTML = c.faltan.length ? c.faltan.map(function (f) {
+      return '<div class="falta"><div><b>' + esc(f.nombre) + '</b><div class="note">manda cada ~' + f.ritmo + ' días · suele mandar ' + n(f.promedio) +
+        ' ARS · ' + f.envios + ' envíos</div></div><div class="hace">hace ' + f.hace + ' días<div class="note">últ. ' + esc(f.ultima) + '</div></div></div>';
+    }).join('') + (c.faltanTotal > c.faltan.length ? '<div class="note" style="margin-top:6px">y ' + (c.faltanTotal - c.faltan.length) + ' más</div>' : '')
+      : '<div class="empty">Nadie atrasado: todos mandaron dentro de su ritmo.</div>';
+    var barras = function (labs, vals) {
+      var max = Math.max.apply(null, vals) || 1, top = vals.indexOf(max);
+      return labs.map(function (l, i) {
+        var mx = i === top && vals[i] > 0 ? ' mx' : '';
+        return '<div class="lab' + mx + '">' + l + '</div><div class="bar' + mx + '"><i style="width:' + Math.round(vals[i] / max * 100) + '%"></i></div>' +
+          '<div class="v' + mx + '">' + (vals[i] >= 1e6 ? n(vals[i] / 1e6, 1) + ' M' : n(vals[i] / 1e3, 0) + ' k') + '</div>';
+      }).join('');
+    };
+    // ARS por día de cada tramo (el último tiene 6 días), para comparar parejo
+    var tam = [5, 5, 5, 5, 5, 6];
+    $('cliTramos').innerHTML = barras(['1–5', '6–10', '11–15', '16–20', '21–25', '26–31'], c.tramos.map(function (v, i) { return v / tam[i]; }));
+    $('cliSemana').innerHTML = barras(['Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb', 'Dom'], c.semana);
+    $('cliLeg').textContent = 'De Movimientos, desde el ' + c.desde + ' (' + c.historia + ' días). Un envío es un cliente en un día. ' +
+      'Los del mes son pesos por día de cada tramo. "Les toca" = ya pasó 1,5 veces su ritmo; ordenados por cuánto mandan por mes.';
+  }
+
   function pintarMapa() {
     var dias = ['Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb', 'Dom'];
     document.querySelectorAll('.hm-tabs .chip').forEach(function (b) { b.classList.toggle('on', b.getAttribute('data-k') === MAPA_K); });
@@ -481,6 +533,7 @@ td.n,th.n{text-align:right}
 
     MAPA = d.mapa || null;
     pintarMapa();
+    pintarClientes(d.clientes || null);
 
     var cu = d.cupo || { cuentas: [] };
     $('cupoLim').textContent = n(cu.limite) + ' / mes c/u';
