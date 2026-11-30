@@ -9,7 +9,8 @@ const fs = require('fs');
 const path = require('path');
 const RAIZ = path.join(__dirname, '..');
 const GS = fs.readFileSync(path.join(RAIZ, 'apps-script/20_DashboardP2P.gs'), 'utf8') + '\n' +
-  fs.readFileSync(path.join(RAIZ, 'apps-script/22_RevisionBrujula.gs'), 'utf8');
+  fs.readFileSync(path.join(RAIZ, 'apps-script/22_RevisionBrujula.gs'), 'utf8') + '\n' +
+  fs.readFileSync(path.join(RAIZ, 'apps-script/24_RemesasBrujula.gs'), 'utf8');
 const HTML = fs.readFileSync(path.join(RAIZ, 'vps/dashboard_index.html'), 'utf8');
 
 const H = ['Exchange', 'Orden', 'Creada', 'Cerrada', 'Tipo', 'Cripto', 'Cantidad', 'Moneda', 'Monto', 'Precio',
@@ -21,7 +22,7 @@ const RealDate = Date;
 const GUARDADO = [];
 const AHORA = new RealDate(2026, 10, 17, 22, 21);   // 17/11/2026 22:21
 
-function correr(filas, vivos, props, extra) {
+function correr(filas, vivos, props, extra, okxVivos) {
   const pad = (n) => String(n).padStart(2, '0');
   const fmt = (d, f) => {
     if (f === 'H') return String(d.getHours());
@@ -41,7 +42,7 @@ function correr(filas, vivos, props, extra) {
     Date: class extends RealDate { constructor(...a) { super(...(a.length ? a : [AHORA.getTime()])); } static now() { return AHORA.getTime(); } }
   };
   const fn = new Function(...Object.keys(ctx), GS + (extra || '') + '\nreturn dashboardP2P_;');
-  return fn(...Object.values(ctx))(vivos || {});
+  return fn(...Object.values(ctx))(vivos || {}, okxVivos || {});
 }
 
 const casos = [];
@@ -124,6 +125,57 @@ caso('Remesas: VES y COP se comparan contra lo comprado con ARS', () => {
   igual([v.vendido, v.repuesto, v.falta], [100, 100, 0], 'vuelta remesas');
 });
 
+caso('28/11: PEN y USD también son remesas (una sola vuelta, con el detalle por moneda)', () => {
+  const filas = base.concat([
+    F('Binance', '13/11/2026 19:54', 'Compra', 'USDT', 150, 'ARS', 249900, 1666, '', 'Tomador'),
+    F('Binance', '14/11/2026 18:24', 'Venta', 'USDT', 80, 'VES', 85000, 1062, '', 'Tomador'),
+    F('Bybit', '15/11/2026 14:48', 'Venta', 'USDT', 22.94, 'PEN', 80, 3.487, '', ''),
+    F('Bybit', '16/11/2026 10:00', 'Venta', 'USDT', 34.65, 'USD', 35, 1.01, '', '')]);
+  const vs = correr(filas, {}).vueltas;
+  igual(vs.map((x) => x.nombre), ['Arbitraje UYU', 'Remesas'], 'vueltas');
+  const v = vs[1];
+  igual([v.cuenta, v.vendido, v.repuesto], ['ARS → VES, USD, PEN', 137.59, 150], 'remesas');
+  igual(v.destinos.map((d) => d.moneda + ' ' + d.usdt), ['VES 80', 'USD 34.65', 'PEN 22.94'], 'destinos');
+});
+
+// Movimientos y Tasas de mentira para unir ventas en Bs con clientes (se pisan las funciones que leen las hojas).
+const conClientes = (clientes, neta) => `
+function dashLeerClientesRemesa_() { return ${JSON.stringify(clientes)}.map(function (c) { return { f: dashFecha_(c.f), ars: c.ars, nombre: c.nombre, fila: c.fila }; }); }
+function dashLeerTasasNeta_() { return [{ f: new Date(2026, 9, 1), neta: ${neta} }]; }`;
+
+caso('28/11: la venta en Bs que da pesos del cliente × tasa neta es remesa; la otra, con compra en VES, es arbitraje VES', () => {
+  const filas = base.concat([
+    F('Bybit', '13/11/2026 14:17', 'Compra', 'USDT', 68.61, 'ARS', 120000, 1749, '', ''),
+    F('Bybit', '14/11/2026 11:01', 'Venta', 'USDT', 12.64, 'VES', 13800, 1092, '', ''),     // Aniusca: 23.800 × 0,575 = 13.685
+    F('Bybit', '14/11/2026 12:07', 'Venta', 'USDT', 33.82, 'VES', 37000, 1094, '', ''),     // Dani: 63.700 × 0,575 = 36.628
+    F('OKX', '15/11/2026 13:47', 'Compra', 'USDT', 49.52, 'VES', 50000, 1009.5, '', ''),    // captura de arbitraje en VES
+    F('Bybit', '15/11/2026 17:57', 'Venta', 'USDT', 45.7, 'VES', 50000, 1094, '', '')]);
+  const r = correr(filas, {}, {}, conClientes([
+    { f: '14/11/2026 10:21', ars: 23800, nombre: 'Aniusca', fila: 12 },
+    { f: '14/11/2026 11:52', ars: 63700, nombre: 'Dani', fila: 11 }], 0.575));
+  const rem = r.vueltas.filter((x) => x.nombre === 'Remesas')[0], ves = r.vueltas.filter((x) => x.nombre === 'Arbitraje VES')[0];
+  igual([rem.vendido, rem.repuesto, rem.clientes.unidos], [46.46, 68.61, 2], 'remesas');
+  igual([ves.repuesto, ves.vendido], [49.52, 45.7], 'arbitraje VES');
+  igual(r.sinUnir.n, 0, 'sin unir');
+});
+
+caso('28/11: una venta en Bs sin cliente y sin compras en VES cuenta como remesa y queda listada "sin unir" con su fila', () => {
+  const filas = base.concat([F('Bybit', '14/11/2026 11:22', 'Venta', 'USDT', 53, 'VES', 58000, 1094.2, '', '')]);
+  const r = correr(filas, {}, {}, conClientes([{ f: '14/11/2026 10:21', ars: 23800, nombre: 'Aniusca', fila: 12 }], 0.575));
+  igual([r.sinUnir.n, r.sinUnir.usdt, r.sinUnir.filas], [1, 53, [filas.length + 1]], 'sin unir');
+  igual(r.vueltas.filter((x) => x.nombre === 'Remesas')[0].vendido, 53, 'cuenta en remesas');
+  igual(r.vueltas.some((x) => x.nombre === 'Arbitraje VES'), false, 'no es arbitraje sin compra en VES');
+});
+
+caso('28/11: el mismo cliente con dos comprobantes seguidos pagado con dos ventas (14/11, 2 × 150.000 ARS)', () => {
+  const filas = base.concat([
+    F('Bybit', '14/11/2026 20:02', 'Venta', 'USDT', 47.2, 'VES', 50300, 1065, '', ''),
+    F('Bybit', '14/11/2026 20:04', 'Venta', 'USDT', 118.61, 'VES', 126700, 1068, '', '')]);
+  const r = correr(filas, {}, {}, conClientes([
+    { f: '14/11/2026 19:30', ars: 150000, nombre: 'Juan', fila: 40 }, { f: '14/11/2026 19:30', ars: 150000, nombre: 'Juan', fila: 41 }], 0.59));
+  igual([r.sinUnir.n, r.vueltas.filter((x) => x.nombre === 'Remesas')[0].clientes.unidos], [0, 2], 'unidos');
+});
+
 caso('Últimas órdenes: las 10 más nuevas, de la más nueva a la más vieja', () => {
   const u = correr(base, {}).ultimasOrdenes;
   igual([u.length, u[0].fecha], [base.length, '17/11 21:08'], 'últimas órdenes');
@@ -148,6 +200,15 @@ caso('27/11: Bybit dice que la compra está pausada y la venta activa: la compra
   const c = fila(r, 'Bybit', 'Compra')[0], v = fila(r, 'Bybit', 'Venta')[0];
   igual([c.estado, c.accion, c.nuevo], ['pausado', 'Pausado', null], 'compra Bybit');
   igual([v.estado, v.precio, v.fuente], ['activo', 44.1, 'anuncio'], 'venta Bybit');
+});
+
+caso('27/11: OKX en el listado público: la compra está (activa, con precio y puesto) y la venta no (apagada)', () => {
+  const r = correr(base.concat([F('OKX', '15/11/2026 10:00', 'Venta', 'USDT', 20, 'UYU', 879.8, 43.99)]), {}, {}, '', {
+    'Compra|USDT': { tipo: 'Compra', cripto: 'USDT', visible: true, precio: 41.3, puesto: 2, total: 9, mejor: 41.5 },
+    'Venta|USDT': { tipo: 'Venta', cripto: 'USDT', visible: false, revisados: 12 } });
+  const c = fila(r, 'OKX', 'Compra')[0], v = fila(r, 'OKX', 'Venta')[0];
+  igual([c.estado, c.precio, c.puesto, c.total], ['activo', 41.3, 2, 9], 'compra OKX');
+  igual(v && [v.estado, v.accion, v.nuevo], ['pausado', 'Pausado', null], 'venta OKX');
 });
 
 caso('Bybit: dato de más de 6 h u OKX: no se sabe, no se apaga', () => {
@@ -187,6 +248,37 @@ caso('Revisión: detecta un n° de orden repetido', () => {
 caso('Revisión: monto que no cierra con cantidad × precio', () => {
   const filas = base.concat([F('Bybit', '17/11/2026 10:00', 'Venta', 'USDT', 10, 'UYU', 900, 43.99)]);
   igual(rev(correr(filas, {}), 'Monto = cantidad × precio').estado, 'mal', 'monto');
+});
+
+// Clientes de remesas: Movimientos de mentira (Estado, Recibido, Nombre, Monto, Cuenta, Moneda).
+function clientesBexo(movs) {
+  const MH = ['Estado', 'Recibido', 'Nombre', 'Monto', 'Cuenta', 'Moneda'];
+  const ctx = { SpreadsheetApp: { getActiveSpreadsheet: () => ({ getSheetByName: () => ({ getLastRow: () => movs.length + 1,
+      getDataRange: () => ({ getValues: () => [MH].concat(movs) }) }) }) },
+    Utilities: { formatDate: (d) => String(d.getDate()).padStart(2, '0') + '/' + String(d.getMonth() + 1).padStart(2, '0') },
+    logError_: () => {}, PropertiesService: {}, HOJA_ORDENES_P2P: '', CONFIG: {} };
+  return new Function(...Object.keys(ctx), GS + '\nreturn dashClientesBexo_;')(...Object.values(ctx))(AHORA, 'x');
+}
+
+caso('Clientes: quien manda cada ~5 días y hace 12 que no aparece sale en "les toca"; descartados y tus cuentas no cuentan', () => {
+  const M = (est, dia, nom, monto, mon) => [est, dia + ' nov', nom, String(monto), 'LJ', mon || 'ARS'];
+  const r = clientesBexo([
+    M('CONTADO', 15, 'Bexo Regular', 20000), M('CONTADO', 16, 'Bexo Regular', 20000),   // al día (ritmo 5, hace 1)
+    M('CONTADO', 10, 'Bexo Regular', 20000), M('CONTADO', 5, 'Bexo Regular', 20000),
+    M('CONTADO', 5, 'Bexo Perdida', 50000), M('CONTADO', 5, 'Bexo Perdida', 50000),       // dos comprobantes el mismo día = 1 envío
+    M('CONTADO', 1, 'Bexo Perdida', 40000), ['CONTADO', '27 oct', 'Bexo Perdida', '30000', 'LJ', 'ARS'],
+    M('DESCARTADO', 16, 'Bexo Perdida', 99999), M('CONTADO', 16, 'Bexo John Ray UY 2024', 5000)]);
+  igual(r.faltan.map((f) => [f.nombre, f.ritmo, f.hace, f.envios]), [['Perdida', 5, 12, 3]], 'faltan');
+  igual(r.mes.clientes, 2, 'clientes del mes');
+  igual(r.semana.reduce((a, b) => a + b, 0), 80000 + 100000 + 40000 + 30000, 'pesos por día de semana');
+});
+
+caso('Ganancias: vender 100 USDT a 41 y recomprar a 40 deja 2,5 USDT ese día; la compra sola no suma', () => {
+  const filas = [F('Binance', '16/11/2026 10:00', 'Compra', 'USDT', 100, 'UYU', 4000, 40),
+                 F('Binance', '17/11/2026 12:00', 'Venta', 'USDT', 100, 'UYU', 4100, 41)];
+  const g = correr(filas, {}).ganancias;
+  const d = g.ultimos.filter((x) => x.f === '17/11')[0], d16 = g.ultimos.filter((x) => x.f === '16/11')[0];
+  igual([d.uyu, d.total, d16.total, g.hoy, g.semanas[0].total, g.semanas[0].trabajados], [2.5, 2.5, 0, 2.5, 2.5, 2], 'ganancia');
 });
 
 let bien = 0;

@@ -35,7 +35,9 @@ function dashboardP2PRespuesta_(p) {
       var ultOkx = +PropertiesService.getScriptProperties().getProperty('ORDENES_ULTIMA_OKX') || 0;
       if (Date.now() - ultOkx > 120000) { try { traerMovimientosOKX(); } catch (e) { logError_('dashboard okx', e.message || e); } }
     }
-    return salida(dashboardP2P_(vivos));
+    var okxVivos = {};
+    try { okxVivos = JSON.parse(p.okxVivos || '{}'); } catch (x) { okxVivos = {}; }
+    return salida(dashboardP2P_(vivos, okxVivos));
   } catch (e) {
     logError_('dashboardP2P_', e.message || e);
     return salida({ error: String(e.message || e) });
@@ -158,7 +160,7 @@ function dashTxt_(x) { return (Math.round(x * 100) / 100).toFixed(2).replace('.'
  * vivos: precios en vivo de TUS anuncios de Binance, que manda el servidor del VPS (Apps Script no llega a Binance).
  * { "<n° de anuncio>": {tipo:'Compra'|'Venta', cripto, precio, puesto, total, mejor, visible} }
  */
-function dashboardP2P_(vivos) {
+function dashboardP2P_(vivos, okxVivos) {
   vivos = vivos || {};
   var ahora = new Date();
   var zona = Session.getScriptTimeZone();
@@ -232,31 +234,44 @@ function dashboardP2P_(vivos) {
       a.mejor = v.mejor; a.metodos = v.metodos || []; a.cuantos = v.cuantos || 1;
     }
   });
-  // Bybit: el teléfono manda tus anuncios con su estado (bybit_ordenes.py, cada 4 h o con "Actualizar ahora").
-  // Si el dato tiene más de 6 h no se usa (se vuelve a "no sé si está activo").
+  // Estado de tus anuncios fuera de Binance. g = "Compra|USDT" -> {activo, precio, puesto, total, mejor}.
+  //   Bybit: el teléfono manda tus anuncios con la API de Bybit (bybit_ordenes.py, cada 4 h o con "Actualizar ahora").
+  //   OKX: el VPS busca tu apodo en el listado público de OKX (cada 10 min).
+  // Un grupo que no está en el mapa queda sin estado ("no sé"): nunca se apaga por falta de dato.
+  var aplicarEstado = function (ex, grupos, hace) {
+    Object.keys(grupos).forEach(function (g) {   // anuncio activo sin órdenes esta semana: también aparece
+      var x = grupos[g];
+      if (x.activo && !porAnuncio[ex + '|' + g]) porAnuncio[ex + '|' + g] = { ex: ex, tipo: g.split('|')[0], cripto: g.split('|')[1], precio: x.precio, ultima: null, hoy: 0 };
+    });
+    Object.keys(porAnuncio).forEach(function (k) {
+      var a = porAnuncio[k], x = grupos[a.tipo + '|' + a.cripto];
+      if (a.ex !== ex || !x) return;
+      a.estado = x.activo ? 'activo' : 'pausado';
+      a.estadoHace = Math.round(hace * 10) / 10;
+      if (x.activo && x.precio) { a.precio = +x.precio; a.puesto = x.puesto || null; a.total = x.total || null; a.mejor = x.mejor || null; }
+    });
+  };
   var bybitAds = null;
   try { bybitAds = JSON.parse(PropertiesService.getScriptProperties().getProperty('BYBIT_ANUNCIOS') || 'null'); } catch (e) { bybitAds = null; }
   var bybitHace = bybitAds && bybitAds.cuando ? (ahora.getTime() - bybitAds.cuando) / 36e5 : null;
-  if (bybitAds && Array.isArray(bybitAds.lista) && bybitHace !== null && bybitHace < 6) {
+  if (bybitAds && Array.isArray(bybitAds.lista) && bybitHace !== null && bybitHace < 6) {   // más de 6 h: no se usa
     var bGrupos = {};
     bybitAds.lista.forEach(function (x) {
       if (x.fiat !== 'UYU') return;
       var g = x.tipo + '|' + x.cripto;
-      (bGrupos[g] = bGrupos[g] || []).push(x);
+      if (!bGrupos[g]) bGrupos[g] = { activo: false };   // la lista es completa: sin uno activo = pausado
+      if (x.estado === 'activo' && !bGrupos[g].activo) bGrupos[g] = { activo: true, precio: x.precio };
     });
-    Object.keys(bGrupos).forEach(function (g) {   // anuncio activo sin órdenes esta semana: también aparece
-      var act = bGrupos[g].filter(function (x) { return x.estado === 'activo'; });
-      if (act.length && !porAnuncio['Bybit|' + g]) porAnuncio['Bybit|' + g] = { ex: 'Bybit', tipo: act[0].tipo, cripto: act[0].cripto, precio: act[0].precio, ultima: null, hoy: 0 };
-    });
-    Object.keys(porAnuncio).forEach(function (k) {
-      var a = porAnuncio[k];
-      if (a.ex !== 'Bybit') return;
-      var act = (bGrupos[a.tipo + '|' + a.cripto] || []).filter(function (x) { return x.estado === 'activo'; });
-      a.estado = act.length ? 'activo' : 'pausado';
-      a.estadoHace = Math.round(bybitHace * 10) / 10;
-      if (act.length && act[0].precio) a.precio = +act[0].precio;
-    });
+    // Un grupo sin ningún anuncio en la lista también está apagado (la lista de Bybit trae todos tus anuncios).
+    ['Compra|USDT', 'Venta|USDT', 'Compra|USDC', 'Venta|USDC'].forEach(function (g) { if (!bGrupos[g]) bGrupos[g] = { activo: false }; });
+    aplicarEstado('Bybit', bGrupos, bybitHace);
   }
+  var oGrupos = {};
+  Object.keys(okxVivos || {}).forEach(function (g) {
+    var v = okxVivos[g] || {};
+    oGrupos[g] = v.visible ? { activo: true, precio: +v.precio, puesto: v.puesto, total: v.total, mejor: v.mejor } : { activo: false };
+  });
+  aplicarEstado('OKX', oGrupos, 0);
   // "258" si el pendiente es seguro; "258 a 330" si hay órdenes sin moneda que podrían ser UYU.
   var pMin = Math.round(pendiente - dudaCompra), pMax = Math.round(pendiente + dudaVenta);
   var pendTxt = pMin === pMax ? String(pMin) : pMin + ' a ' + pMax;
@@ -274,7 +289,8 @@ function dashboardP2P_(vivos) {
     }
     if (a.estado === 'pausado') {
       return { ex: a.ex, tipo: a.tipo, cripto: a.cripto, precio: dashR_(a.precio), accion: 'Pausado', nuevo: null,
-               porque: a.ex + ' dice que no tenés este anuncio activo (dato de hace ' + a.estadoHace + ' h).',
+               porque: a.ex === 'OKX' ? 'No está en el listado público de OKX: pausado, sin saldo o fuera de línea.'
+                 : a.ex + ' dice que no tenés este anuncio activo (dato de hace ' + a.estadoHace + ' h).',
                minUltima: min, hoy: a.hoy, vivo: false, fuente: 'orden', estado: 'pausado', estadoHace: a.estadoHace };
     }
     var quieto = horaActiva && (min === null || min >= DASH_SIN_ORDENES_MIN);
@@ -335,6 +351,24 @@ function dashboardP2P_(vivos) {
     if (h >= 8) calor[dia][h - 8]++;
   });
 
+  // Mapa de calor v2: solo UYU, últimas 8 semanas, USDT por día × hora (8 a 23), ventas y compras por separado.
+  var hace56 = new Date(ahora.getTime() - 56 * 864e5);
+  var vacio = function () { var m = []; for (var d2 = 0; d2 < 7; d2++) { m.push([]); for (var h2 = 8; h2 <= 23; h2++) m[d2].push(0); } return m; };
+  // Un mapa por moneda (ruta): UYU primero, después las demás por volumen. Así se puede seguir si las rutas chicas crecen.
+  var mapa = { semanas: 8, rutas: {}, orden: [],
+               ahora: { dia: (+Utilities.formatDate(ahora, zona, 'u')) - 1, hora: +Utilities.formatDate(ahora, zona, 'H') } };
+  var volRuta = {};
+  ok.filter(function (o) { return o.f >= hace56 && o.mon; }).forEach(function (o) {
+    var dia = (+Utilities.formatDate(o.f, zona, 'u')) - 1, h = +Utilities.formatDate(o.f, zona, 'H');
+    var r = mapa.rutas[o.mon] || (mapa.rutas[o.mon] = { venta: vacio(), compra: vacio(), ventaN: vacio(), compraN: vacio(), fuera: 0 });
+    volRuta[o.mon] = (volRuta[o.mon] || 0) + o.cant;
+    if (h < 8) { r.fuera++; return; }   // de madrugada: se cuenta aparte
+    var k = o.tipo === 'Venta' ? 'venta' : 'compra';
+    r[k][dia][h - 8] = dashR_(r[k][dia][h - 8] + o.cant);
+    r[k + 'N'][dia][h - 8]++;
+  });
+  mapa.orden = Object.keys(mapa.rutas).sort(function (a, b) { return a === 'UYU' ? -1 : b === 'UYU' ? 1 : volRuta[b] - volRuta[a]; });
+
   // Cupo de cuentas UYU (mes actual) y conciliación
   var movs = [];
   var errMovs = '';
@@ -394,24 +428,16 @@ function dashboardP2P_(vivos) {
              pCompra: m.entro ? dashR_(m.fiatPagado / m.entro, 2) : null, pVenta: m.salio ? dashR_(m.fiatCobrado / m.salio, 2) : null };
   }).sort(function (a, b) { return (b.entro + b.salio) - (a.entro + a.salio); });
   var sinMoneda = ok.filter(function (o) { return o.f >= desde && !o.mon; });
-  // Cómo va cada vuelta: Uruguay = vendés USDT por UYU y recomprás con UYU. Remesas = comprás USDT con los ARS
-  // que te mandan y los vendés por Bs o COP. Las demás monedas van cada una por su lado.
-  var r0 = function (m) { return rueda[m] || { entro: 0, salio: 0, n: 0 }; };
-  var vuelta = function (nombre, cuenta, vendio, repuso, n, como) {
-    return { nombre: nombre, cuenta: cuenta, vendido: dashR_(vendio), repuesto: dashR_(repuso), falta: dashR_(vendio - repuso), ordenes: n, como: como };
-  };
-  var vueltas = [];
-  var uy = r0('UYU'), ve = r0('VES'), ar = r0('ARS');
-  if (uy.n) vueltas.push(vuelta('Uruguay', 'UYU', uy.salio, uy.entro, uy.n, 'recompraste|con UYU'));
-  // Remesas: los USDT comprados con ARS se venden por Bs y por pesos colombianos (en el ciclo 03/11 dio justo:
-  // 3.214,81 comprados con ARS = 2.654,81 VES + 560,40 COP).
-  var co = r0('COP');
-  if (ve.n || ar.n || co.n) vueltas.push(vuelta('Remesas', 'ARS → VES y COP', ve.salio + co.salio + ar.salio, ar.entro + ve.entro + co.entro,
-                                                ve.n + ar.n + co.n, 'repusiste|con ARS'));
-  Object.keys(rueda).filter(function (m) { return ['UYU', 'VES', 'ARS', 'COP'].indexOf(m) < 0; }).forEach(function (m) {
-    var x = rueda[m];
-    vueltas.push(vuelta(m, m, x.salio, x.entro, x.n, 'recompraste|con ' + m));
-  });
+  // Cómo va cada vuelta: arbitraje por moneda y remesas de clientes BEXO (ver 24_RemesasBrujula.gs).
+  var tasasNeta = dashLeerTasasNeta_();
+  var clasif = dashClasificarRemesas_(ok, desde, dashLeerClientesRemesa_(desde, ahora), tasasNeta);
+  // Ganancias: clasifica las últimas 7 semanas (no solo el ciclo) para saber qué venta fue remesa.
+  var desdeGan = new Date(ahora.getTime() - 49 * 864e5);
+  var clasifGan = desdeGan < desde ? dashClasificarRemesas_(ok, desdeGan, dashLeerClientesRemesa_(desdeGan, ahora), tasasNeta) : clasif;
+  var ganancias = null;
+  try { ganancias = dashGanancias_(ok, ahora, zona, desde, clasifGan.esRemesa, tasasNeta); } catch (e) { logError_('dashGanancias_', e.message || e); }
+  var vueltas = clasif.vueltas;
+  if (clasif.aviso) avisos.push({ nivel: 'warn', texto: clasif.aviso });
   if (errMovs) avisos.push({ nivel: 'bad', texto: 'No pude leer Movs UY: ' + errMovs });
   else if (ultMov) {
     var dm = Math.round((ahora - ultMov) / 864e5);
@@ -448,13 +474,18 @@ function dashboardP2P_(vivos) {
       uyu: { margen: pCompra ? dashR_((pVenta / pCompra - 1) * 100, 1) : 0, gananciaUSD: pVenta ? dashR_(ganUYU / pVenta, 0) : 0 },
       ars: { precio: dashR_(dashP_(ars), 1), semanaARS: Math.round(arsSemana) },
       ves: { precio: dashR_(dashP_(ves), 1), semanaUSDT: dashR_(vesSemana, 0) },
+      remesas: dashRemesas_(dashP_(ars), dashP_(ves), vesSemana),
       usdc: { precio: dashR_(dashP_(usdc)), margen: usdc.length && ventaHoy ? dashR_((ventaHoy / dashP_(usdc) - 1) * 100, 1) : 0 }
     },
     calor: calor,
+    mapa: mapa,
+    clientes: dashClientesBexo_(ahora, zona),
+    ganancias: ganancias,
     cupo: { limite: DASH_CUPO_CUENTA, cuentas: cupo },
     cargadas: cargadas,
     subidas: subidas,
     vueltas: vueltas,
+    sinUnir: clasif.sinUnir,
     rueda: { lista: ruedaLista, neto: dashR_(ruedaLista.reduce(function (s, m) { return s + m.neto; }, 0)),
              sinMoneda: sinMoneda.length, sinMonedaUSDT: dashR_(sinMoneda.reduce(function (s, o) { return s + (o.tipo === 'Compra' ? o.cant : -o.cant); }, 0)) },
     // Las últimas 10 órdenes tal como las leyó el tablero, para comprobarlas de memoria.
@@ -473,8 +504,8 @@ function dashboardP2P_(vivos) {
 }
 
 /**
- * Hitos para habilitar anuncios en Bitget. No hay API de Bitget: la hoja Bitget_Hitos la completa Claude cuando john
- * le manda la captura del cartel "No se puede crear el anuncio". Se usa la última fila con datos.
+ * Hitos para habilitar anuncios en Bitget. La hoja Bitget_Hitos la llena sola bitget_hitos.py desde el teléfono
+ * (API de Bitget, cada 4 horas con telefono/subir.sh), vía doPost → recibirBitgetHitos_. Se usa la última fila con datos.
  * Columnas: Fecha | Órdenes completadas | Usuarios únicos | Tasa de finalización % | Volumen neto USDT | Alta de la cuenta
  */
 function dashBitget_(zona) {
@@ -493,5 +524,74 @@ function dashBitget_(zona) {
   } catch (e) {
     logError_('dashBitget_', e.message || e);
     return null;
+  }
+}
+
+/**
+ * Remesas Argentina → Venezuela: el cliente paga pesos y recibe Bs a la tasa neta (hoja Tasas, la que le das).
+ * A vos te sale "real" Bs por peso = (Bs por USDT de tus últimas ventas VES) / (pesos por USDT de tus últimas compras ARS).
+ * Margen = real / neta - 1. Ganancia de la semana ≈ USDT pagados en Bs × (1 - neta / real).
+ * "mercado" = tasa bruta de la última lectura de la hoja Tasas (primer anuncio de Binance), para comparar.
+ */
+function dashRemesas_(pArs, pVes, vesSemana) {
+  var neta = 0, mercado = 0;
+  try {
+    var sh = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(typeof HOJA_TASAS === 'string' ? HOJA_TASAS : 'Tasas');
+    if (sh && sh.getLastRow() >= 2) {
+      var enc = sh.getRange(1, 1, 1, sh.getLastColumn()).getValues()[0];
+      var fila = sh.getRange(2, 1, 1, sh.getLastColumn()).getValues()[0];
+      neta = +fila[enc.indexOf('Tasa neta')] || 0;
+      mercado = +fila[enc.indexOf('Tasa')] || 0;
+    }
+  } catch (e) { logError_('dashRemesas_', e.message || e); }
+  var real = pArs && pVes ? pVes / pArs : 0;
+  if (!(neta > 0 && neta < 5)) neta = 0;
+  return {
+    real: dashR_(real, 4), neta: neta, mercado: dashR_(mercado, 4),
+    margen: real && neta ? dashR_((real / neta - 1) * 100, 1) : null,
+    margenMercado: mercado && neta ? dashR_((mercado / neta - 1) * 100, 1) : null,
+    // Por cada 100.000 ARS del cliente: USDT que comprás con esos pesos menos USDT que vendés para darle sus Bs.
+    por100k: pArs && pVes && neta ? dashR_(100000 / pArs - 100000 * neta / pVes, 1) : null,
+    semanaUSDT: Math.round(vesSemana),
+    gananciaUSDT: real && neta ? Math.round(vesSemana * (1 - neta / real)) : null
+  };
+}
+
+/**
+ * doPost {bitgetHitos: {ordenes, usuarios, tasa, volumen, alta (ms)}, token}: lo manda bitget_hitos.py.
+ * Una fila por día: si la última es de hoy, la pisa (así la hoja no crece cada 4 horas).
+ */
+function recibirBitgetHitos_(data) {
+  var salida = function (obj) {
+    return ContentService.createTextOutput(JSON.stringify(obj)).setMimeType(ContentService.MimeType.JSON);
+  };
+  var token = PropertiesService.getScriptProperties().getProperty('ORDENES_TOKEN');
+  if (!token || data.token !== token) return salida({ error: 'no autorizado' });
+  var h = data.bitgetHitos || {};
+  var lock = LockService.getScriptLock();
+  try {
+    lock.waitLock(30000);
+    var ss = SpreadsheetApp.getActiveSpreadsheet();
+    var sh = ss.getSheetByName('Bitget_Hitos');
+    if (!sh) {
+      sh = ss.insertSheet('Bitget_Hitos');
+      sh.appendRow(['Fecha', 'Órdenes completadas', 'Usuarios únicos', 'Tasa de finalización %', 'Volumen neto USDT', 'Alta de la cuenta']);
+      sh.getRange('A1:F1').setFontWeight('bold');
+    }
+    var ahora = new Date(), zona = Session.getScriptTimeZone();
+    var fila = [ahora, Number(h.ordenes) || 0, Number(h.usuarios) || 0, Number(h.tasa) || 0, Number(h.volumen) || 0,
+                h.alta ? new Date(Number(h.alta)) : ''];
+    var ult = sh.getLastRow(), donde = ult + 1;
+    if (ult >= 2) {
+      var f = sh.getRange(ult, 1).getValue();
+      if (f instanceof Date && Utilities.formatDate(f, zona, 'yyyy-MM-dd') === Utilities.formatDate(ahora, zona, 'yyyy-MM-dd')) donde = ult;
+    }
+    sh.getRange(donde, 1, 1, 6).setValues([fila]);
+    return salida({ ok: true, fila: donde });
+  } catch (e) {
+    logError_('recibirBitgetHitos_', e.message || e);
+    return salida({ error: String(e.message || e) });
+  } finally {
+    lock.releaseLock();
   }
 }
