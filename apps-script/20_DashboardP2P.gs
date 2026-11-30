@@ -257,7 +257,7 @@ function dashboardP2P_(vivos, okxVivos) {
   if (bybitAds && Array.isArray(bybitAds.lista) && bybitHace !== null && bybitHace < 6) {   // más de 6 h: no se usa
     var bGrupos = {};
     bybitAds.lista.forEach(function (x) {
-      if (x.fiat !== 'UYU') return;
+      if (x.fiat !== 'UYU' || (x.cripto !== 'USDT' && x.cripto !== 'USDC')) return;
       var g = x.tipo + '|' + x.cripto;
       if (!bGrupos[g]) bGrupos[g] = { activo: false };   // la lista es completa: sin uno activo = pausado
       if (x.estado === 'activo' && !bGrupos[g].activo) bGrupos[g] = { activo: true, precio: x.precio };
@@ -268,6 +268,7 @@ function dashboardP2P_(vivos, okxVivos) {
   }
   var oGrupos = {};
   Object.keys(okxVivos || {}).forEach(function (g) {
+    if (g.split('|').length > 2) return;   // "Compra|ETH|ARS": otras monedas, van abajo como anuncio sin sugerencia
     var v = okxVivos[g] || {};
     oGrupos[g] = v.visible ? { activo: true, precio: +v.precio, puesto: v.puesto, total: v.total, mejor: v.mejor } : { activo: false };
   });
@@ -328,25 +329,35 @@ function dashboardP2P_(vivos, okxVivos) {
              mejor: a.mejor || null, metodos: a.metodos || null, cuantos: a.cuantos || null,
              fuente: a.visible ? 'vivo' : a.estado === 'activo' ? 'anuncio' : 'orden', estado: a.estado || null, estadoHace: a.estadoHace || null };
   }).sort(function (a, b) { return (a.tipo === b.tipo ? 0 : a.tipo === 'Compra' ? -1 : 1) || a.ex.localeCompare(b.ex); });
-  // Anuncios en otras monedas (VES, ARS…): se muestran para que sepas que están prendidos, pero sin sugerencia de precio
-  // (la cuenta de cuánto debés y el techo son de UYU). Hoy solo Bybit dice qué anuncios tenés activos en otras monedas.
+  // Anuncios en otras monedas (VES, ARS…) o en BTC/ETH: se muestran para que sepas que están prendidos, pero sin
+  // sugerencia de precio (la cuenta de cuánto debés y el techo son de USDT/USDC en UYU).
+  //   Bybit: tu lista de anuncios (la manda el teléfono). OKX: el VPS busca tu apodo en esos listados públicos.
+  var otras = {};
+  var otraFila = function (ex, tipo, cripto, fiat, precio, hace, extra) {
+    var k = ex + '|' + tipo + '|' + cripto + '|' + fiat;
+    if (otras[k]) return;
+    var ult = ords.filter(function (o) { return o.ex === ex && o.mon === fiat && o.tipo === tipo && o.cripto === cripto && o.estado !== 'Cancelada'; })
+      .sort(function (a, b) { return b.f - a.f; })[0];
+    var min = ult && ult.f >= hace7 ? Math.round((ahora - ult.f) / 60000) : null;
+    otras[k] = 1;
+    var r = { ex: ex, tipo: tipo, cripto: cripto, fiat: fiat, precio: dashR_(+precio), accion: 'Info', nuevo: null,
+      porque: 'Activo. ' + (fiat === 'UYU' ? 'En ' + cripto : 'En ' + fiat) + ' no te sugiero precio: la cuenta de lo que debés es de USDT en UYU.',
+      minUltima: min, hoy: 0, vivo: true, fuente: 'anuncio', estado: 'activo', estadoHace: Math.round(hace * 10) / 10 };
+    Object.keys(extra || {}).forEach(function (c) { r[c] = extra[c]; });
+    anuncios.push(r);
+  };
   if (bybitAds && Array.isArray(bybitAds.lista) && bybitHace !== null && bybitHace < 6) {
-    var otras = {};
     bybitAds.lista.forEach(function (x) {
-      if (!x.fiat || x.fiat === 'UYU' || x.estado !== 'activo') return;
-      var k = x.tipo + '|' + x.cripto + '|' + x.fiat;
-      if (!otras[k]) otras[k] = x;
-    });
-    Object.keys(otras).forEach(function (k) {
-      var x = otras[k];
-      var ult = ords.filter(function (o) { return o.ex === 'Bybit' && o.mon === x.fiat && o.tipo === x.tipo && o.cripto === x.cripto && o.estado !== 'Cancelada'; })
-        .sort(function (a, b) { return b.f - a.f; })[0];
-      var min = ult && ult.f >= hace7 ? Math.round((ahora - ult.f) / 60000) : null;
-      anuncios.push({ ex: 'Bybit', tipo: x.tipo, cripto: x.cripto, fiat: x.fiat, precio: dashR_(+x.precio), accion: 'Info', nuevo: null,
-        porque: 'Activo. En ' + x.fiat + ' no te sugiero precio: la cuenta de lo que debés es de UYU.',
-        minUltima: min, hoy: 0, vivo: true, fuente: 'anuncio', estado: 'activo', estadoHace: Math.round(bybitHace * 10) / 10 });
+      if (!x.fiat || x.estado !== 'activo') return;
+      if (x.fiat === 'UYU' && (x.cripto === 'USDT' || x.cripto === 'USDC')) return;
+      otraFila('Bybit', x.tipo, x.cripto, x.fiat, x.precio, bybitHace);
     });
   }
+  Object.keys(okxVivos || {}).forEach(function (g) {
+    var p3 = g.split('|'), v = okxVivos[g] || {};
+    if (p3.length < 3 || !v.visible) return;
+    otraFila('OKX', p3[0], p3[1], p3[2], v.precio, 0, { puesto: v.puesto || null, total: v.total || null, mejor: v.mejor || null });
+  });
 
   // Rutas
   var ultimas = function (filtro, n) {

@@ -160,29 +160,36 @@ def anuncios_okx_vivos():
         return {}
     yo = OKX_APODO.casefold()
     vivos = {}
-    for cripto in ('USDT', 'USDC'):
+    # UYU en USDT/USDC: estado completo (activo o no) para sugerir precio. El resto (VES, ARS y BTC/ETH): solo si
+    # aparece tu anuncio, para mostrarlo como activo (clave "Compra|ETH|ARS").
+    combos = [(c, 'UYU', True) for c in ('USDT', 'USDC')] + [(c, 'UYU', False) for c in ('BTC', 'ETH')] + \
+             [(c, f, False) for f in ('VES', 'ARS') for c in ('USDT', 'USDC', 'BTC', 'ETH')]
+    for cripto, fiat, completo in combos:
         for tipo, lado in (('Venta', 'sell'), ('Compra', 'buy')):
             try:
-                lista = libro_okx(cripto, lado)
+                lista = libro_okx(cripto, lado, fiat.lower())
             except Exception as e:  # noqa: BLE001
-                log(f'OKX {cripto} {lado}: {e}')
-                ESTADO_OKX['error'] = f'OKX no respondió: {e}'[:160]
+                log(f'OKX {cripto}/{fiat} {lado}: {e}')
+                if completo:
+                    ESTADO_OKX['error'] = f'OKX no respondió: {e}'[:160]
                 continue
             if not lista:   # listado vacío = no sé (puede ser un bloqueo, no que no tengas anuncio)
                 continue
-            ESTADO_OKX['grupos'] += 1
+            if completo:
+                ESTADO_OKX['grupos'] += 1
             mias, mejor = [], None
             for i, a in enumerate(lista, 1):
                 if str(a.get('nickName') or '').strip().casefold() == yo:
                     mias.append({'precio': float(a.get('price') or 0), 'puesto': i})
                 elif mejor is None:
                     mejor = float(a.get('price') or 0)
+            clave = f'{tipo}|{cripto}' if completo else f'{tipo}|{cripto}|{fiat}'
             if mias:
-                vivos[f'{tipo}|{cripto}'] = dict(mias[0], tipo=tipo, cripto=cripto, visible=True, total=len(lista),
-                                                 mejor=mejor, cuantos=len(mias))
+                vivos[clave] = dict(mias[0], tipo=tipo, cripto=cripto, visible=True, total=len(lista),
+                                    mejor=mejor, cuantos=len(mias))
                 ESTADO_OKX['encontrados'] += 1
-            else:
-                vivos[f'{tipo}|{cripto}'] = {'tipo': tipo, 'cripto': cripto, 'visible': False, 'revisados': len(lista)}
+            elif completo:
+                vivos[clave] = {'tipo': tipo, 'cripto': cripto, 'visible': False, 'revisados': len(lista)}
     log(f"OKX en vivo: {ESTADO_OKX['encontrados']} grupos con anuncio tuyo visible")
     return vivos
 
