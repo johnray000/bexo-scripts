@@ -413,11 +413,10 @@ function dashboardP2P_(vivos, okxVivos) {
 
   // Datos faltantes / avisos
   var avisos = [];
-  var okxSinMoneda = ords.filter(function (o) { return o.ex === 'OKX' && !o.mon && o.f >= hace7; }).length;
   var okxSupuestas = ords.filter(function (o) { return o.supuesto && o.f >= desde; }).length;
   if (okxSupuestas) avisos.push({ nivel: 'warn', texto: okxSupuestas + ' órdenes OKX del ciclo sin moneda: las cuento como ' + DASH_OKX_SIN_MONEDA +
     ' con el último precio de OKX (supuesto, no comprobado).' });
-  if (okxSinMoneda) avisos.push({ nivel: 'warn', texto: okxSinMoneda + ' órdenes OKX de esta semana sin moneda. Corré el historial P2P en el teléfono.' });
+  // Las órdenes OKX sin moneda se avisan en "Cómo van tus cuentas" (con la fila de cada una), no acá.
   // Hasta cuándo hay órdenes cargadas de cada exchange: lo que pasó después todavía no entra en las cuentas.
   var cargadas = ['Binance', 'OKX', 'Bybit'].map(function (ex) {
     var u = ords.filter(function (o) { return o.ex === ex; }).reduce(function (mx, o) { return !mx || o.f > mx ? o.f : mx; }, null);
@@ -442,6 +441,9 @@ function dashboardP2P_(vivos, okxVivos) {
       '). Lo que hiciste después no está en ningún número.') });
   });
   cargadas.forEach(function (c) {
+    // Si la subida de ese exchange llegó hace poco, una orden vieja quiere decir que no operaste ahí: no es aviso.
+    var sub = subidas.filter(function (x) { return x.fuente === c.ex; })[0];
+    if (c.horas !== null && sub && sub.hace !== null && sub.hace <= 5) return;
     if (c.horas === null || c.horas >= 24) avisos.push({ nivel: 'warn', texto: c.ex + ': ' + (c.horas === null ? 'sin órdenes cargadas.' : 'la última orden cargada es de hace ' + c.horas + ' h.') });
   });
 
