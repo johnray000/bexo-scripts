@@ -213,5 +213,17 @@ function armar(moneda, texto, id, nombre) {
   ver('sin clave de la página: no autorizado', (() => { try { r.ctx.elegirCuentaWeb('x', 'MOV-77', 'c', '', ''); } catch (e) { return /No autorizado/.test(e.message); } })());
   AGENDA.splice(2);
 }
+{ // reenviar la tarjeta desde el teléfono (telefono/reenviar_tarjeta.py)
+  const r = cargar();
+  r.props.ORDENES_TOKEN = 'tok';
+  r.ctx.tasaNetaActual_ = () => 0.59;
+  r.ctx.ContentService = { MimeType: { JSON: 'j' }, createTextOutput: t => ({ setMimeType: () => JSON.parse(t) }) };
+  r.ctx.ultimoComprobanteArs_ = solo => solo ? { id: 'MOV-77', nombre: 'BEXO Juan Pérez', monto: 50000, driveId: 'D', hora: '12:40' } : null;
+  const x = r.ctx.reenviarTarjetaWeb_({ reenviarTarjeta: true, token: 'tok' });
+  const c = JSON.parse(r.pedidos[0].o.payload);
+  ver('reenviar: manda la tarjeta de verdad con la página al tocar', x.ok && x.msg === 'Tarjeta reenviada: Juan Pérez · 50.000 ARS · 12:40' &&
+      /p2p=pre&mov=MOV-77/.test(c.click) && c.tags[0] === 'moneybag', x.msg);
+  ver('reenviar sin token: no autorizado', r.ctx.reenviarTarjetaWeb_({ reenviarTarjeta: true, token: 'no' }).error === 'no autorizado');
+}
 console.log(bien + ' de ' + n + ' bien');
 process.exit(bien === n ? 0 : 1);

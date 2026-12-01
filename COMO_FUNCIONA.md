@@ -106,6 +106,9 @@ Para grabar pantallas de cualquier app: `python ~/bexo-scripts/telefono/grabar_a
 
 ## 6b. Herramientas sueltas
 
+- `python ~/bexo-scripts/telefono/reenviar_tarjeta.py`: vuelve a mandar la tarjeta del último comprobante en ARS sin
+  confirmar, con los botones de ahora (si la deslizaste, no llegó o salió antes de una actualización).
+
 - `telefono/limpiar_telefono.py`: libera espacio (pruebas, capturas, fotos y documentos viejos de WhatsApp). Menú
   por números y confirmación con BORRAR; `--ver N` lista un grupo.
 - `vps/exportar_chats_waha.py`: baja los chats de clientes de WAHA (para las pruebas del intake; el archivo tiene

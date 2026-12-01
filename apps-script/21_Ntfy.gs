@@ -271,6 +271,28 @@ function reenviarTarjetaPendiente() {
                                                                   : 'No se envió (mirá Debug_Errores, NTFY)');
 }
 
+/**
+ * Lo mismo que reenviarTarjetaPendiente, desde el teléfono (telefono/reenviar_tarjeta.py, doPost con ORDENES_TOKEN).
+ * Devuelve { ok, msg } para mostrarlo en Termux.
+ */
+function reenviarTarjetaWeb_(data) {
+  var salida = function (obj) {
+    return ContentService.createTextOutput(JSON.stringify(obj)).setMimeType(ContentService.MimeType.JSON);
+  };
+  var token = PropertiesService.getScriptProperties().getProperty('ORDENES_TOKEN');
+  if (!token || data.token !== token) return salida({ error: 'no autorizado' });
+  try {
+    var n = ultimoComprobanteArs_(true);
+    if (!n) return salida({ ok: false, msg: 'No hay comprobantes en ARS sin confirmar.' });
+    var ok = avisarComprobanteNtfy_(n, tasaNetaActual_(), false);
+    return salida({ ok: ok, msg: ok ? 'Tarjeta reenviada: ' + nombreTarjeta_(n.nombre) + ' · ' + fmtEntero_(n.monto) + ' ARS · ' + n.hora
+                                    : 'ntfy no la aceptó (mirá Debug_Errores, NTFY)' });
+  } catch (e) {
+    logError_('NTFY_REENVIAR', e.message || e);
+    return salida({ error: String(e.message || e) });
+  }
+}
+
 /** Manda un link al tema de comandos (lo escucha telefono/escuchar_ntfy.py). */
 function mandarAlTelefono_(link) {
   return publicarNtfy_({ topic: CONFIG.NTFY_TOPIC + '-cmd', message: link });
