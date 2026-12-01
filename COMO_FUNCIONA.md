@@ -95,7 +95,10 @@ Desde la tarjeta: **📲 Mercantil**. El Apps Script le manda al teléfono solo 
 ningún dato del cliente); `escuchar_ntfy.py` le pide a la planilla los datos de ese Pago Móvil (la cuenta de la
 Agenda, la misma de la línea "→ PM …") y los Bs (ARS × tasa neta, enteros), y corre `mercantil_pago.py`.
 Avisos: "revisado ✅ · poné tu huella", después "pago hecho ✅ · ref" con **✅ FIN**, o "me frené ⚠️" con
-**🔁 Reintentar**. Un comprobante ya pagado no se vuelve a pagar (`~/.mercantil_pagados`). Log: `~/mercantil_pago.log`.
+**🔁 Reintentar**. Cuando Mercantil anda mal (01/12): siempre la abre desde cero; si no carga o dice "error
+iniciando sesión", cierra el cartel, pide la huella de nuevo y, si sigue, cierra y abre la app (hasta 2 veces).
+Entre pantallas espera hasta 45 s (ruedita) y, si el toque no entró, vuelve a tocar. No cambia el wifi por datos:
+la Depuración inalámbrica (ADB) necesita el wifi. Un comprobante ya pagado no se vuelve a pagar (`~/.mercantil_pagados`). Log: `~/mercantil_pago.log`.
 
 A mano, con los datos que quieras:
 `python ~/bexo-scripts/mercantil_pago.py --telefono 04XXXXXXXXX --cedula NNNNNNNN --banco 01XX --monto NNNN`
