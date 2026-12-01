@@ -143,6 +143,7 @@ td.n,th.n{text-align:right}
 .cu-tabla .tot{border-top:1px solid var(--line);font-weight:650}
 .cu-tabla .det{padding:0 11px 10px;font-size:12px;color:var(--mut)}.cu-tabla .det .v1{color:var(--tx);margin-top:6px}.cu-tabla .det .mut{color:var(--mut)}
 .cu-tabla .det .ln{display:flex;justify-content:space-between;gap:10px;padding-left:12px;font-variant-numeric:tabular-nums}
+.apel{margin-top:12px;padding:8px 11px;border-radius:8px;background:#0f141b;font-size:12.5px;color:var(--mut)}.apel b{color:#e3b341}
 .chk-t{font-size:12px;color:var(--mut);text-transform:uppercase;letter-spacing:.04em;margin:14px 0 6px}
 .acc{list-style:none;margin:0;padding:0}.acc li{padding:7px 0 7px 22px;border-top:1px solid var(--line);position:relative;font-size:13px}.acc li:first-child{border-top:0}
 .acc li:before{content:"";position:absolute;left:4px;top:13px;width:8px;height:8px;border-radius:50%;background:var(--warn)}
@@ -487,6 +488,8 @@ td.n,th.n{text-align:right}
     (c.balanza || []).forEach(function (b) { bal[b.mon] = b; });
     var grande = function (x, signo) { var a = Math.abs(x); return (x < 0 ? '−' : signo ? '+' : '') + (a >= 1e6 ? n(a / 1e6, 2) + ' M' : n(a, 0)); };
     var usd = function (x) { return Math.abs(x) < 0.5 ? '0' : (x < 0 ? '−' : '+') + n(Math.abs(x), 0); };
+    // Saldo del exchange contra el arranque del ciclo: − = USDT que vendiste y todavía no recompraste; + = te sobran.
+    var saldo = function (x) { return '<span class="' + (x < -0.5 ? 'neg' : x > 0.5 ? 'pos' : '') + '">' + usd(x) + ' USDT</span>'; };
     // Grupos: cada vuelta con las monedas donde queda su plata.
     var grupos = [], porNombre = {};
     var grupo = function (k, nombre, mons) { return porNombre[k] || (porNombre[k] = grupos[grupos.push({ k: k, nombre: nombre, mons: mons, vueltas: [] }) - 1]); };
@@ -522,17 +525,17 @@ td.n,th.n{text-align:right}
           b.sale.map(function (x) { return '<div class="ln"><span>− ' + esc(x.que) + ' (' + x.n + ')' + (x.estimado ? ' ≈' : '') + '</span><span>' + n(x.monto, 0) + '</span></div>'; }).join('');
       }).join('');
       return '<details><summary><span class="nm">' + esc(gr.nombre) + '</span>' +
-        '<span class="c1">' + (Math.abs(falta) < 0.5 ? 'nada' : falta > 0 ? '<span class="lbm">faltan recomprar </span>' + n(falta, 0) + ' USDT' : '<span class="pos">repusiste ' + n(-falta, 0) + ' de más</span>') + '</span>' +
-        '<span class="c2">' + (partes.join(' · ') || '—') + (partes.length ? '<small>≈ ' + usd(plata) + ' USDT</small>' : '') + '</span>' +
+        '<span class="c1"><span class="lbm">exchange </span>' + saldo(-falta) + '</span>' +
+        '<span class="c2"><span class="lbm">banco </span>' + (partes.join(' · ') || '—') + (partes.length ? '<small>≈ ' + usd(plata) + ' USDT</small>' : '') + '</span>' +
         '<span class="c3 ' + (queda >= 0 ? 'pos' : 'neg') + '">' + usd(queda) + '</span></summary><div class="det">' + det + '</div></details>';
     });
     var queda = tot.plata - tot.falta;
-    $('cuentasHead').innerHTML = '<span class="nm"></span><span class="c1">USDT que te faltan recomprar</span><span class="c2">Plata que te quedó en tus cuentas</span><span class="c3">Te queda</span>';
+    $('cuentasHead').innerHTML = '<span class="nm"></span><span class="c1">USDT en el exchange</span><span class="c2">+ plata en el banco</span><span class="c3">= te queda</span>';
     $('cuentasTabla').innerHTML = filas.join('') +
-      '<div class="tot"><span class="nm">Total</span><span class="c1"><span class="lbm">faltan recomprar </span>' + n(tot.falta, 0) + ' USDT</span><span class="c2">≈ ' + usd(tot.plata) + ' USDT</span>' +
+      '<div class="tot"><span class="nm">Total</span><span class="c1"><span class="lbm">exchange </span>' + saldo(-tot.falta) + '</span><span class="c2"><span class="lbm">banco </span>≈ ' + usd(tot.plata) + ' USDT</span>' +
       '<span class="c3 ' + (queda >= 0 ? 'pos' : 'neg') + '">' + usd(queda) + '</span></div>';
     var gan = g ? g.ciclo : null, cerca = gan != null && Math.abs(queda - gan) <= Math.max(25, Math.abs(gan) * 0.25);
-    $('cuentasRes').innerHTML = '<b class="' + (queda >= 0 ? 'pos' : 'neg') + '">' + usd(queda) + ' USDT</b><span>es lo que te queda del ciclo si hoy recomprás todo lo que falta' +
+    $('cuentasRes').innerHTML = '<b class="' + (queda >= 0 ? 'pos' : 'neg') + '">' + usd(queda) + ' USDT</b><span>te queda del ciclo: lo que tenés en el banco más el saldo del exchange (si hoy recomprás lo que falta)' +
       (gan != null ? '. ' + (cerca ? ICON.ok + ' Coincide con Ganancias (' + n(gan, 0) + '): las cuentas cierran.' : ICON.warn + ' Ganancias dice ' + n(gan, 0) + ': mirá "Para que dé exacto".') : '') + '</span>';
 
     // Para que dé exacto: solo cosas que podés hacer, con el paso concreto.
@@ -548,7 +551,12 @@ td.n,th.n{text-align:right}
     if (r.lejosN) accion(r.lejosN + (r.lejosN === 1 ? ' venta sin compras' : ' ventas sin compras') + ' en su moneda',
       r.lejos.map(function (v) { return esc(v.f) + ' ' + esc(v.ex) + ' ' + v.mon + ' ' + n(v.cant, 0) + ' USDT'; }).join(', ') + ': si la recompraste con otra moneda, no hace falta nada.');
     if (r.perdidasN) accion(r.perdidasN + ' ventas dieron pérdida', r.perdidas.map(function (v) { return esc(v.f) + ' ' + esc(v.ex) + ' ' + v.mon + ' a ' + n(v.precio, 2) + ' contra ' + n(v.compra, 2); }).join(', ') + '. Si no fue así, corregí el precio en Ordenes_P2P.');
-    $('cuentasAcc').innerHTML = acc.length ? '<div class="chk-t">Para que dé exacto</div><ul class="acc">' + acc.join('') + '</ul>' : '';
+    var ap = c.apelacion || [];
+    var apHtml = ap.length ? '<div class="apel">⏳ ' + ap.map(function (o) {
+      return '<b>En apelación</b>: ' + esc(o.ex) + ' ' + esc(o.tipo).toLowerCase() + ' de ' + n(o.cant, 0) + ' USDT' + (o.monto ? ' (' + n(o.monto, 0) + ' ' + esc(o.mon) + ')' : '') +
+        ' del ' + esc(o.f) + ', hace ' + o.dias + ' días';
+    }).join('<br>⏳ ') + '. No cuenta hasta que se resuelva: cuando OKX la cierre, el historial P2P la marca sola.</div>' : '';
+    $('cuentasAcc').innerHTML = apHtml + (acc.length ? '<div class="chk-t">Para que dé exacto</div><ul class="acc">' + acc.join('') + '</ul>' : '');
 
     // Cómo se calculó (para mirar si querés, no hace falta hacer nada).
     var info = [];
