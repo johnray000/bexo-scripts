@@ -194,7 +194,7 @@ caso('Página: se apaga solo lo comprobado (Binance no listado o Bybit pausado; 
 const adsBybit = (hace, lista) => ({ BYBIT_ANUNCIOS: JSON.stringify({ cuando: AHORA.getTime() - hace * 36e5, lista }) });
 
 caso('27/11: Bybit dice que la compra está pausada y la venta activa: la compra se apaga, la venta usa el precio del anuncio', () => {
-  const r = correr(base, {}, adsBybit(1, [
+  const r = correr(base, {}, adsBybit(0.2, [
     { id: '1', tipo: 'Compra', cripto: 'USDT', fiat: 'UYU', precio: 41.2, estado: 'pausado' },
     { id: '2', tipo: 'Venta', cripto: 'USDT', fiat: 'UYU', precio: 44.1, estado: 'activo' }]));
   const c = fila(r, 'Bybit', 'Compra')[0], v = fila(r, 'Bybit', 'Venta')[0];
@@ -217,7 +217,7 @@ caso('Bybit: dato de más de 6 h u OKX: no se sabe, no se apaga', () => {
 });
 
 caso('Bybit: anuncio activo sin órdenes esta semana también aparece', () => {
-  const r = correr(base, {}, adsBybit(1, [{ id: '3', tipo: 'Compra', cripto: 'USDC', fiat: 'UYU', precio: 40.5, estado: 'activo' }]));
+  const r = correr(base, {}, adsBybit(0.2, [{ id: '3', tipo: 'Compra', cripto: 'USDC', fiat: 'UYU', precio: 40.5, estado: 'activo' }]));
   const u = fila(r, 'Bybit', 'Compra', 'USDC')[0];
   igual(u && [u.estado, u.precio], ['activo', 40.5], 'compra USDC Bybit');
   igual(fila(r, 'Bybit', 'Compra', 'USDT')[0].estado, 'pausado', 'compra USDT sin anuncio activo');
@@ -283,7 +283,7 @@ caso('Ganancias: vender 100 USDT a 41 y recomprar a 40 deja 2,5 USDT ese día; l
 });
 
 caso('30/11: anuncio activo de Bybit en VES aparece (USDT/VES, sin sugerencia); uno pausado en VES no', () => {
-  const r = correr(base, {}, adsBybit(1, [
+  const r = correr(base, {}, adsBybit(0.2, [
     { id: '3', tipo: 'Venta', cripto: 'USDT', fiat: 'VES', precio: 1120, estado: 'activo' },
     { id: '4', tipo: 'Compra', cripto: 'USDT', fiat: 'ARS', precio: 1450, estado: 'pausado' }]));
   const v = r.anuncios.filter((a) => a.fiat === 'VES');
@@ -332,6 +332,13 @@ function dashLeerTasasNeta_() { return [{ f: new Date(2026, 9, 1), neta: 0.575, 
   const b = {}; r.cuentas.balanza.forEach((x) => { b[x.mon] = x; });
   igual([b.ARS.totalEntra, b.ARS.totalSale], [50000, 120000 + 160000], 'ARS: cliente (sin tu cuenta) − compra − pesos VES → ARS');
   igual([b.VES.totalEntra, b.VES.totalSale], [100000, 28750], 'VES: Bs recibidos − 50.000 × 0,575');
+});
+
+caso('01/12: el estado de Bybit de hace 2 h no se usa: un anuncio en EUR que apagaste no sale como activo', () => {
+  const r = correr(base, {}, adsBybit(2, [{ id: '9', tipo: 'Venta', cripto: 'USDT', fiat: 'EUR', precio: 0.95, estado: 'activo' }]));
+  igual(r.anuncios.filter((x) => x.fiat === 'EUR').length, 0, 'EUR');
+  const r2 = correr(base, {}, adsBybit(0.2, [{ id: '9', tipo: 'Venta', cripto: 'USDT', fiat: 'EUR', precio: 0.95, estado: 'pausado' }]));
+  igual(r2.anuncios.filter((x) => x.fiat === 'EUR').length, 0, 'EUR pausado');
 });
 
 let bien = 0;

@@ -377,10 +377,26 @@ def pedir_al_telefono():
     return True
 
 
+def pedir_anuncios_bybit():
+    """Le pide al teléfono (ntfy) el estado de tus anuncios de Bybit. Bybit no responde a la IP del VPS, así que
+    lo lee el teléfono y lo manda a la planilla. True si mandó el pedido (después hay que esperar unos 40 s)."""
+    if not NTFY_TEMA:
+        return False
+    try:
+        req = urllib.request.Request(f'https://ntfy.sh/{NTFY_TEMA}-cmd', data=b'anuncios-bybit')
+        urllib.request.urlopen(req, timeout=10).read()
+        return True
+    except Exception as e:  # noqa: BLE001
+        log(f'No pude pedirle los anuncios de Bybit al teléfono: {e}')
+        return False
+
+
 def bucle():
     while True:
+        if pedir_anuncios_bybit():
+            time.sleep(40)   # el teléfono lee Bybit y lo manda a la planilla antes de que pidamos los números
         actualizar()
-        time.sleep(CADA)
+        time.sleep(max(60, CADA - 40))
 
 
 class Pagina(BaseHTTPRequestHandler):

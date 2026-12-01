@@ -94,6 +94,11 @@ mercantil_pago.marcar_pagado('MOV-5', '123')
 esc.procesar({'message': 'mercantil MOV-5', 'time': ahora}, ahora)
 ver('ya pagado: no lo paga de nuevo', len(corridas) == 1 and avisos[-1][0] == 'Mercantil: ese ya lo pagaste', avisos[-1:])
 ver('mercantil viejo (3 min) → ignora', esc.procesar({'message': 'mercantil MOV-6', 'time': ahora - 180}, ahora) == 'viejo')
+anun = []
+esc.correr_anuncios = lambda: anun.append(1)
+n_av = len(avisos)
+ver('anuncios-bybit → manda el estado de los anuncios', esc.procesar({'message': 'anuncios-bybit', 'time': ahora}, ahora) == 'anuncios' and anun == [1])
+ver('anuncios-bybit viejo → se tira sin avisar', esc.procesar({'message': 'anuncios-bybit', 'time': ahora - 900}, ahora) == 'viejo' and len(avisos) == n_av and anun == [1])
 ver('mercantil con cosas raras → desconocido',
     esc.procesar({'message': 'mercantil MOV-5; rm -rf /', 'time': ahora}, ahora) == 'desconocido')
 def _motivo_env():

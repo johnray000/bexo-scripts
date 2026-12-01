@@ -9,6 +9,7 @@
  *
  * Para probar desde el editor: ejecutá probarDashboardP2P y mirá el registro.
  */
+var DASH_BYBIT_ANUNCIOS_H = 1;      // horas que vale el estado de tus anuncios de Bybit
 var DASH_LIMITE_PENDIENTE = 150;     // USDT que se pueden deber antes de frenar la venta
 var DASH_PENDIENTE_BAJO = 50;        // debajo de esto se puede bajar la venta
 var DASH_MARGEN_MIN = 0.05;          // 5 % mínimo entre compra y venta
@@ -254,7 +255,9 @@ function dashboardP2P_(vivos, okxVivos) {
   var bybitAds = null;
   try { bybitAds = JSON.parse(PropertiesService.getScriptProperties().getProperty('BYBIT_ANUNCIOS') || 'null'); } catch (e) { bybitAds = null; }
   var bybitHace = bybitAds && bybitAds.cuando ? (ahora.getTime() - bybitAds.cuando) / 36e5 : null;
-  if (bybitAds && Array.isArray(bybitAds.lista) && bybitHace !== null && bybitHace < 6) {   // más de 6 h: no se usa
+  // El estado de tus anuncios de Bybit llega cada 10 min (el VPS se lo pide al teléfono). Más de 1 h viejo no se usa:
+  // un anuncio que apagaste seguiría saliendo como activo (01/12, el de EUR).
+  if (bybitAds && Array.isArray(bybitAds.lista) && bybitHace !== null && bybitHace < DASH_BYBIT_ANUNCIOS_H) {
     var bGrupos = {};
     bybitAds.lista.forEach(function (x) {
       if (x.fiat !== 'UYU' || (x.cripto !== 'USDT' && x.cripto !== 'USDC')) return;
@@ -346,7 +349,7 @@ function dashboardP2P_(vivos, okxVivos) {
     Object.keys(extra || {}).forEach(function (c) { r[c] = extra[c]; });
     anuncios.push(r);
   };
-  if (bybitAds && Array.isArray(bybitAds.lista) && bybitHace !== null && bybitHace < 6) {
+  if (bybitAds && Array.isArray(bybitAds.lista) && bybitHace !== null && bybitHace < DASH_BYBIT_ANUNCIOS_H) {
     bybitAds.lista.forEach(function (x) {
       if (!x.fiat || x.estado !== 'activo') return;
       if (x.fiat === 'UYU' && (x.cripto === 'USDT' || x.cripto === 'USDC')) return;
