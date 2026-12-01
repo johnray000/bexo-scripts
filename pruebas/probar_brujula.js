@@ -309,11 +309,12 @@ caso('Hito OKX: cuenta órdenes completadas de OKX en 30 días, días con 3+ y r
   igual([o.ordenes, o.diasConOrden, o.diasParejos, o.canceladas, o.porDiaSemana, o.pedir], [4, 2, 1, 1, 0.6, '27/12'], 'okx');
 });
 
-caso('Una venta en BRL no es remesa: va a "Arbitraje BRL"', () => {
-  const filas = base.concat([F('OKX', '17/11/2026 13:16', 'Venta', 'USDT', 5.2, 'BRL', 28.23, 5.43)]);
-  const v = correr(filas, {}).vueltas;
-  const brl = v.filter((x) => x.nombre === 'Arbitraje BRL')[0], rem = v.filter((x) => x.nombre === 'Remesas')[0];
-  igual([!!brl, brl && brl.vendido, !rem || !(rem.destinos || []).some((d) => d.moneda === 'BRL')], [true, 5.2, true], 'BRL');
+caso('Solo arbitrás UYU, VES y ARS: una venta en BRL es remesa y gana 1/0,92 − 1 (mercado − 8%)', () => {
+  const filas = base.concat([F('OKX', '17/11/2026 13:16', 'Venta', 'USDT', 92, 'BRL', 500, 5.43)]);
+  const r = correr(filas, {});
+  const rem = r.vueltas.filter((x) => x.nombre === 'Remesas')[0];
+  igual([r.vueltas.some((x) => x.nombre === 'Arbitraje BRL'), rem.destinos.map((d) => d.moneda)], [false, ['BRL']], 'BRL es remesa');
+  igual(r.ganancias.ultimos[13].rem, 8, 'ganancia 92 × (1/0,92 − 1) = 8');
 });
 
 caso('Remesa VES → ARS: los Bs ÷ tasa bruta suman a Ganancias (a la tasa neta) y la balanza cuenta pesos y Bs', () => {

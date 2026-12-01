@@ -16,7 +16,11 @@
  * Si no puedo leer Movimientos o Tasas, todas las ventas VES cuentan como remesa (como antes) y se avisa.
  */
 var REM_TOLERANCIA = 0.03;
-var REM_DESTINOS = ['COP', 'PEN', 'USD'];   // además de VES: monedas donde una venta paga una remesa
+// john arbitra solo en UYU, VES y ARS (01/12): una venta en cualquier otra moneda (COP, PEN, USD, BRL…) paga una remesa.
+var REM_ARBITRAJE = ['UYU', 'VES', 'ARS'];
+function remDestino_(mon) { return !!mon && REM_ARBITRAJE.indexOf(mon) < 0; }
+// Remesas a esas monedas: al cliente le das los USDT que compra con sus pesos a precio de mercado menos este 8%.
+var REM_MARGEN_OTROS = 0.08;
 var REM_ANTES_MS = 36e5, REM_DESPUES_MS = 48 * 36e5;
 
 /** Clientes BEXO que mandaron pesos: [{f, ars, nombre, fila}] de Movimientos (CONTADO, ARS). null si no se puede leer. */
@@ -161,8 +165,7 @@ function dashClasificarRemesas_(ok, desde, clientes, tasas) {
     } else if (o.mon === 'ARS') {
       if (compra) arsCompras.push(o); else { a0('ARS').salio += o.cant; arb.ARS.n++; }
     } else if (compra) { a0(o.mon).entro += o.cant; arb[o.mon].n++; }
-    else if (REM_DESTINOS.indexOf(o.mon) >= 0) dest(o);
-    else { a0(o.mon).salio += o.cant; arb[o.mon].n++; }   // BRL u otra moneda que no es destino de remesas: arbitraje
+    else dest(o);   // COP, PEN, USD, BRL…: remesa
   });
   // Ventas en Bs sin cliente: las que vienen después de una compra en VES (hasta esa cantidad) son arbitraje VES;
   // el resto cuenta como remesa (casi todas lo son: hay clientes que no se encuentran porque les pagaste desde tus
@@ -324,6 +327,9 @@ function dashGanancias_(ok, ahora, zona, desde, esRemesa, tasas, vesCli) {
   var recompra = function (mon, f) { return compraInfo(mon, f).p; };
   var dias = {}, sinTasa = 0, sinTasaN = 0, ventas = [];   // ventas del ciclo con su cuenta, para "¿Están bien las cuentas?"
   var enCiclo = function (o) { return o.f >= desde; };
+  // Rinde: ganancia por cada 100 USDT vendidos en el ciclo, por vuelta (dónde te conviene poner la plata).
+  var volumen = { uyu: 0, rem: 0, otros: 0 };
+  var vol = function (o, k) { if (enCiclo(o)) volumen[k] += o.cant; };
   var d0 = function (f) {
     var k = +dia0(f);
     return dias[k] || (dias[k] = { uyu: 0, rem: 0, otros: 0, n: 0 });
@@ -335,8 +341,13 @@ function dashGanancias_(ok, ahora, zona, desde, esRemesa, tasas, vesCli) {
     if (o.tipo !== 'Venta') return;
     if (esRemesa && esRemesa[o.fila]) {
       var neta = o.mon === 'VES' && tasas && tasas.length ? dashNetaEn_(tasas, o.f) : 0, ia = compraInfo('ARS', o.f);
-      if (neta && ia.p) {
+      if (o.mon !== 'VES') {   // COP, PEN, USD…: el cliente recibe sus USDT a mercado − 8% → ganás 1/0,92 − 1 de lo que vendiste
+        var go = o.cant * (1 / (1 - REM_MARGEN_OTROS) - 1);
+        d.rem += go; vol(o, 'rem');
+        if (enCiclo(o)) ventas.push({ o: o, tipo: 'rem', gan: go, pc: 0, n: 0, cerca: true, neta: null });
+      } else if (neta && ia.p) {
         var gr = o.cant * (precio(o) / (neta * ia.p) - 1);
+        vol(o, 'rem');
         d.rem += gr;
         if (enCiclo(o)) ventas.push({ o: o, tipo: 'rem', gan: gr, pc: ia.p, n: ia.n, cerca: ia.cerca, neta: neta });
       } else { sinTasa += o.cant; sinTasaN++; }
@@ -346,6 +357,7 @@ function dashGanancias_(ok, ahora, zona, desde, esRemesa, tasas, vesCli) {
     if (!ic.p) { if (enCiclo(o)) ventas.push({ o: o, tipo: 'arb', gan: null, pc: 0, n: 0, cerca: false }); return; }
     var ga = o.cant * (precio(o) / ic.p - 1);
     d[o.mon === 'UYU' ? 'uyu' : 'otros'] += ga;
+    vol(o, o.mon === 'UYU' ? 'uyu' : 'otros');
     if (enCiclo(o)) ventas.push({ o: o, tipo: 'arb', gan: ga, pc: ic.p, n: ic.n, cerca: ic.cerca });
   });
   // Remesas VES → ARS (cruzadas): te mandan Bs a tu cuenta y les pasás Bs ÷ Tasa bruta en pesos. Esos Bs después
@@ -359,6 +371,7 @@ function dashGanancias_(ok, ahora, zona, desde, esRemesa, tasas, vesCli) {
     if (!(tb > 0 && neta > 0 && pa > 0)) { sinTasaN++; return; }
     var pesos = c.ars / tb, g = pesos * (tb / neta - 1) / pa;
     d0(c.f).rem += g;
+    if (c.f >= desde) volumen.rem += pesos / pa;
     if (c.f >= desde) cruzadas.push({ f: Utilities.formatDate(c.f, zona, 'dd/MM'), nombre: c.nombre.replace(/^Bexo\s+/i, ''), bs: Math.round(c.ars),
       tasa: tb, pesos: Math.round(pesos), neta: neta, gan: dashR_(g, 1) });
   });
@@ -421,6 +434,9 @@ function dashGanancias_(ok, ahora, zona, desde, esRemesa, tasas, vesCli) {
     cicloPartes: { uyu: dashR_(partes.uyu, 1), rem: dashR_(partes.rem, 1), otros: dashR_(partes.otros, 1) }, cicloDiasTrabajados: nCiclo,
     ritmo: { porDia: dashR_(suma14 / 14, 1), porDiaTrabajado: trab14 ? dashR_(suma14 / trab14, 1) : null, mes: Math.round(suma14 / 14 * 30) },
     rem7: dashR_(rem7, 1),
+    rinde: ['uyu', 'rem', 'otros'].filter(function (k) { return volumen[k] >= 20; }).map(function (k) {
+      return { k: k, por100: dashR_(partes[k] / volumen[k] * 100, 1), vendido: dashR_(volumen[k], 0), ganancia: dashR_(partes[k], 0) };
+    }),
     cicloDesde: Utilities.formatDate(desde, zona, 'dd/MM'), cicloCompleto: dia0(desde) >= inicio,
     sinTasa: sinTasaN ? { ordenes: sinTasaN, usdt: dashR_(sinTasa, 0) } : null,
     revisar: revisar
@@ -462,7 +478,7 @@ function dashCuentas_(ords, ok, ahora, zona, desde, tasas, pUYU) {
   // del USDT en ARS. El resto cobra en Bs a la tasa neta.
   var cArs = ciclo.filter(function (o) { return o.mon === 'ARS' && o.tipo === 'Compra'; });
   var pArsCiclo = suma(cArs, function (o) { return o.cant; }) ? suma(cArs, function (o) { return o.monto; }) / suma(cArs, function (o) { return o.cant; }) : 0;
-  var otrosDest = ciclo.filter(function (o) { return o.tipo === 'Venta' && REM_DESTINOS.indexOf(o.mon) >= 0; });
+  var otrosDest = ciclo.filter(function (o) { return o.tipo === 'Venta' && remDestino_(o.mon); });
   var arsOtros = Math.min(arsTot, suma(otrosDest, function (o) { return o.cant; }) * pArsCiclo);
   var parteVes = arsTot ? 1 - arsOtros / arsTot : 0;
   var pagoBs = suma(arsCli, function (c) { var n = t.length ? dashNetaEn_(t, c.f) : 0; return c.ars * n; }) * parteVes;
@@ -473,7 +489,7 @@ function dashCuentas_(ords, ok, ahora, zona, desde, tasas, pUYU) {
   // Otras monedas de arbitraje (BRL…): lo que cobraste por vender queda en tu cuenta. Las de remesa (COP, PEN, USD)
   // no: esa plata va directo al familiar del cliente.
   var otras = {};
-  ciclo.forEach(function (o) { if (['ARS', 'VES', 'UYU'].indexOf(o.mon) < 0 && REM_DESTINOS.indexOf(o.mon) < 0) otras[o.mon] = 1; });
+  ciclo.forEach(function (o) { if (['ARS', 'VES', 'UYU'].indexOf(o.mon) < 0 && !remDestino_(o.mon)) otras[o.mon] = 1; });
   Object.keys(otras).forEach(function (m) {
     var v = ciclo.filter(function (o) { return o.mon === m && o.tipo === 'Venta'; }), c = ciclo.filter(function (o) { return o.mon === m && o.tipo === 'Compra'; });
     add(m, 'entra', 'Vendiste USDT', suma(v, function (o) { return o.monto; }), v.length);

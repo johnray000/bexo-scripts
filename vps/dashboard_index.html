@@ -154,6 +154,8 @@ td.n,th.n{text-align:right}
 .cu-tabla .c3{grid-column:2;grid-row:1 / span 3;align-self:center;font-size:16px}.cu-tabla .c3:before{content:"te queda";display:block;font-size:10px;font-weight:400;color:var(--mut)}}
 .cli-kpis.gan-kpis{grid-template-columns:repeat(3,minmax(0,1fr))}.gan-kpis .up{color:var(--ok);font-size:12px;font-weight:600}.gan-kpis .down{color:var(--bad);font-size:12px;font-weight:600}
 .gan-partes{display:block;font-size:11px;color:var(--mut);margin-top:2px}
+.rinde>span{display:block;margin-bottom:3px}.cli-kpis .rinde .rd{padding:1px 0;background:none;border-radius:0}@media (max-width:560px){.rinde .rd i small{display:none}}.rinde .rd{display:flex;justify-content:space-between;align-items:baseline;gap:8px}.rinde .rd i{font-style:normal;font-size:12px}
+.rinde .rd i small{color:var(--mut);font-size:10.5px}.rinde .rd b{display:inline;font-size:14px}.rinde .rd:nth-child(2) b{color:var(--ok)}
 .gbars{display:flex;align-items:flex-end;gap:6px;height:170px;border-bottom:1px solid var(--line);padding-top:4px}
 .gb{flex:1;min-width:0;height:100%;display:flex;flex-direction:column;justify-content:flex-end;align-items:stretch;position:relative;cursor:default}
 .gb i{display:block;width:100%}.gb i:first-of-type{border-radius:3px 3px 0 0}
@@ -325,7 +327,7 @@ td.n,th.n{text-align:right}
     <h2>Ganancias <span>últimos 14 días · en USDT</span></h2>
     <div class="cli-kpis gan-kpis" id="ganKpis"></div>
     <div class="gbars" id="ganBars"></div>
-    <div class="leg gan-leg"><i style="background:var(--g-uyu)"></i>Arbitraje UYU<i style="background:var(--g-rem)"></i>Remesas<i style="background:var(--g-otr)"></i>Otros arbitrajes</div>
+    <div class="leg gan-leg"><i style="background:var(--g-uyu)"></i>Arbitraje UYU<i style="background:var(--g-rem)"></i>Remesas<i style="background:var(--g-otr)"></i>Arbitraje VES/ARS</div>
     <div class="legend" id="ganLeyenda"></div>
   </div>
 
@@ -429,16 +431,27 @@ td.n,th.n{text-align:right}
   // ---------- Mapa de calor: USDT en UYU por día × hora, ventas o compras ----------
   var MAPA = null, MAPA_K = 'venta', MAPA_R = 'UYU';
   try { MAPA_K = localStorage.getItem('brujulaMapa') || 'venta'; MAPA_R = localStorage.getItem('brujulaRuta') || 'UYU'; } catch (e) {}
+  // Rinde: cuánto ganás por cada 100 USDT que vendés en cada vuelta (ciclo). Dice dónde conviene poner la plata
+  // cuando no alcanza para todo: la vuelta que más rinde va primero.
+  function rinde(lista) {
+    if (!lista.length) return '<div><b>—</b><span>rinde por cada 100 USDT</span></div>';
+    var nom = { uyu: 'UYU', rem: 'remesas', otros: 'VES/ARS' };
+    var orden = lista.slice().sort(function (a, b) { return b.por100 - a.por100; });
+    return '<div class="rinde" title="Ganancia del ciclo ÷ USDT vendidos en cada vuelta × 100">' +
+      '<span>ganás por cada 100 USDT que vendés</span>' + orden.map(function (x) {
+        return '<div class="rd"><i>' + nom[x.k] + ' <small>(' + n(x.vendido, 0) + ' vendidos)</small></i><b>' + n(x.por100, 1) + '</b></div>';
+      }).join('') + '</div>';
+  }
+
   function pintarGanancias(g) {
     var card = $('ganCard');
     if (!g) { card.style.display = 'none'; return; }
     card.style.display = '';
     var r = g.ritmo || {}, cp = g.cicloPartes || {};
     $('ganKpis').innerHTML = '<div><b>' + n(g.hoy, 1) + '</b><span>hoy</span></div>' +
-      '<div title="Promedio de los últimos 14 días (' + n(r.porDia, 1) + ' por día' + (r.porDiaTrabajado != null ? ', ' + n(r.porDiaTrabajado, 1) + ' por día trabajado' : '') +
-      ') × 30"><b>≈ ' + n(r.mes, 0) + '</b><span>al mes a este ritmo (' + n(r.porDia, 1) + '/día)</span></div>' +
+      rinde(g.rinde || []) +
       '<div><b>' + n(g.ciclo, 0) + '</b><span>ciclo desde ' + esc(g.cicloDesde) + '</span><span class="gan-partes">UYU ' + n(cp.uyu, 0) + ' · remesas ' + n(cp.rem, 0) +
-      (cp.otros ? ' · otros ' + n(cp.otros, 0) : '') + '</span></div>';
+      (cp.otros ? ' · VES/ARS ' + n(cp.otros, 0) : '') + '</span></div>';
     var u = g.ultimos || [];
     var max = Math.max.apply(null, u.map(function (x) { return Math.max(0, x.uyu) + Math.max(0, x.rem) + Math.max(0, x.otros); }).concat([1]));
     $('ganBars').innerHTML = u.map(function (x, i) {
@@ -531,7 +544,7 @@ td.n,th.n{text-align:right}
     var sm = c.sinMoneda || [];
     if (sm.length) accion(sm.length + (sm.length === 1 ? ' orden sin moneda no cuenta' : ' órdenes sin moneda no cuentan'),
       'Corré el historial P2P de OKX en el teléfono, o escribí la moneda a mano en la columna Moneda de Ordenes_P2P: ' + sm.map(function (o) { return 'fila ' + o.fila + ' (' + esc(o.ex) + ' ' + esc(o.tipo).toLowerCase() + ' ' + n(o.cant, 0) + ' USDT, ' + esc(o.f) + ')'; }).join(', ') + '.');
-    if (g && g.sinTasa) accion(g.sinTasa.ordenes + ' remesas a COP, PEN o USD no suman ganancia', 'Pasame qué tasa le das a esos clientes y las sumo.');
+    if (g && g.sinTasa) accion(g.sinTasa.ordenes + ' remesas sin tasa no suman ganancia', 'Falta la tasa neta de esos días en la hoja Tasas.');
     if (r.lejosN) accion(r.lejosN + (r.lejosN === 1 ? ' venta sin compras' : ' ventas sin compras') + ' en su moneda',
       r.lejos.map(function (v) { return esc(v.f) + ' ' + esc(v.ex) + ' ' + v.mon + ' ' + n(v.cant, 0) + ' USDT'; }).join(', ') + ': si la recompraste con otra moneda, no hace falta nada.');
     if (r.perdidasN) accion(r.perdidasN + ' ventas dieron pérdida', r.perdidas.map(function (v) { return esc(v.f) + ' ' + esc(v.ex) + ' ' + v.mon + ' a ' + n(v.precio, 2) + ' contra ' + n(v.compra, 2); }).join(', ') + '. Si no fue así, corregí el precio en Ordenes_P2P.');
