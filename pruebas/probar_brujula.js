@@ -316,6 +316,23 @@ caso('Una venta en BRL no es remesa: va a "Arbitraje BRL"', () => {
   igual([!!brl, brl && brl.vendido, !rem || !(rem.destinos || []).some((d) => d.moneda === 'BRL')], [true, 5.2, true], 'BRL');
 });
 
+caso('Remesa VES → ARS: los Bs ÷ tasa bruta suman a Ganancias (a la tasa neta) y la balanza cuenta pesos y Bs', () => {
+  const filas = base.concat([F('Bybit', '13/11/2026 14:17', 'Compra', 'USDT', 68.61, 'ARS', 120000, 1749, '', '')]);
+  const extra = `
+function dashLeerClientesRemesa_(d, a, mon) {
+  var l = (mon || 'ARS') === 'VES' ? [{ f: new Date(2026, 10, 16, 12), ars: 100000, nombre: 'Bexo Zule', fila: 2, tasa: 0.625 }]
+    : [{ f: new Date(2026, 10, 15, 12), ars: 50000, nombre: 'Bexo Ana', fila: 3, tasa: 0 }, { f: new Date(2026, 10, 15, 13), ars: 9000, nombre: 'Bexo John Ray UY 2024', fila: 4, tasa: 0 }];
+  return l;
+}
+function dashLeerTasasNeta_() { return [{ f: new Date(2026, 9, 1), neta: 0.575, tasa: 0.625 }]; }`;
+  const r = correr(filas, {}, {}, extra);
+  const cz = r.ganancias.revisar.cruzadas;
+  igual(cz.map((x) => [x.bs, x.pesos, x.gan]), [[100000, 160000, 8]], 'cruzada: 160.000 ARS × (0,625/0,575 − 1) / 1749');
+  const b = {}; r.cuentas.balanza.forEach((x) => { b[x.mon] = x; });
+  igual([b.ARS.totalEntra, b.ARS.totalSale], [50000, 120000 + 160000], 'ARS: cliente (sin tu cuenta) − compra − pesos VES → ARS');
+  igual([b.VES.totalEntra, b.VES.totalSale], [100000, 28750], 'VES: Bs recibidos − 50.000 × 0,575');
+});
+
 let bien = 0;
 casos.forEach(([nombre, f]) => {
   try { f(); bien++; console.log('BIEN', nombre); } catch (e) { console.log('MAL ', nombre, '\n     ', e.message); }

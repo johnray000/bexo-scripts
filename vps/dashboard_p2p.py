@@ -194,6 +194,25 @@ def anuncios_desde_radar(ex='okexp2p'):
     return vivos
 
 
+def mercado_desde_radar():
+    """Precio de mercado del USDT en cada moneda según el radar (tabla mercado_hist, donde se amontonan los anuncios de
+    todos los exchanges): {"ARS": {"compra": 1733, "venta": 1725, "hace": 4}}. Solo lecturas confiables de las
+    últimas 2 horas. None si el radar no está o no se puede leer (la página usa entonces la hoja Tasas)."""
+    if not os.path.exists(RADAR_DB):
+        return None
+    try:
+        con = sqlite3.connect(f'file:{RADAR_DB}?mode=ro', uri=True, timeout=5)
+        try:
+            filas = con.execute('SELECT fiat, compra, venta, MAX(ts) FROM mercado_hist WHERE conf = 1 AND ts >= ? GROUP BY fiat',
+                                (int(time.time()) - 2 * 3600,)).fetchall()
+        finally:
+            con.close()
+    except Exception as e:  # noqa: BLE001
+        log(f'radar: no pude leer el mercado de {RADAR_DB}: {e}')
+        return None
+    return {f: {'compra': c, 'venta': v, 'hace': round((time.time() - ts) / 60)} for f, c, v, ts in filas if c and v} or None
+
+
 def anuncios_okx_vivos():
     """Busca TUS anuncios de OKX en el listado público UYU por tu apodo (DASH_OKX_APODO). Mismo formato que Binance:
     {"Venta|USDT": {visible: True, precio, puesto, total, mejor} | {visible: False, revisados}}.
@@ -320,6 +339,7 @@ def actualizar(okx=False):
             datos = json.loads(r.read().decode('utf-8'))
         if 'error' in datos:
             raise ValueError(datos['error'])
+        datos['mercado'] = mercado_desde_radar()
         datos['servidor'] = {'ok': True, 'hora': int(time.time()), 'binance': ESTADO_BINANCE, 'okx': ESTADO_OKX,
                              'telefono': {'activo': bool(NTFY_TEMA), 'pedido': TELEFONO['pedido']}}
     except Exception as e:  # noqa: BLE001

@@ -20,7 +20,8 @@ var REM_DESTINOS = ['COP', 'PEN', 'USD'];   // además de VES: monedas donde una
 var REM_ANTES_MS = 36e5, REM_DESPUES_MS = 48 * 36e5;
 
 /** Clientes BEXO que mandaron pesos: [{f, ars, nombre, fila}] de Movimientos (CONTADO, ARS). null si no se puede leer. */
-function dashLeerClientesRemesa_(desde, ahora) {
+function dashLeerClientesRemesa_(desde, ahora, moneda) {
+  moneda = moneda || 'ARS';
   try {
     var sh = SpreadsheetApp.getActiveSpreadsheet().getSheetByName('Movimientos');
     if (!sh || sh.getLastRow() < 2) return null;
@@ -36,7 +37,7 @@ function dashLeerClientesRemesa_(desde, ahora) {
     };
     var lista = [];
     v.slice(1).forEach(function (r, i) {
-      if (String(r[h['Estado']]).trim() !== 'CONTADO' || String(r[h['Moneda']]).trim() !== 'ARS') return;
+      if (String(r[h['Estado']]).trim() !== 'CONTADO' || String(r[h['Moneda']]).trim() !== moneda) return;
       var ars = dashNum_(r[h['Monto']]);
       if (!(ars > 0)) return;
       // La hora más precisa: cuándo se mandó la orden ("ENVIADA 27/11 19:36"); si no, el día que llegó.
@@ -50,7 +51,9 @@ function dashLeerClientesRemesa_(desde, ahora) {
         if (t && meses[t[2]] !== undefined) f = conAnio(meses[t[2]], +t[1], 12, 0);
       }
       if (!f || f < new Date(desde.getTime() - 2 * 864e5)) return;
-      lista.push({ f: f, ars: ars, nombre: String(r[h['Nombre']] || ''), fila: i + 2 });
+      // En las filas en Bs (VES → ARS) 13_CuentasVes.gs anota la Tasa bruta del día: le transferís Bs ÷ Tasa en pesos.
+      lista.push({ f: f, ars: ars, nombre: String(r[h['Nombre']] || ''), fila: i + 2,
+                   tasa: h['Tasa'] !== undefined ? dashNum_(r[h['Tasa']]) || 0 : 0 });
     });
     return lista;
   } catch (e) {
@@ -65,15 +68,22 @@ function dashLeerTasasNeta_() {
     var sh = SpreadsheetApp.getActiveSpreadsheet().getSheetByName('Tasas');
     if (!sh || sh.getLastRow() < 2) return null;
     var v = sh.getDataRange().getValues();
-    var iF = v[0].indexOf('Fecha'), iN = v[0].indexOf('Tasa neta');
+    var iF = v[0].indexOf('Fecha'), iN = v[0].indexOf('Tasa neta'), iT = v[0].indexOf('Tasa');
     if (iF < 0 || iN < 0) return null;
-    return v.slice(1).map(function (r) { return { f: dashFecha_(r[iF]), neta: +r[iN] || 0 }; })
+    return v.slice(1).map(function (r) { return { f: dashFecha_(r[iF]), neta: +r[iN] || 0, tasa: iT >= 0 ? +r[iT] || 0 : 0 }; })
       .filter(function (x) { return x.f && x.neta > 0 && x.neta < 5; })
       .sort(function (a, b) { return a.f - b.f; });
   } catch (e) {
     logError_('dashLeerTasasNeta_', e.message || e);
     return null;
   }
+}
+
+/** Tasa bruta (Bs por peso, columna "Tasa") vigente en f: la última lectura antes de f. */
+function dashTasaEn_(tasas, f) {
+  var x = 0;
+  (tasas || []).forEach(function (r) { if (r.f <= f && r.tasa) x = r.tasa; });
+  return x || (tasas && tasas.length ? tasas[0].tasa : 0);
 }
 
 function dashNetaEn_(tasas, f) {
@@ -292,23 +302,28 @@ function dashClientesBexo_(ahora, zona) {
  *   Remesas en otras monedas (COP, PEN, USD): no hay tasa para saber cuánto pagó el cliente, así que no suman (se avisa).
  * Es una estimación: la recompra real puede ser otro día y a otro precio.
  */
-function dashGanancias_(ok, ahora, zona, desde, esRemesa, tasas) {
+function dashGanancias_(ok, ahora, zona, desde, esRemesa, tasas, vesCli) {
   var dia0 = function (d) { return new Date(d.getFullYear(), d.getMonth(), d.getDate()); };
   var hoy = dia0(ahora);
   var lunes = new Date(hoy.getTime() - ((hoy.getDay() + 6) % 7) * 864e5);
   var inicio = new Date(lunes.getTime() - 5 * 7 * 864e5);   // 6 semanas, de lunes a domingo
-  var ords = ok.filter(function (o) { return o.f >= new Date(inicio.getTime() - 7 * 864e5) && o.mon && o.cant > 0 && o.monto > 0; });
+  // Solo USDT/USDC (valen lo mismo): una orden en BTC o ETH tiene otro precio y arruinaría la cuenta; se lista aparte.
+  var estable = function (o) { return !o.cripto || o.cripto === 'USDT' || o.cripto === 'USDC'; };
+  var ords = ok.filter(function (o) { return o.f >= new Date(inicio.getTime() - 7 * 864e5) && o.mon && o.cant > 0 && o.monto > 0 && estable(o); });
+  var otrasCripto = ok.filter(function (o) { return o.f >= desde && !estable(o); });
   var precio = function (o) { return o.monto / o.cant; };
-  var recompra = function (mon, f) {   // promedio ponderado de compras en mon cerca de f
-    var t = f.getTime(), m = 0, c = 0, m2 = 0, c2 = 0;
+  var compraInfo = function (mon, f) {   // promedio ponderado de compras en mon de 7 días antes a 2 después de f
+    var t = f.getTime(), m = 0, c = 0, n = 0, m2 = 0, c2 = 0;
     ords.forEach(function (o) {
       if (o.tipo !== 'Compra' || o.mon !== mon) return;
       m2 += o.monto; c2 += o.cant;
-      if (o.f.getTime() >= t - 7 * 864e5 && o.f.getTime() <= t + 2 * 864e5) { m += o.monto; c += o.cant; }
+      if (o.f.getTime() >= t - 7 * 864e5 && o.f.getTime() <= t + 2 * 864e5) { m += o.monto; c += o.cant; n++; }
     });
-    return c ? m / c : c2 ? m2 / c2 : 0;
+    return c ? { p: m / c, n: n, cerca: true } : c2 ? { p: m2 / c2, n: 0, cerca: false } : { p: 0, n: 0, cerca: false };
   };
-  var dias = {}, sinTasa = 0, sinTasaN = 0;
+  var recompra = function (mon, f) { return compraInfo(mon, f).p; };
+  var dias = {}, sinTasa = 0, sinTasaN = 0, ventas = [];   // ventas del ciclo con su cuenta, para "¿Están bien las cuentas?"
+  var enCiclo = function (o) { return o.f >= desde; };
   var d0 = function (f) {
     var k = +dia0(f);
     return dias[k] || (dias[k] = { uyu: 0, rem: 0, otros: 0, n: 0 });
@@ -319,15 +334,56 @@ function dashGanancias_(ok, ahora, zona, desde, esRemesa, tasas) {
     d.n++;
     if (o.tipo !== 'Venta') return;
     if (esRemesa && esRemesa[o.fila]) {
-      var neta = o.mon === 'VES' && tasas && tasas.length ? dashNetaEn_(tasas, o.f) : 0, pa = recompra('ARS', o.f);
-      if (neta && pa) d.rem += o.cant * (precio(o) / (neta * pa) - 1);
-      else { sinTasa += o.cant; sinTasaN++; }
+      var neta = o.mon === 'VES' && tasas && tasas.length ? dashNetaEn_(tasas, o.f) : 0, ia = compraInfo('ARS', o.f);
+      if (neta && ia.p) {
+        var gr = o.cant * (precio(o) / (neta * ia.p) - 1);
+        d.rem += gr;
+        if (enCiclo(o)) ventas.push({ o: o, tipo: 'rem', gan: gr, pc: ia.p, n: ia.n, cerca: ia.cerca, neta: neta });
+      } else { sinTasa += o.cant; sinTasaN++; }
       return;
     }
-    var pc = recompra(o.mon, o.f);
-    if (!pc) return;
-    d[o.mon === 'UYU' ? 'uyu' : 'otros'] += o.cant * (precio(o) / pc - 1);
+    var ic = compraInfo(o.mon, o.f);
+    if (!ic.p) { if (enCiclo(o)) ventas.push({ o: o, tipo: 'arb', gan: null, pc: 0, n: 0, cerca: false }); return; }
+    var ga = o.cant * (precio(o) / ic.p - 1);
+    d[o.mon === 'UYU' ? 'uyu' : 'otros'] += ga;
+    if (enCiclo(o)) ventas.push({ o: o, tipo: 'arb', gan: ga, pc: ic.p, n: ic.n, cerca: ic.cerca });
   });
+  // Remesas VES → ARS (cruzadas): te mandan Bs a tu cuenta y les pasás Bs ÷ Tasa bruta en pesos. Esos Bs después
+  // pagan remesas ARS → VES a la tasa neta sin vender USDT, así que cada Bs vale (Tasa / neta − 1) más que lo que
+  // pagaste. Se cuenta el día que llegan los Bs, en USDT al precio de tus compras con ARS de esos días.
+  // Supone que esos Bs se usan para clientes (si los vendieras por P2P, esa venta ya cuenta como arbitraje VES).
+  var cruzadas = [];
+  (vesCli || []).forEach(function (c) {
+    if (c.f < inicio || /john ray/i.test(c.nombre)) return;
+    var tb = c.tasa || dashTasaEn_(tasas, c.f), neta = tasas && tasas.length ? dashNetaEn_(tasas, c.f) : 0, pa = recompra('ARS', c.f);
+    if (!(tb > 0 && neta > 0 && pa > 0)) { sinTasaN++; return; }
+    var pesos = c.ars / tb, g = pesos * (tb / neta - 1) / pa;
+    d0(c.f).rem += g;
+    if (c.f >= desde) cruzadas.push({ f: Utilities.formatDate(c.f, zona, 'dd/MM'), nombre: c.nombre.replace(/^Bexo\s+/i, ''), bs: Math.round(c.ars),
+      tasa: tb, pesos: Math.round(pesos), neta: neta, gan: dashR_(g, 1) });
+  });
+  // Para revisar a mano: las ventas que más pesan, las que dieron pérdida y las que no tenían compras cerca.
+  var fv = function (v) {
+    var o = v.o;
+    return { f: Utilities.formatDate(o.f, zona, 'dd/MM HH:mm'), ex: o.ex, mon: o.mon, cant: dashR_(o.cant, 0), precio: dashR_(precio(o), 2),
+             compra: v.pc ? dashR_(v.pc, 2) : null, compras: v.n, neta: v.neta || null, tipo: v.tipo,
+             gan: v.gan == null ? null : dashR_(v.gan, 1), fila: o.fila };
+  };
+  var conGan = ventas.filter(function (v) { return v.gan != null; });
+  var revisar = {
+    ventas: ventas.length,
+    top: conGan.slice().sort(function (a, b) { return b.gan - a.gan; }).slice(0, 3).map(fv),
+    topSuma: dashR_(conGan.slice().sort(function (a, b) { return b.gan - a.gan; }).slice(0, 3).reduce(function (x, v) { return x + v.gan; }, 0), 1),
+    perdidas: conGan.filter(function (v) { return v.gan < -0.5; }).sort(function (a, b) { return a.gan - b.gan; }).slice(0, 5).map(fv),
+    perdidasN: conGan.filter(function (v) { return v.gan < -0.5; }).length,
+    perdidasSuma: dashR_(conGan.filter(function (v) { return v.gan < -0.5; }).reduce(function (x, v) { return x + v.gan; }, 0), 1),
+    lejos: ventas.filter(function (v) { return !v.cerca; }).slice(0, 5).map(fv),
+    lejosN: ventas.filter(function (v) { return !v.cerca; }).length,
+    cruzadas: cruzadas, cruzadasSuma: dashR_(cruzadas.reduce(function (x, c) { return x + c.gan; }, 0), 1),
+    otrasCripto: otrasCripto.slice(0, 5).map(function (o) {
+      return { f: Utilities.formatDate(o.f, zona, 'dd/MM HH:mm'), ex: o.ex, tipo: o.tipo, cripto: o.cripto, mon: o.mon, cant: o.cant };
+    })
+  };
   var fila = function (f) {
     var d = dias[+f] || { uyu: 0, rem: 0, otros: 0, n: 0 };
     return { f: Utilities.formatDate(f, zona, 'dd/MM'), dia: ['Dom', 'Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb'][f.getDay()],
@@ -366,6 +422,89 @@ function dashGanancias_(ok, ahora, zona, desde, esRemesa, tasas) {
     ritmo: { porDia: dashR_(suma14 / 14, 1), porDiaTrabajado: trab14 ? dashR_(suma14 / trab14, 1) : null, mes: Math.round(suma14 / 14 * 30) },
     rem7: dashR_(rem7, 1),
     cicloDesde: Utilities.formatDate(desde, zona, 'dd/MM'), cicloCompleto: dia0(desde) >= inicio,
-    sinTasa: sinTasaN ? { ordenes: sinTasaN, usdt: dashR_(sinTasa, 0) } : null
+    sinTasa: sinTasaN ? { ordenes: sinTasaN, usdt: dashR_(sinTasa, 0) } : null,
+    revisar: revisar
+  };
+}
+
+/**
+ * "¿Están bien las cuentas?" (tarjeta debajo de Ganancias). No es un cuadre contable (john mezcla gastos de su vida):
+ * es la balanza del ciclo moneda por moneda (cuánto entró y salió de cada una según las órdenes y los comprobantes)
+ * y la lista de cosas que tienen que ser ciertas para que los números de Ganancias lo sean.
+ *   balanza  ARS: comprobantes de clientes + ventas P2P − compras P2P − pesos que pagaste por remesas VES → ARS
+ *            VES: ventas P2P + comprobantes en Bs (VES → ARS) − Bs que le diste a los clientes de ARS (con la tasa neta)
+ *            UYU: ventas P2P − compras P2P.   USDT: compras P2P − ventas P2P.
+ *   Los pesos de las remesas VES → ARS son Bs ÷ Tasa (la que anotó 13_CuentasVes.gs en la fila).
+ */
+function dashCuentas_(ords, ok, ahora, zona, desde, tasas, pUYU) {
+  var ciclo = ok.filter(function (o) { return o.f >= desde && o.mon && o.cant > 0; });
+  var propio = function (c) { return /john ray/i.test(c.nombre); };   // movimientos tuyos: no son clientes
+  var arsCli = (dashLeerClientesRemesa_(desde, ahora, 'ARS') || []).filter(function (c) { return c.f >= desde && !propio(c); });
+  var vesCli = (dashLeerClientesRemesa_(desde, ahora, 'VES') || []).filter(function (c) { return c.f >= desde && !propio(c); });
+  var t = tasas || [];
+  var bal = {};
+  var b0 = function (m) { return bal[m] || (bal[m] = { mon: m, entra: [], sale: [], estimado: false }); };
+  var suma = function (lista, f) { return lista.reduce(function (x, o) { return x + f(o); }, 0); };
+  var add = function (m, lado, que, monto, n, est) {
+    if (!n || !monto) return;
+    b0(m)[lado].push({ que: que, monto: Math.round(monto), n: n, estimado: !!est });
+    if (est) bal[m].estimado = true;
+  };
+  ['ARS', 'VES', 'UYU'].forEach(function (m) {
+    var v = ciclo.filter(function (o) { return o.mon === m && o.tipo === 'Venta'; });
+    var c = ciclo.filter(function (o) { return o.mon === m && o.tipo === 'Compra'; });
+    add(m, 'entra', 'Vendiste USDT', suma(v, function (o) { return o.monto; }), v.length);
+    add(m, 'sale', 'Compraste USDT', suma(c, function (o) { return o.monto; }), c.length);
+  });
+  var arsTot = suma(arsCli, function (c) { return c.ars; });
+  add('ARS', 'entra', 'Clientes de remesas', arsTot, arsCli.length);
+  // Los clientes que mandan a Colombia, Perú o dólares no cobran en Bs: sus pesos ≈ USDT de esas ventas × tu precio
+  // del USDT en ARS. El resto cobra en Bs a la tasa neta.
+  var cArs = ciclo.filter(function (o) { return o.mon === 'ARS' && o.tipo === 'Compra'; });
+  var pArsCiclo = suma(cArs, function (o) { return o.cant; }) ? suma(cArs, function (o) { return o.monto; }) / suma(cArs, function (o) { return o.cant; }) : 0;
+  var otrosDest = ciclo.filter(function (o) { return o.tipo === 'Venta' && REM_DESTINOS.indexOf(o.mon) >= 0; });
+  var arsOtros = Math.min(arsTot, suma(otrosDest, function (o) { return o.cant; }) * pArsCiclo);
+  var parteVes = arsTot ? 1 - arsOtros / arsTot : 0;
+  var pagoBs = suma(arsCli, function (c) { var n = t.length ? dashNetaEn_(t, c.f) : 0; return c.ars * n; }) * parteVes;
+  add('VES', 'sale', 'Bs a clientes ARS → VES', pagoBs, pagoBs ? arsCli.length : 0, arsOtros > 0);
+  add('VES', 'entra', 'Clientes VES → ARS', suma(vesCli, function (c) { return c.ars; }), vesCli.length);
+  var pagoArs = suma(vesCli, function (c) { var x = c.tasa || dashTasaEn_(t, c.f); return x ? c.ars / x : 0; });
+  add('ARS', 'sale', 'Pesos a clientes VES → ARS', pagoArs, pagoArs ? vesCli.length : 0, false);
+  var balanza = ['ARS', 'VES', 'UYU'].filter(function (m) { return bal[m]; }).map(function (m) {
+    var x = bal[m], e = suma(x.entra, function (i) { return i.monto; }), s2 = suma(x.sale, function (i) { return i.monto; });
+    return { mon: m, entra: x.entra, sale: x.sale, totalEntra: e, totalSale: s2, neto: e - s2, estimado: x.estimado };
+  });
+  var cu = ciclo.filter(function (o) { return !o.cripto || o.cripto === 'USDT' || o.cripto === 'USDC'; });
+  var uC = suma(cu.filter(function (o) { return o.tipo === 'Compra'; }), function (o) { return o.cant; });
+  var uV = suma(cu.filter(function (o) { return o.tipo === 'Venta'; }), function (o) { return o.cant; });
+  // Precio del USDT en cada moneda para pasar todo a USDT si el VPS no trae el del radar: la última fila de Tasas.
+  var refs = { UYU: pUYU ? dashR_(pUYU, 2) : null, ARS: null, VES: null };
+  try {
+    var sh = SpreadsheetApp.getActiveSpreadsheet().getSheetByName('Tasas');
+    if (sh && sh.getLastRow() >= 2) {
+      var enc = sh.getRange(1, 1, 1, sh.getLastColumn()).getValues()[0], fila = sh.getRange(2, 1, 1, sh.getLastColumn()).getValues()[0];
+      refs.VES = +fila[enc.indexOf('USDT VES')] || null;
+      refs.ARS = +fila[enc.indexOf('USDT ARS')] || null;
+    }
+  } catch (e) { logError_('dashCuentas_', e.message || e); }
+  // Última orden cargada de cada exchange (si uno quedó atrás, faltan órdenes y la ganancia da de menos).
+  var ultima = {};
+  ords.forEach(function (o) { if (o.ex && (!ultima[o.ex] || o.f > ultima[o.ex])) ultima[o.ex] = o.f; });
+  var ultimas = Object.keys(ultima).sort(function (a, b) { return ultima[b] - ultima[a]; }).map(function (ex) {
+    return { ex: ex, f: Utilities.formatDate(ultima[ex], zona, 'dd/MM HH:mm'), dias: Math.floor((ahora - ultima[ex]) / 864e5) };
+  });
+  var fc = function (c) { return { f: Utilities.formatDate(c.f, zona, 'dd/MM'), nombre: c.nombre.replace(/^Bexo\s+/i, ''), monto: Math.round(c.ars), fila: c.fila }; };
+  return {
+    desde: Utilities.formatDate(desde, zona, 'dd/MM'),
+    balanza: balanza,
+    usdt: { compraste: dashR_(uC, 0), vendiste: dashR_(uV, 0), neto: dashR_(uC - uV, 0) },
+    refs: refs,
+    vesArs: vesCli.slice().sort(function (a, b) { return b.f - a.f; }).map(fc),
+    vesArsBs: Math.round(suma(vesCli, function (c) { return c.ars; })),
+    // Órdenes sin moneda (OKX a veces no la trae): no entran en ninguna cuenta.
+    sinMoneda: ords.filter(function (o) { return (!o.mon || o.supuesto) && o.f >= desde && o.estado === 'Completada'; }).map(function (o) {
+      return { f: Utilities.formatDate(o.f, zona, 'dd/MM HH:mm'), ex: o.ex, tipo: o.tipo, cant: dashR_(o.cant, 0), fila: o.fila };
+    }),
+    ultimas: ultimas
   };
 }

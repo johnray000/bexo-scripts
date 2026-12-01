@@ -132,6 +132,23 @@ td.n,th.n{text-align:right}
 @media (max-width:700px){.rueda th:nth-child(n+5),.rueda td:nth-child(n+5){display:none}.rueda th,.rueda td{padding:7px 4px}}
 .hm-c{aspect-ratio:auto;height:24px}
 :root{--g-uyu:#3fb950;--g-rem:#58a6ff;--g-otr:#d29922}
+.bal{display:flex;flex-direction:column;gap:6px}
+.bal details{background:#0f141b;border-radius:8px}
+.bal summary{list-style:none;cursor:pointer;display:grid;grid-template-columns:52px 1fr auto;align-items:baseline;gap:4px 10px;padding:8px 11px}
+.bal summary::-webkit-details-marker{display:none}
+.bal .m{font-weight:700}.bal .v{font-weight:650;font-variant-numeric:tabular-nums;text-align:right}.bal .v small{display:block;font-size:11px;font-weight:400;color:var(--mut)}
+.bal .q{font-size:12px;color:var(--mut)}.bal .pos{color:var(--ok)}.bal .neg{color:var(--bad)}
+.bal .det{padding:0 11px 9px 73px;font-size:12px;color:var(--mut)}.bal .det div{display:flex;justify-content:space-between;gap:10px;font-variant-numeric:tabular-nums}
+.bal .det .lee{color:var(--tx);margin-top:4px;display:block}
+.cruce{margin:10px 0 4px;padding:9px 11px;border-radius:8px;border:1px solid var(--line);font-size:13px;display:flex;gap:8px;align-items:flex-start}
+.cruce b{font-variant-numeric:tabular-nums}.cruce svg{flex:none;margin-top:2px}
+.chk-t{font-size:12px;color:var(--mut);text-transform:uppercase;letter-spacing:.04em;margin:14px 0 6px}
+.chks details{border-top:1px solid var(--line)}.chks details:first-child{border-top:0}
+.chks summary{list-style:none;cursor:pointer;display:flex;gap:8px;align-items:flex-start;padding:7px 0;font-size:13px}
+.chks summary::-webkit-details-marker{display:none}.chks summary svg{flex:none;margin-top:1px}
+.chks summary .i{width:16px;flex:none;text-align:center;color:var(--mut)}
+.chks .det{padding:0 0 9px 24px;font-size:12px;color:var(--mut);line-height:1.5}.chks .det div{font-variant-numeric:tabular-nums}
+@media (max-width:560px){.bal summary{grid-template-columns:40px 1fr auto}.bal .det{padding-left:11px}}
 .cli-kpis.gan-kpis{grid-template-columns:repeat(3,minmax(0,1fr))}.gan-kpis .up{color:var(--ok);font-size:12px;font-weight:600}.gan-kpis .down{color:var(--bad);font-size:12px;font-weight:600}
 .gan-partes{display:block;font-size:11px;color:var(--mut);margin-top:2px}
 .gbars{display:flex;align-items:flex-end;gap:6px;height:170px;border-bottom:1px solid var(--line);padding-top:4px}
@@ -309,6 +326,15 @@ td.n,th.n{text-align:right}
     <div class="legend" id="ganLeyenda"></div>
   </div>
 
+  <div class="card" id="cuentasCard" style="margin-bottom:14px">
+    <h2>¿Están bien las cuentas? <span id="cuentasDesde"></span></h2>
+    <div class="bal" id="balanza"></div>
+    <div class="cruce" id="cruce"></div>
+    <div class="chk-t">Los números son ciertos si…</div>
+    <div class="chks" id="chks"></div>
+    <div class="legend" id="cuentasLeg"></div>
+  </div>
+
   <div class="grid row3">
     <div class="card" style="grid-column:span 2">
       <h2>Cuándo se llenan las órdenes <span class="hm-tabs"><button class="chip on" type="button" data-k="venta">Ventas</button><button class="chip" type="button" data-k="compra">Compras</button></span></h2>
@@ -429,6 +455,101 @@ td.n,th.n{text-align:right}
     }).join('');
     $('ganLeyenda').textContent = 'Estimado: cada venta contra tu precio de recompra de esos días; remesas con la tasa neta.' +
       (g.sinTasa ? ' ' + g.sinTasa.ordenes + ' ventas de remesa sin tasa (COP, PEN, USD: ' + n(g.sinTasa.usdt, 0) + ' USDT) no suman.' : '');
+  }
+
+  // ---------- ¿Están bien las cuentas? Balanza del ciclo por moneda + lo que tiene que ser cierto ----------
+  function pintarCuentas(c, g, mercado) {
+    var card = $('cuentasCard');
+    if (!c) { card.style.display = 'none'; return; }
+    card.style.display = '';
+    $('cuentasDesde').textContent = 'ciclo desde ' + c.desde;
+    // Precio del USDT en cada moneda: el mercado del radar (punto medio entre comprar y vender) o, si no, la hoja Tasas.
+    var refs = c.refs || {}, deRadar = 0;
+    var precio = function (m) {
+      var x = mercado && mercado[m];
+      if (x && x.compra && x.venta) { deRadar++; return (x.compra + x.venta) / 2; }
+      return refs[m] || null;
+    };
+    var grande = function (x) { var a = Math.abs(x); return (x < 0 ? '−' : '+') + (a >= 1e6 ? n(a / 1e6, 2) + ' M' : n(a, 0)); };
+    var lee = {
+      ARS: ['Tenés más pesos que al arrancar: son pesos de clientes que todavía no pasaste a USDT.', 'Tenés menos pesos que al arrancar: compraste USDT con pesos que ya tenías.'],
+      VES: ['Tenés más Bs que al arrancar.', 'Tenés menos Bs que al arrancar: pagaste remesas con Bs que ya tenías en tus cuentas.'],
+      UYU: ['Tenés más UYU que al arrancar: vendiste más USDT de los que recompraste.', 'Tenés menos UYU que al arrancar: recompraste más de lo que vendiste.']
+    };
+    var total = 0, falta = false;
+    var filas = (c.balanza || []).map(function (b) {
+      var p = precio(b.mon), u = p ? b.neto / p : null;
+      if (u == null) falta = true; else total += u;
+      var lin = function (x, s) { return '<div><span>' + s + ' ' + esc(x.que) + ' (' + x.n + ')' + (x.estimado ? ' ≈' : '') + '</span><span>' + n(x.monto, 0) + '</span></div>'; };
+      return '<details><summary><span class="m f-' + b.mon + '">' + b.mon + '</span>' +
+        '<span class="q">entró ' + grande(b.totalEntra).slice(1) + ' · salió ' + grande(b.totalSale).slice(1) + '</span>' +
+        '<span class="v ' + (b.neto >= 0 ? 'pos' : 'neg') + '">' + grande(b.neto) + '<small>' + (u != null ? '≈ ' + grande(u) + ' USDT' : 'sin precio') + '</small></span></summary>' +
+        '<div class="det">' + b.entra.map(function (x) { return lin(x, '+'); }).join('') + b.sale.map(function (x) { return lin(x, '−'); }).join('') +
+        '<span class="lee">' + lee[b.mon][b.neto >= 0 ? 0 : 1] + '</span></div></details>';
+    });
+    var us = c.usdt || {};
+    total += us.neto || 0;
+    filas.push('<details><summary><span class="m">USDT</span><span class="q">compraste ' + n(us.compraste, 0) + ' · vendiste ' + n(us.vendiste, 0) + '</span>' +
+      '<span class="v ' + (us.neto >= 0 ? 'pos' : 'neg') + '">' + grande(us.neto) + '<small>en los exchanges</small></span></summary>' +
+      '<div class="det"><span class="lee">' + (us.neto >= 0 ? 'Compraste más USDT de los que vendiste: quedaron en los exchanges.' : 'Vendiste más USDT de los que compraste: salieron de lo que ya tenías en los exchanges.') + '</span></div></details>');
+    $('balanza').innerHTML = filas.join('');
+    // Cruce: dos cuentas hechas de forma distinta. La de Ganancias va venta por venta; la balanza suma todo lo que
+    // entró y salió y lo pasa a USDT al precio de hoy. Si dan parecido, no falta nada grande.
+    var gan = g ? g.ciclo : null;
+    if (gan != null && !falta) {
+      var dif = total - gan, cerca = Math.abs(dif) <= Math.max(25, Math.abs(gan) * 0.25);
+      $('cruce').innerHTML = (cerca ? ICON.ok : ICON.warn) + '<div>Ganancias venta por venta: <b>' + n(gan, 0) + '</b> USDT · balanza: <b>≈ ' + n(total, 0) + '</b> USDT. ' +
+        (cerca ? 'Dos cuentas distintas dan parecido: no falta nada grande.'
+               : (dif > 0 ? 'La balanza da más: puede haber remesas pagadas con Bs o pesos que ya tenías (esas no suman venta por venta) o el precio cambió.'
+                          : 'La balanza da menos: puede faltar cargar órdenes de compra o algún comprobante, o el precio bajó.') + ' Mirá la lista de abajo.') + '</div>';
+      $('cruce').style.display = '';
+    } else $('cruce').style.display = 'none';
+
+    // Lista: cada cosa que tiene que ser cierta, con los movimientos concretos para mirarlos.
+    var it = [], r = (g && g.revisar) || {};
+    var item = function (est, titulo, det) {
+      it.push('<details><summary>' + (est === 'info' ? '<span class="i">•</span>' : ICON[est]) + '<span>' + titulo + '</span></summary>' +
+        (det ? '<div class="det">' + det + '</div>' : '') + '</details>');
+    };
+    var atras = (c.ultimas || []).filter(function (x) { return x.dias >= 3; });
+    item(atras.length ? 'warn' : 'ok',
+      atras.length ? atras.map(function (x) { return esc(x.ex); }).join(' y ') + ': la última orden cargada es de hace ' + atras.map(function (x) { return x.dias; }).join(' y ') + ' días'
+                   : 'Las órdenes de todos los exchanges están al día',
+      (c.ultimas || []).map(function (x) { return esc(x.ex) + ': última orden ' + esc(x.f); }).join(' · ') +
+      (atras.length ? '<br>Si operaste ahí después de esa fecha, faltan órdenes y la ganancia da de menos. Si no operaste, está bien.' : ''));
+    var sm = c.sinMoneda || [];
+    item(sm.length ? 'warn' : 'ok', sm.length ? sm.length + ' órdenes sin moneda no cuentan' : 'Todas las órdenes tienen moneda',
+      sm.length ? sm.map(function (o) { return esc(o.f) + ' · ' + esc(o.ex) + ' ' + esc(o.tipo).toLowerCase() + ' ' + n(o.cant, 0) + ' USDT · fila ' + o.fila + ' de Ordenes_P2P'; }).join('<br>') +
+        '<br>Poné la moneda en la planilla (columna Moneda) y entran en la cuenta.' : '');
+    if (r.top && r.top.length) {
+      item('info', 'Las 3 ventas que más pesan son como las hiciste (suman ' + n(r.topSuma, 0) + ' de ' + n(gan, 0) + ')',
+        r.top.map(function (v) {
+          return esc(v.f) + ' · ' + esc(v.ex) + ' · ' + (v.tipo === 'rem' ? 'remesa ' : '') + v.mon + ' · ' + n(v.cant, 0) + ' USDT a ' + n(v.precio, 2) +
+            (v.tipo === 'rem' ? ' · tu USDT en ARS a ' + n(v.compra, 0) + ' y tasa neta ' + n(v.neta, 3) : ' · contra tus compras a ' + n(v.compra, 2) + ' (' + v.compras + ')') +
+            ' → <b>+' + n(v.gan, 1) + '</b>';
+        }).join('<br>') + '<br>Si esos precios son los que hiciste, la cuenta está bien hecha.');
+    }
+    item(r.perdidasN ? 'warn' : 'ok', r.perdidasN ? r.perdidasN + ' ventas dieron pérdida (' + n(r.perdidasSuma, 1) + ' USDT)' : 'Ninguna venta dio pérdida',
+      r.perdidasN ? r.perdidas.map(function (v) { return esc(v.f) + ' · ' + esc(v.ex) + ' ' + v.mon + ' · ' + n(v.cant, 0) + ' USDT a ' + n(v.precio, 2) + ' contra ' + n(v.compra, 2) + ' → ' + n(v.gan, 1); }).join('<br>') +
+        '<br>Si alguna no fue pérdida de verdad, revisá el precio o la moneda en Ordenes_P2P.' : '');
+    if (r.lejosN) {
+      item('warn', r.lejosN + (r.lejosN === 1 ? ' venta sin compras cerca' : ' ventas sin compras cerca') + ' en esa moneda',
+        r.lejos.map(function (v) { return esc(v.f) + ' · ' + esc(v.ex) + ' ' + v.mon + ' · ' + n(v.cant, 0) + ' USDT' + (v.gan == null ? ' · no suma' : ' · contra tu promedio general ' + n(v.compra, 2)); }).join('<br>') +
+        '<br>No hay compras en esa moneda de 7 días antes a 2 después: no sé a cuánto la repusiste.');
+    }
+    var cz = r.cruzadas || [];
+    if (cz.length) {
+      item('info', 'Remesas VES → ARS: ' + cz.length + ' en el ciclo, suman +' + n(r.cruzadasSuma, 0) + ' si esos Bs pagan remesas',
+        cz.map(function (x) { return esc(x.f) + ' · ' + esc(x.nombre) + ' · ' + n(x.bs, 0) + ' Bs ÷ ' + n(x.tasa, 4) + ' = ' + n(x.pesos, 0) + ' ARS → <b>+' + n(x.gan, 1) + '</b>'; }).join('<br>') +
+        '<br>Les pasás Bs ÷ tasa bruta en pesos y esos Bs después pagan clientes ARS → VES a la tasa neta. Si los vendieras por P2P, esa venta ya cuenta aparte.');
+    }
+    if (g && g.sinTasa) item('warn', g.sinTasa.ordenes + ' ventas de remesa a COP, PEN o USD no suman (' + n(g.sinTasa.usdt, 0) + ' USDT en 6 semanas)', 'No tengo la tasa que le das a esos clientes, así que no sé cuánto ganaste.');
+    if (r.otrasCripto && r.otrasCripto.length) item('warn', r.otrasCripto.length + ' órdenes en BTC/ETH no entran en Ganancias',
+      r.otrasCripto.map(function (o) { return esc(o.f) + ' · ' + esc(o.ex) + ' ' + esc(o.tipo).toLowerCase() + ' ' + o.cant + ' ' + esc(o.cripto) + ' en ' + esc(o.mon); }).join('<br>'));
+    $('chks').innerHTML = it.join('');
+    var m0 = mercado && (mercado.ARS || mercado.VES || mercado.UYU);
+    $('cuentasLeg').textContent = 'Tocá cada fila para ver de dónde sale. Balanza = lo que entró menos lo que salió de cada moneda según tus órdenes y comprobantes (no ve tus gastos). ' +
+      'USDT al precio de ' + (deRadar ? 'mercado del radar' + (m0 && m0.hace != null ? ' (hace ' + m0.hace + ' min)' : '') : 'la hoja Tasas') + '.';
   }
 
   function pintarClientes(c) {
@@ -655,6 +776,7 @@ td.n,th.n{text-align:right}
     pintarMapa();
     pintarClientes(d.clientes || null);
     pintarGanancias(d.ganancias || null);
+    pintarCuentas(d.cuentas || null, d.ganancias || null, d.mercado || null);
 
     var cu = d.cupo || { cuentas: [] };
     $('cupoLim').textContent = n(cu.limite) + ' / mes c/u';
