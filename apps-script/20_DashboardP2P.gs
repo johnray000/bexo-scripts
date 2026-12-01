@@ -465,7 +465,7 @@ function dashboardP2P_(vivos, okxVivos) {
   var desdeGan = new Date(ahora.getTime() - 49 * 864e5);
   var clasifGan = desdeGan < desde ? dashClasificarRemesas_(ok, desdeGan, dashLeerClientesRemesa_(desdeGan, ahora), tasasNeta) : clasif;
   var ganancias = null;
-  try { ganancias = dashGanancias_(ok, ahora, zona, desde, clasifGan.esRemesa, tasasNeta); } catch (e) { logError_('dashGanancias_', e.message || e); }
+  try { ganancias = dashGanancias_(ok, ahora, zona, desde, clasifGan.esRemesa, tasasNeta, dashLeerClientesRemesa_(desdeGan, ahora, 'VES')); } catch (e) { logError_('dashGanancias_', e.message || e); }
   // Una sola cuenta de ganancia para toda la página: la tarjeta UYU usa la misma parte UYU que la tarjeta Ganancias.
   if (ganancias && pVenta) ganUYU = ganancias.cicloPartes.uyu * pVenta;
   var vueltas = clasif.vueltas;
@@ -514,6 +514,7 @@ function dashboardP2P_(vivos, okxVivos) {
     mapa: mapa,
     clientes: dashClientesBexo_(ahora, zona),
     ganancias: ganancias,
+    cuentas: (function () { try { return dashCuentas_(ords, ok, ahora, zona, desde, tasasNeta, pVenta); } catch (e) { logError_('dashCuentas_', e.message || e); return null; } })(),
     cupo: { limite: DASH_CUPO_CUENTA, cuentas: cupo },
     cargadas: cargadas,
     subidas: subidas,
