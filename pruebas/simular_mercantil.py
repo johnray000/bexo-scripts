@@ -53,7 +53,8 @@ def renombrar_cuentas(ns, saldos):
 
 class Fake:
     def __init__(self, saldos=None, boton='Continuar', monto_pesos=False, huella_ok=True, john_acepta=True,
-                 verifica_cambia=None, banco_en_lista=True, monto_inicial='0,00', borrar_anda=True):
+                 verifica_cambia=None, banco_en_lista=True, monto_inicial='0,00', borrar_anda=True,
+                 errores_login=0, no_carga=0, lento=0, error_huella_pago=False, toque_perdido=False):
         self.saldos = saldos or dict(CUENTAS)
         primera = list(self.saldos)[0]
         self.s = dict(p='cerrada', polls=0, monto=monto_inicial, tel='Ingresa un número de celular', ced='Número de documento',
@@ -65,14 +66,36 @@ class Fake:
         self.borrar_anda = borrar_anda
         self.verifica_cambia, self.banco_en_lista = verifica_cambia, banco_en_lista
         self.ref = '999888777'
+        # 01/12: la app a veces no carga, da "error iniciando sesión" o tarda en pasar de pantalla
+        self.errores_login, self.no_carga, self.lento = errores_login, no_carga, lento
+        self.error_huella_pago, self.toque_perdido = error_huella_pago, toque_perdido
+        self.s.update(aperturas=0, cartel=None, cargando=0, destino=None)
+
+    CARTEL = 'Se ha producido un error iniciando sesión. Intenta nuevamente.'
+
+    def con_cartel(self, ns):
+        return ns + [N(self.s['cartel'], 540, 840, 'TextView', '', False, None), N('Aceptar', 540, 1008, 'TextView', '', True, None)]
 
     def pantalla(self):
         s = self.s
         s['polls'] += 1
+        if s['cargando']:                            # la ruedita: la pantalla de antes, sin poder tocar
+            s['cargando'] -= 1
+            if not s['cargando']:
+                s['p'] = s['destino']
+            return [] if s['p'] == 'abriendo' else X.get(s['antes'], [])
         p = s['p']
+        if p == 'colgada':
+            return []
+        if s['cartel']:
+            return self.con_cartel(X['login'] if p in ('login', 'huella') else [])
         if p in ('login', 'resumen', 'tpago'):
             return X[p]
         if p == 'huella':
+            if self.errores_login > 0 and s['polls'] > 2:
+                self.errores_login -= 1
+                s['p'], s['cartel'] = 'login', self.CARTEL
+                return self.con_cartel(X['login'])
             if self.huella_ok and s['polls'] > 2:
                 s['p'] = 'resumen'
             return X['huella']
@@ -94,6 +117,9 @@ class Fake:
             return X['metodo']
         if p == 'huella_pago':
             if self.john and s['polls'] > 3:          # vos ponés la huella
+                if self.error_huella_pago:
+                    s['p'], s['cartel'] = 'nada', 'Ha ocurrido un error procesando tu operación'
+                    return self.con_cartel([])
                 s['p'] = 'listo'
             return X['huella']
         if p == 'listo':
@@ -139,6 +165,19 @@ class Fake:
         s['polls'] -= 1
         hit = min(ns, key=lambda n: abs(n.x - x) + abs(n.y - y)) if ns else None
         t = hit.t if hit else ''
+        if s['cartel']:
+            if t == 'Aceptar':
+                s['cartel'] = None
+                s['toco_aceptar_error'] = s.get('toco_aceptar_error', 0) + 1
+            return
+        if s['cargando']:
+            return
+        if s['p'] == 'tpago' and t == 'Enviar Tpago' and self.toque_perdido:
+            self.toque_perdido = False               # el primer toque no entra
+            return
+        if s['p'] == 'tpago' and t == 'Enviar Tpago' and self.lento:
+            s['antes'], s['destino'], s['cargando'], s['bajo'] = 'tpago', 'form', self.lento, False
+            return
         if s['p'] == 'login' and 896 <= x <= 1026 and 986 <= y <= 1116:     # el ícono de la huella (no el texto)
             s['p'], s['polls'] = 'huella', 0
         elif s['p'] == 'resumen' and t == 'Cuentas':
@@ -200,7 +239,16 @@ class Fake:
         self.s['foco'] = None
 
     def abrir(self):
-        self.s['p'] = 'login'
+        self.s['aperturas'] += 1
+        self.s['cartel'] = None
+        if self.no_carga > 0:
+            self.no_carga -= 1
+            self.s['p'] = 'colgada'
+        else:
+            self.s['p'] = 'login'
+
+    def atras(self):
+        self.s['cartel'] = None
 
     def guardar(self, nombre):
         return 'mercantil_%s' % nombre
@@ -215,6 +263,8 @@ class Fake:
 
 m.ESPERA_HUELLA_S = 3
 m.ESPERA_LISTO_S = 3
+m.ESPERA_PASO_S = 3
+m.ESPERA_ABRIR_S = 2
 bien = n = 0
 
 
@@ -229,7 +279,7 @@ def caso(nombre, esperado, **kw):
     except m.Frenado as e:
         r = 'frenado: ' + str(e)
     # Aceptar solo si todo coincidió (el pago llega a la huella); nunca otro método de seguridad
-    ok = esperado in r and (f.s['toco_aceptar'] == r.startswith(('ok', 'sin listo'))) and not f.s.get('otro_metodo')
+    ok = esperado in r and (f.s['toco_aceptar'] == r.startswith(('ok', 'sin listo', 'error despu'))) and not f.s.get('otro_metodo')
     bien += ok
     print('%s %s → %s' % ('BIEN' if ok else 'MAL ', nombre, r[:150]))
     if not ok:
@@ -253,6 +303,21 @@ caso('Verifica muestra otro teléfono: se frena y avisa NO toques Aceptar', 'NO 
 caso('el banco no está en la lista (ni buscando): se frena', 'no está "0102 -"', banco_en_lista=False)
 caso('no ponés la huella: avisa que no vio el ¡Listo!', 'sin listo', john_acepta=False)
 caso('teléfono mal escrito: se frena antes de abrir', 'Datos inválidos', telefono='4141234567')
+
+# --- 01/12: la app lenta, que no carga o que da error ---
+f = caso('error iniciando sesión una vez: cierra el cartel, pide la huella de nuevo y sigue', 'ok', errores_login=1)
+print('     cerró el cartel %d vez, abrió la app %d vez' % (f.s.get('toco_aceptar_error', 0), f.s['aperturas']))
+f = caso('error iniciando sesión dos veces: cierra y abre Mercantil y sigue', 'ok', errores_login=2)
+print('     abrió la app %d veces · avisos: %s' % (f.s['aperturas'], [a for a in f.s['avisos'] if 'la cierro' in a][:1]))
+caso('no deja entrar nunca: se frena con lo que dijo Mercantil', 'Mercantil no deja entrar: "Se ha producido un error',
+     errores_login=99)
+f = caso('la app no carga al abrir: la cierra, la abre de nuevo y sigue', 'ok', no_carga=1)
+print('     abrió la app %d veces' % f.s['aperturas'])
+caso('no carga nunca: se frena y dice que no cargó', 'Mercantil no cargó', no_carga=99)
+caso('Enviar Tpago tarda (ruedita) y después abre: espera y sigue', 'ok', lento=4)
+caso('el toque en Enviar Tpago no entra: vuelve a tocar y sigue', 'ok', toque_perdido=True)
+f = caso('error después de tu huella: avisa que revises, sin Reintentar', 'error después de la huella', error_huella_pago=True)
+print('     aviso:', f.s['avisos'][-1][:90], f.s.get('botones', [[]])[-1])
 
 # --- desde el botón "📲 Mercantil" (con --mov y --fin) ---
 import tempfile  # noqa: E402
