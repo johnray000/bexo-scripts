@@ -442,7 +442,7 @@ function dashCuentas_(ords, ok, ahora, zona, desde, tasas, pUYU) {
   var arsCli = (dashLeerClientesRemesa_(desde, ahora, 'ARS') || []).filter(function (c) { return c.f >= desde && !propio(c); });
   var vesCli = (dashLeerClientesRemesa_(desde, ahora, 'VES') || []).filter(function (c) { return c.f >= desde && !propio(c); });
   var t = tasas || [];
-  var bal = {};
+  var bal = {}, refsOtras = {};
   var b0 = function (m) { return bal[m] || (bal[m] = { mon: m, entra: [], sale: [], estimado: false }); };
   var suma = function (lista, f) { return lista.reduce(function (x, o) { return x + f(o); }, 0); };
   var add = function (m, lado, que, monto, n, est) {
@@ -470,7 +470,18 @@ function dashCuentas_(ords, ok, ahora, zona, desde, tasas, pUYU) {
   add('VES', 'entra', 'Clientes VES → ARS', suma(vesCli, function (c) { return c.ars; }), vesCli.length);
   var pagoArs = suma(vesCli, function (c) { var x = c.tasa || dashTasaEn_(t, c.f); return x ? c.ars / x : 0; });
   add('ARS', 'sale', 'Pesos a clientes VES → ARS', pagoArs, pagoArs ? vesCli.length : 0, false);
-  var balanza = ['ARS', 'VES', 'UYU'].filter(function (m) { return bal[m]; }).map(function (m) {
+  // Otras monedas de arbitraje (BRL…): lo que cobraste por vender queda en tu cuenta. Las de remesa (COP, PEN, USD)
+  // no: esa plata va directo al familiar del cliente.
+  var otras = {};
+  ciclo.forEach(function (o) { if (['ARS', 'VES', 'UYU'].indexOf(o.mon) < 0 && REM_DESTINOS.indexOf(o.mon) < 0) otras[o.mon] = 1; });
+  Object.keys(otras).forEach(function (m) {
+    var v = ciclo.filter(function (o) { return o.mon === m && o.tipo === 'Venta'; }), c = ciclo.filter(function (o) { return o.mon === m && o.tipo === 'Compra'; });
+    add(m, 'entra', 'Vendiste USDT', suma(v, function (o) { return o.monto; }), v.length);
+    add(m, 'sale', 'Compraste USDT', suma(c, function (o) { return o.monto; }), c.length);
+    var mv = suma(v, function (o) { return o.monto; }) + suma(c, function (o) { return o.monto; }), cv = suma(v, function (o) { return o.cant; }) + suma(c, function (o) { return o.cant; });
+    if (cv) refsOtras[m] = dashR_(mv / cv, 4);
+  });
+  var balanza = ['ARS', 'VES', 'UYU'].concat(Object.keys(otras)).filter(function (m) { return bal[m]; }).map(function (m) {
     var x = bal[m], e = suma(x.entra, function (i) { return i.monto; }), s2 = suma(x.sale, function (i) { return i.monto; });
     return { mon: m, entra: x.entra, sale: x.sale, totalEntra: e, totalSale: s2, neto: e - s2, estimado: x.estimado };
   });
@@ -479,6 +490,7 @@ function dashCuentas_(ords, ok, ahora, zona, desde, tasas, pUYU) {
   var uV = suma(cu.filter(function (o) { return o.tipo === 'Venta'; }), function (o) { return o.cant; });
   // Precio del USDT en cada moneda para pasar todo a USDT si el VPS no trae el del radar: la última fila de Tasas.
   var refs = { UYU: pUYU ? dashR_(pUYU, 2) : null, ARS: null, VES: null };
+  Object.keys(refsOtras).forEach(function (m) { refs[m] = refsOtras[m]; });
   try {
     var sh = SpreadsheetApp.getActiveSpreadsheet().getSheetByName('Tasas');
     if (sh && sh.getLastRow() >= 2) {
