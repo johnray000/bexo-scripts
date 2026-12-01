@@ -6,7 +6,8 @@ function cargar() {
   const cache = {}, pedidos = [];
   const ctx = { console, Logger: { log: () => {} }, Session: { getScriptTimeZone: () => 'America/Montevideo' },
     PropertiesService: { getScriptProperties: () => ({ getProperties: () => props, getProperty: k => props[k] || null,
-                                                       setProperty: (k, v) => { props[k] = v; } }) },
+                                                       setProperty: (k, v) => { props[k] = v; }, deleteProperty: k => { delete props[k]; } }) },
+    LockService: { getScriptLock: () => ({ tryLock: () => true, releaseLock: () => {} }) },
     CacheService: { getScriptCache: () => ({ get: k => cache[k] || null, put: (k, v) => { cache[k] = v; } }) },
     UrlFetchApp: { fetch: (url, o) => { pedidos.push({ url, o }); return { getResponseCode: () => 200, getContentText: () => '' }; } },
     logError_: (a, b) => console.log('logError_', a, b) };
@@ -60,7 +61,8 @@ const L = 'https://c2c.binance.com/es-LA/adv?code=1295&monto=59000&pago=PagoMovi
       c.actions[1].url === 'https://script.google.com/macros/s/X/exec?p2p=pm&id=MOV-77&k=clave123', c.actions[1].url);
   ver('botón Ok fino llama al intake con el id', c.actions[2].action === 'http' &&
       c.actions[2].url === 'https://script.google.com/macros/s/X/exec?intake=okfino&id=MOV-77&k=clave123', c.actions[2].url);
-  ver('el comprobante se abre tocando la notificación', /DRV1/.test(c.click || ''), c.click);
+  ver('tocar la notificación abre la página de la pre-orden (comprobante y cambiar cuenta)',
+      c.click === 'https://script.google.com/macros/s/X/exec?p2p=pre&mov=MOV-77&k=clave123', c.click);
 }
 { // transferencia (Ana): sin Mercantil, como antes
   const { ctx, pedidos } = cargar();
@@ -164,6 +166,52 @@ function armar(moneda, texto, id, nombre) {
     return { getResponseCode: () => (url.indexOf('http://vps') === 0 ? 502 : 200), getContentText: () => '' }; };
   const ok = r.ctx.avisarNtfy_('t', 'x');
   ver('relay caído: prueba directo a ntfy.sh', ok && r.pedidos.length === 2 && r.pedidos[1].url === 'https://ntfy.sh');
+}
+{ // cuenta elegida en la página de la pre-orden ("Usar esta", "✅ Binance", "📲 Mercantil")
+  const elegir = () => {
+    const r = cargar();
+    r.props.ORDENES_TOKEN = 'tok';
+    r.ctx.hojaMovimientos_ = () => ({});
+    r.ctx.filaPorId_ = (sh, i) => i === 'MOV-77' ? { fila: 5, datos: fila('ARS') } : null;
+    r.ctx.tasaNetaActual_ = () => 0.59;
+    r.ctx.ContentService = { MimeType: { JSON: 'j' }, createTextOutput: t => ({ setMimeType: () => JSON.parse(t) }) };
+    r.guardadas = [];
+    r.ctx.guardarCuenta_ = (cli, p, cuando) => { r.guardadas.push([cli, p.clave, cuando]);
+      AGENDA.push({ clave: p.clave, tipo: p.tipo, banco: p.banco, numero: p.numero, cedula: p.cedula, titular: p.titular || '',
+                    clientes: [cli], veces: 0, msj: new Date(), de: cli });
+      return r.ctx.leerAgenda_().filter(c => c.clave === p.clave)[0]; };
+    r.cmds = () => r.pedidos.map(p => JSON.parse(p.o.payload)).filter(c => /-cmd$/.test(c.topic)).map(c => c.message);
+    return r;
+  };
+  AGENDA.push({ clave: 'c', tipo: 'PM', banco: '0102', numero: '04249998877', cedula: 'V7654321', titular: 'Maria Perez',
+                clientes: ['BEXO Juan Pérez'], veces: 2, msj: new Date(ahora - 40 * 864e5), de: 'BEXO Juan Pérez' });
+  const r = elegir();
+  ver('sin elegir: la sugerida (mandó ahora) y avisa que hay 1 más', r.ctx.lineaDestino_(r.ctx.destinoDelCliente_('BEXO Juan Pérez', 'MOV-77')) ===
+      '→ PM Banesco …4567 · mandó ahora · +1 cuenta', r.ctx.lineaDestino_(r.ctx.destinoDelCliente_('BEXO Juan Pérez', 'MOV-77')));
+  const u = r.ctx.elegirCuentaWeb('clave123', 'MOV-77', 'c', '', '');
+  ver('Usar esta: guarda la elegida para la operación', u.ok && r.props.CTA_ELEGIDA_MOV_77 === undefined &&
+      r.props['CTA_ELEGIDA_MOV-77'] === 'c' && /Elegida: PM Venezuela …8877/.test(u.msg) && !r.cmds().length, u.msg);
+  ver('la tarjeta y los botones pasan a usar la elegida',
+      r.ctx.lineaDestino_(r.ctx.destinoDelCliente_('BEXO Juan Pérez', 'MOV-77')) === '→ PM Venezuela …8877 · elegida por vos · +1 cuenta',
+      r.ctx.lineaDestino_(r.ctx.destinoDelCliente_('BEXO Juan Pérez', 'MOV-77')));
+  ver('otra operación del mismo cliente no se toca', r.ctx.destinoDelCliente_('BEXO Juan Pérez', 'MOV-99').cuenta.clave === 'a');
+  const d = r.ctx.datosPagoMovil_({ pagoMovil: 'MOV-77', token: 'tok' });
+  ver('Mercantil paga a la elegida', d.telefono === '04249998877' && d.cedula === '7654321' && d.banco === '0102', JSON.stringify(d));
+  const html = r.ctx.htmlCuentasPend_('BEXO Juan Pérez', 'MOV-77');
+  ver('la página la muestra marcada', /value="c" checked/.test(html) && !/value="a" checked/.test(html) &&
+      /la que elegiste/.test(html) && /id="abin"/.test(html) && /id="amer"/.test(html));
+  const m = r.ctx.elegirCuentaWeb('clave123', 'MOV-77', 'c', '', 'mercantil');
+  ver('📲 Mercantil desde la página: elige y manda "mercantil <id>"', m.ok && /Pagando por Mercantil/.test(m.msg) &&
+      r.cmds().join() === 'mercantil MOV-77', m.msg);
+  const t = r.ctx.elegirCuentaWeb('clave123', 'MOV-77', '', 'Banesco 0134 04141112233 V9876543 Pedro Gil', 'mercantil');
+  ver('datos pegados sin formato: se guardan en la Agenda y quedan elegidos', t.ok && r.guardadas.length === 1 &&
+      r.guardadas[0][0] === 'BEXO Juan Pérez' && r.guardadas[0][1] === 'PM:04141112233' &&
+      r.props['CTA_ELEGIDA_MOV-77'] === 'PM:04141112233' && /guardada en la Agenda/.test(t.msg) && /value="PM:04141112233" checked/.test(t.html),
+      t.msg + ' | ' + JSON.stringify(r.guardadas));
+  ver('datos pegados que no se entienden: avisa qué falta', /falta teléfono o cuenta/.test(r.ctx.elegirCuentaWeb('clave123', 'MOV-77', '', 'hola', '').msg));
+  ver('Mercantil con una transferencia elegida: no lo arma', !r.ctx.elegirCuentaWeb('clave123', 'MOV-77', 'b', '', 'mercantil').ok);
+  ver('sin clave de la página: no autorizado', (() => { try { r.ctx.elegirCuentaWeb('x', 'MOV-77', 'c', '', ''); } catch (e) { return /No autorizado/.test(e.message); } })());
+  AGENDA.splice(2);
 }
 console.log(bien + ' de ' + n + ' bien');
 process.exit(bien === n ? 0 : 1);
