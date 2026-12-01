@@ -106,5 +106,20 @@ def _motivo_env():
 
 ver('pedir_datos_pm sin ~/.subir-ordenes.env: motivo claro', _motivo_env())
 
+# telefono/reenviar_tarjeta.py
+import reenviar_tarjeta as rt  # noqa: E402
+def abrir_falso(resp):
+    def f(req, timeout=0):
+        abrir_falso.cuerpo = json.loads(req.data)
+        return type('R', (), {'read': lambda self: json.dumps(resp).encode(), '__enter__': lambda self: self,
+                              '__exit__': lambda self, *a: False})()
+    return f
+CFG = {'WEBAPP_URL': 'https://script.google.com/macros/s/X/exec', 'ORDENES_TOKEN': 'tok'}
+r = rt.reenviar(CFG, abrir_falso({'ok': True, 'msg': 'Tarjeta reenviada: Riki · 50.000 ARS · 12:40'}))
+ver('reenviar tarjeta: pide con el token y muestra el resultado', r == '✅ Tarjeta reenviada: Riki · 50.000 ARS · 12:40' and
+    abrir_falso.cuerpo == {'reenviarTarjeta': True, 'token': 'tok'}, r)
+ver('reenviar sin pendientes: lo dice', rt.reenviar(CFG, abrir_falso({'ok': False, 'msg': 'No hay comprobantes en ARS sin confirmar.'})).startswith('⚠️ No hay'))
+ver('reenviar sin ~/.subir-ordenes.env: motivo claro', 'subir-ordenes.env' in rt.reenviar({}))
+
 print('%d de %d bien' % (bien, n))
 sys.exit(0 if bien == n else 1)
