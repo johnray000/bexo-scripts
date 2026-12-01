@@ -11,10 +11,12 @@
  *        (a veces pagás desde tus cuentas MR/MJ con Bs de remesas al revés, y ese cliente no tiene venta).
  *   ARS  compra → repone remesas, salvo lo que hace falta para tus ventas en ARS (arbitraje ARS).
  *   UYU  todo arbitraje.
- *   COP, PEN, USD y otras: venta → remesa (no hay tasa para unirlas) · compra → arbitraje de esa moneda.
+ *   COP, PEN, USD: venta → remesa (no hay tasa para unirlas) · compra → arbitraje de esa moneda.
+ *   Otras (BRL…): todo arbitraje de esa moneda.
  * Si no puedo leer Movimientos o Tasas, todas las ventas VES cuentan como remesa (como antes) y se avisa.
  */
 var REM_TOLERANCIA = 0.03;
+var REM_DESTINOS = ['COP', 'PEN', 'USD'];   // además de VES: monedas donde una venta paga una remesa
 var REM_ANTES_MS = 36e5, REM_DESPUES_MS = 48 * 36e5;
 
 /** Clientes BEXO que mandaron pesos: [{f, ars, nombre, fila}] de Movimientos (CONTADO, ARS). null si no se puede leer. */
@@ -149,7 +151,8 @@ function dashClasificarRemesas_(ok, desde, clientes, tasas) {
     } else if (o.mon === 'ARS') {
       if (compra) arsCompras.push(o); else { a0('ARS').salio += o.cant; arb.ARS.n++; }
     } else if (compra) { a0(o.mon).entro += o.cant; arb[o.mon].n++; }
-    else dest(o);
+    else if (REM_DESTINOS.indexOf(o.mon) >= 0) dest(o);
+    else { a0(o.mon).salio += o.cant; arb[o.mon].n++; }   // BRL u otra moneda que no es destino de remesas: arbitraje
   });
   // Ventas en Bs sin cliente: las que vienen después de una compra en VES (hasta esa cantidad) son arbitraje VES;
   // el resto cuenta como remesa (casi todas lo son: hay clientes que no se encuentran porque les pagaste desde tus
