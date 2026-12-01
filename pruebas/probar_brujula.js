@@ -298,6 +298,17 @@ caso('30/11: OKX ETH/ARS visible en el listado aparece como activo en Argentina,
   igual(r.anuncios.filter((x) => x.ex === 'OKX' && x.cripto === 'ETH' && !x.fiat).length, 0, 'no se mezcla con UYU');
 });
 
+caso('Hito OKX: cuenta órdenes completadas de OKX en 30 días, días con 3+ y ritmo de la semana', () => {
+  const filas = [];
+  for (let i = 0; i < 3; i++) filas.push(F('OKX', '16/11/2026 1' + i + ':00', 'Venta', 'USDT', 10, 'UYU', 440, 44));
+  filas.push(F('OKX', '15/11/2026 10:00', 'Compra', 'USDT', 10, 'UYU', 410, 41));
+  filas.push(F('OKX', '15/11/2026 11:00', 'Compra', 'USDT', 10, 'UYU', 410, 41, 'Cancelada'));
+  filas.push(F('OKX', '01/10/2026 11:00', 'Compra', 'USDT', 10, 'UYU', 410, 41));   // más de 30 días: no cuenta
+  filas.push(F('Bybit', '16/11/2026 10:00', 'Compra', 'USDT', 10, 'UYU', 410, 41));
+  const o = correr(filas, {}).okxComerciante;
+  igual([o.ordenes, o.diasConOrden, o.diasParejos, o.canceladas, o.porDiaSemana, o.pedir], [4, 2, 1, 1, 0.6, '27/12'], 'okx');
+});
+
 let bien = 0;
 casos.forEach(([nombre, f]) => {
   try { f(); bien++; console.log('BIEN', nombre); } catch (e) { console.log('MAL ', nombre, '\n     ', e.message); }

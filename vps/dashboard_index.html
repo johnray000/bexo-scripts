@@ -186,6 +186,14 @@ td.n,th.n{text-align:right}
  .routes4{grid-template-columns:repeat(2,minmax(0,1fr));gap:0 14px}
 }
 @media (max-width:560px){.kpis .card .val{font-size:22px}.lbl{font-size:10.5px}.zm{font-size:0!important}.mnow{flex-wrap:wrap;gap:2px 6px}h2{gap:8px;flex-wrap:wrap}.top .chip{order:3}}
+.tareas{display:grid;grid-template-columns:repeat(auto-fit,minmax(340px,1fr));gap:14px;margin-bottom:14px}
+.tareas .tarea{margin-bottom:0}.tareas .tarea-hitos{grid-template-columns:1fr}
+.tarea-mas{margin-top:8px;font-size:12.5px;color:#d9b98f}.tarea-mas summary{cursor:pointer}
+.tarea.okx{border-color:#3b6fd1;background:linear-gradient(135deg,#0f2142 0%,#1d1838 55%,#161b22 100%);box-shadow:0 0 0 1px rgba(80,140,255,.14),0 6px 24px rgba(60,120,255,.10)}
+.tarea.okx h2{color:#cfe0ff}.tarea.okx .tarea-badge{background:#6ea8ff;color:#08152e}.tarea.okx .tarea-cuando,.tarea.okx .tarea-mas{color:#a9c2ea}
+.tarea.okx .tarea-estado,.tarea.okx .tarea-hitos .v,.tarea.okx .tarea-plan{color:#dbe6fb}.tarea.okx .tarea-pasos i.si{background:#6ea8ff}.tarea.okx .tarea-hitos .no .m{color:#6ea8ff}
+.tarea.okx.lista{border-color:#2e8b4e;background:linear-gradient(135deg,#12301f 0%,#161b22 100%)}
+@media (max-width:420px){.tareas{grid-template-columns:1fr}}
 .tarea{position:relative;margin-bottom:14px;border:1px solid #b8742a;border-radius:14px;padding:16px 18px;
   background:linear-gradient(135deg,#3b2410 0%,#2a1630 55%,#161b22 100%);box-shadow:0 0 0 1px rgba(255,170,60,.12),0 6px 24px rgba(255,140,40,.10)}
 .tarea.lista{border-color:#2e8b4e;background:linear-gradient(135deg,#12301f 0%,#161b22 100%)}
@@ -221,6 +229,7 @@ td.n,th.n{text-align:right}
     <div class="live" id="live"><span class="dot"></span><span id="liveTxt">Cargando…</span></div>
   </div>
 
+  <div class="tareas">
   <div class="tarea" id="bitget" hidden>
     <div class="tarea-top">
       <span class="tarea-badge" id="bgBadge">Tarea pendiente</span>
@@ -230,8 +239,21 @@ td.n,th.n{text-align:right}
     <div class="tarea-pasos" id="bgPasos"></div>
     <div class="tarea-estado" id="bgEstado"></div>
     <ul class="tarea-hitos" id="bgHitos"></ul>
-    <ol class="tarea-plan" id="bgPlan"></ol>
-    <div class="tarea-pie">Se actualiza sola con la API de Bitget (el teléfono la lee cada 4 horas). Bitget recalcula sus requisitos cada 24 h.</div>
+    <details class="tarea-mas"><summary>Qué hacer</summary><ol class="tarea-plan" id="bgPlan"></ol>
+      <div class="tarea-pie">Se actualiza sola con la API de Bitget (el teléfono la lee cada 4 horas). Bitget recalcula sus requisitos cada 24 h.</div></details>
+  </div>
+  <div class="tarea okx" id="okxCom" hidden>
+    <div class="tarea-top">
+      <span class="tarea-badge" id="okBadge">Hito</span>
+      <h2>Comerciante Super en OKX</h2>
+      <span class="tarea-cuando" id="okCuando"></span>
+    </div>
+    <div class="tarea-pasos" id="okPasos"></div>
+    <div class="tarea-estado" id="okEstado"></div>
+    <ul class="tarea-hitos" id="okHitos"></ul>
+    <details class="tarea-mas"><summary>Por qué te rechazaron y qué hacer</summary><ol class="tarea-plan" id="okPlan"></ol>
+      <div class="tarea-pie">Cuenta tus órdenes de OKX de los últimos 30 días en la planilla. La tasa de finalización real la ves en tu perfil de OKX: la planilla no dice quién canceló.</div></details>
+  </div>
   </div>
 
   <div class="grid kpis">
@@ -508,6 +530,7 @@ td.n,th.n{text-align:right}
     }
     $('desde').textContent = c.desde || '—';
     renderBitget(d.bitget);
+    renderOkxCom(d.okxComerciante);
     if (p.venta) punta(p);
     $('ganUSD').innerHTML = '$' + n(c.gananciaUSD) + '<small>USD</small>';
     $('ganNota').textContent = '≈ ' + n(c.gananciaUYU) + ' UYU · desde ' + c.desde + ' (' + c.dias + ' días)';
@@ -710,6 +733,42 @@ td.n,th.n{text-align:right}
     $('bgEstado').innerHTML = lista
       ? '<b class="ok">Cumplís los 4 hitos.</b> Si Bitget todavía no te deja, esperá su actualización de 24 h. Como "Starter" el anuncio de compra va hasta 500 USDT.'
       : 'Cumplís <b>' + listos + ' de 4</b> hitos.';
+  }
+
+  // ---------- Hito: comerciante Super en OKX (para tener la API P2P) ----------
+  function renderOkxCom(o) {
+    var caja = $('okxCom');
+    if (!o) { caja.hidden = true; return; }
+    caja.hidden = false;
+    var m = o.meta || {};
+    var H = [
+      { t: 'Órdenes en 30 días', v: o.ordenes, meta: m.ordenes, u: '' },
+      { t: 'Días con ' + m.porDia + '+ órdenes', v: o.diasParejos, meta: m.diasParejos, u: '' },
+      { t: 'Ritmo última semana', v: o.porDiaSemana, meta: m.porDia, u: '/día' }
+    ];
+    var listos = 0;
+    $('okHitos').innerHTML = H.map(function (h) {
+      var ok = h.v >= h.meta;
+      if (ok) listos++;
+      return '<li class="' + (ok ? 'si' : 'no') + '"><span class="m">' + (ok ? '✓' : '○') + '</span>' + h.t +
+        '<span class="v">' + n(h.v, h.u ? 1 : 0) + ' / ' + n(h.meta) + h.u + '</span></li>';
+    }).join('');
+    var lista = listos === H.length;
+    caja.className = 'tarea okx' + (lista ? ' lista' : '');
+    $('okBadge').textContent = lista ? 'Listo para pedir' : 'Hito · ' + listos + ' de ' + H.length;
+    $('okPasos').innerHTML = H.map(function (_, i) { return '<i class="' + (i < listos ? 'si' : '') + '"></i>'; }).join('');
+    $('okPasos').style.gridTemplateColumns = 'repeat(' + H.length + ',1fr)';
+    $('okCuando').textContent = o.faltanDias != null ? 'volver a pedir el ' + o.pedir + (o.faltanDias ? ' · faltan ' + o.faltanDias + ' días' : ' · ya') : '';
+    $('okEstado').innerHTML = lista ? '<b class="ok">Ya tenés el mes parejo.</b> Pedí Super desde la app y después la API en okx.com/p2p/api.'
+      : 'A este ritmo llegás a <b>' + n(o.proyeccion) + ' órdenes</b> en 30 días (la meta es ' + n(m.ordenes) + ').';
+    $('okPlan').innerHTML = [
+      'En noviembre te rechazaron por <b>poca actividad reciente</b>, no por calidad: entre junio y octubre hiciste entre 7 y 37 órdenes por mes, y en los 30 días antes de pedir unas 20.',
+      'Hacé al menos <b>' + m.porDia + ' órdenes por día, todos los días</b>: miran que sea parejo más que el monto.',
+      'Operá con <b>tus anuncios</b> publicados (compra y venta), no solo tomando los de otros.',
+      'No canceles vos: si una orden viene mal, que la cancele el otro. Apuntá a 98% de finalización (lo ves en tu perfil).',
+      'Liberá rápido, contestá el chat y dejá más saldo a la vista (1.500–2.000 USDT si podés).',
+      'La API P2P es solo para Super y Diamond. Los requisitos exactos de Super para tu región están en la app: deslizá la tarjeta "Básico".'
+    ].map(function (x) { return '<li>' + x + '</li>'; }).join('');
   }
 
   function cargar(url) {

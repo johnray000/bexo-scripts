@@ -501,6 +501,7 @@ function dashboardP2P_(vivos, okxVivos) {
     },
     anuncios: anuncios,
     bitget: dashBitget_(zona),
+    okxComerciante: dashOkxComerciante_(ords, ahora, zona),
     misAnunciosBinance: misAnunciosBinance,
     rutas: {
       uyu: { margen: pCompra ? dashR_((pVenta / pCompra - 1) * 100, 1) : 0, gananciaUSD: pVenta ? dashR_(ganUYU / pVenta, 0) : 0 },
@@ -540,6 +541,40 @@ function dashboardP2P_(vivos, okxVivos) {
  * (API de Bitget, cada 4 horas con telefono/subir.sh), vía doPost → recibirBitgetHitos_. Se usa la última fila con datos.
  * Columnas: Fecha | Órdenes completadas | Usuarios únicos | Tasa de finalización % | Volumen neto USDT | Alta de la cuenta
  */
+/**
+ * Hito "Comerciante Super en OKX" (la API P2P de OKX es solo para Super y Diamond). OKX rechazó el pedido de
+ * noviembre por poca actividad reciente (pedía "operar activamente 1 mes"). Se mide con tus órdenes de OKX en
+ * Ordenes_P2P de los últimos 30 días: cantidad, días parejos (3 o más órdenes) y ritmo de la última semana.
+ * La tasa de finalización no se calcula acá: la hoja no dice quién canceló cada orden (la verdadera la ves en OKX).
+ */
+var DASH_OKX_PEDIR = '27/12/2026';   // fecha para volver a pedir (un mes de actividad pareja)
+var DASH_OKX_META = { ordenes: 80, diasParejos: 25, porDia: 3 };
+function dashOkxComerciante_(ords, ahora, zona) {
+  try {
+    var hace30 = new Date(ahora.getTime() - 30 * 864e5), hace7 = new Date(ahora.getTime() - 7 * 864e5);
+    var okx = ords.filter(function (o) { return o.ex === 'OKX' && o.f >= hace30; });
+    var hechas = okx.filter(function (o) { return o.estado === 'Completada'; });
+    var porDia = {};
+    hechas.forEach(function (o) { var k = Utilities.formatDate(o.f, zona, 'yyyyMMdd'); porDia[k] = (porDia[k] || 0) + 1; });
+    var parejos = Object.keys(porDia).filter(function (k) { return porDia[k] >= DASH_OKX_META.porDia; }).length;
+    var semana = hechas.filter(function (o) { return o.f >= hace7; }).length;
+    var pedir = dashFecha_(DASH_OKX_PEDIR);
+    var faltan = pedir ? Math.max(0, Math.ceil((pedir - ahora) / 864e5)) : null;
+    var ultima = hechas.length ? hechas.reduce(function (a, o) { return o.f > a ? o.f : a; }, hechas[0].f) : null;
+    return {
+      ordenes: hechas.length, diasConOrden: Object.keys(porDia).length, diasParejos: parejos,
+      porDiaSemana: dashR_(semana / 7, 1), canceladas: okx.length - hechas.length,
+      meta: DASH_OKX_META, pedir: DASH_OKX_PEDIR.slice(0, 5), faltanDias: faltan,
+      // A este ritmo (última semana), cuántas órdenes tendrías en los 30 días antes de la fecha para pedir
+      proyeccion: Math.round(semana / 7 * 30),
+      ultima: ultima ? Utilities.formatDate(ultima, zona, 'dd/MM HH:mm') : null
+    };
+  } catch (e) {
+    logError_('dashOkxComerciante_', e.message || e);
+    return null;
+  }
+}
+
 function dashBitget_(zona) {
   try {
     var sh = SpreadsheetApp.getActiveSpreadsheet().getSheetByName('Bitget_Hitos');
