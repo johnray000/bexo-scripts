@@ -8,6 +8,7 @@ También manda tus anuncios con su estado (activo/pausado) para que la Brújula 
   python bybit_ordenes.py --probar        # no sube nada: muestra cuántas órdenes hay, las últimas 5 y tus anuncios
   python bybit_ordenes.py --dias 120      # primera carga (todo lo que haya)
   python bybit_ordenes.py                 # lo de cada 4 horas (telefono/subir.sh): últimos 7 días
+  python bybit_ordenes.py --anuncios      # solo el estado de tus anuncios (cada 10 min, lo pide el VPS por ntfy)
 
 Usa BYBIT_KEY, BYBIT_SECRET, WEBAPP_URL y ORDENES_TOKEN de ~/.subir-ordenes.env.
 """
@@ -181,10 +182,20 @@ if __name__ == '__main__':
     ap = argparse.ArgumentParser()
     ap.add_argument('--dias', type=int, default=7)
     ap.add_argument('--probar', action='store_true')
+    ap.add_argument('--anuncios', action='store_true', help='solo el estado de tus anuncios (lo pide el VPS cada 10 min)')
     args = ap.parse_args()
     cfg = leer_env()
     if not cfg.get('BYBIT_KEY') or not cfg.get('BYBIT_SECRET'):
         raise SystemExit('Falta BYBIT_KEY o BYBIT_SECRET en ~/.subir-ordenes.env')
+    if args.anuncios:
+        anuncios = mis_anuncios(cfg)
+        if anuncios is None:
+            raise SystemExit(1)
+        cuerpo = json.dumps({'soloAnunciosBybit': True, 'anunciosBybit': anuncios, 'token': cfg['ORDENES_TOKEN']}).encode()
+        req = urllib.request.Request(cfg['WEBAPP_URL'], data=cuerpo, headers={'Content-Type': 'application/json'})
+        with urllib.request.urlopen(req, timeout=60) as r:
+            print(time.strftime('%Y-%m-%d %H:%M'), 'Bybit: %d anuncios ->' % len(anuncios), r.read().decode('utf-8', 'replace')[:120], flush=True)
+        raise SystemExit(0)
     lista = ordenes(cfg, 120 if args.probar else args.dias)
     if args.probar:
         print('Bybit, últimos 120 días: %d órdenes (compras %d, ventas %d, completadas %d)' % (

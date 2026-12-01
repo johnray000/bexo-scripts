@@ -26,7 +26,7 @@ function doPost(e) {
     if (data.movimientosUY) return recibirMovimientosUY_(data);
     if (data.ordenesP2P) return recibirOrdenesP2P_(data);
     if (data.ordenesOKX) return recibirOrdenesOKX_(data);
-    if (data.ordenesBybit) return recibirOrdenesBybit_(data);
+    if (data.ordenesBybit || data.soloAnunciosBybit) return recibirOrdenesBybit_(data);
     if (data.bitgetHitos) return recibirBitgetHitos_(data);        // bitget_hitos.py (20_DashboardP2P.gs)
     const payload = data.payload || {};
     const _data = payload._data || {};
