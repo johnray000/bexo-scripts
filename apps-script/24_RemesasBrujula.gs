@@ -533,6 +533,11 @@ function dashCuentas_(ords, ok, ahora, zona, desde, tasas, pUYU) {
     sinMoneda: ords.filter(function (o) { return (!o.mon || o.supuesto) && o.f >= desde && o.estado === 'Completada'; }).map(function (o) {
       return { f: Utilities.formatDate(o.f, zona, 'dd/MM HH:mm'), ex: o.ex, tipo: o.tipo, cant: dashR_(o.cant, 0), fila: o.fila };
     }),
-    ultimas: ultimas
+    ultimas: ultimas,
+    // Órdenes en apelación (Estado = "En apelación", a mano o desde la app): no cuentan hasta que se resuelvan.
+    apelacion: ords.filter(function (o) { return /apelaci/i.test(o.estado) && o.f >= new Date(ahora.getTime() - 60 * 864e5); }).map(function (o) {
+      return { f: Utilities.formatDate(o.f, zona, 'dd/MM'), ex: o.ex, tipo: o.tipo, cant: dashR_(o.cant, 0), mon: o.mon, monto: Math.round(o.monto || 0),
+               dias: Math.floor((ahora - o.f) / 864e5), fila: o.fila };
+    })
   };
 }
