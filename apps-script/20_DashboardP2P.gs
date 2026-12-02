@@ -38,7 +38,9 @@ function dashboardP2PRespuesta_(p) {
     }
     var okxVivos = {};
     try { okxVivos = JSON.parse(p.okxVivos || '{}'); } catch (x) { okxVivos = {}; }
-    return salida(dashboardP2P_(vivos, okxVivos));
+    var radarBybit = null;   // null = el radar no anda; {} = anda y no ve ningún anuncio tuyo de Bybit
+    if (p.radarBybit) { try { radarBybit = JSON.parse(p.radarBybit); } catch (x) { radarBybit = null; } }
+    return salida(dashboardP2P_(vivos, okxVivos, radarBybit));
   } catch (e) {
     logError_('dashboardP2P_', e.message || e);
     return salida({ error: String(e.message || e) });
@@ -161,7 +163,7 @@ function dashTxt_(x) { return (Math.round(x * 100) / 100).toFixed(2).replace('.'
  * vivos: precios en vivo de TUS anuncios de Binance, que manda el servidor del VPS (Apps Script no llega a Binance).
  * { "<n° de anuncio>": {tipo:'Compra'|'Venta', cripto, precio, puesto, total, mejor, visible} }
  */
-function dashboardP2P_(vivos, okxVivos) {
+function dashboardP2P_(vivos, okxVivos, radarBybit) {
   vivos = vivos || {};
   var ahora = new Date();
   var zona = Session.getScriptTimeZone();
@@ -239,7 +241,7 @@ function dashboardP2P_(vivos, okxVivos) {
   //   Bybit: el teléfono manda tus anuncios con la API de Bybit (bybit_ordenes.py, cada 4 h o con "Actualizar ahora").
   //   OKX: el VPS busca tu apodo en el listado público de OKX (cada 10 min).
   // Un grupo que no está en el mapa queda sin estado ("no sé"): nunca se apaga por falta de dato.
-  var aplicarEstado = function (ex, grupos, hace) {
+  var aplicarEstado = function (ex, grupos, hace, publico) {   // publico = sale de mirar el listado público
     Object.keys(grupos).forEach(function (g) {   // anuncio activo sin órdenes esta semana: también aparece
       var x = grupos[g];
       if (x.activo && !porAnuncio[ex + '|' + g]) porAnuncio[ex + '|' + g] = { ex: ex, tipo: g.split('|')[0], cripto: g.split('|')[1], precio: x.precio, ultima: null, hoy: 0 };
@@ -249,6 +251,7 @@ function dashboardP2P_(vivos, okxVivos) {
       if (a.ex !== ex || !x) return;
       a.estado = x.activo ? 'activo' : 'pausado';
       a.estadoHace = Math.round(hace * 10) / 10;
+      a.publico = !!publico || ex === 'OKX';
       if (x.activo && x.precio) { a.precio = +x.precio; a.puesto = x.puesto || null; a.total = x.total || null; a.mejor = x.mejor || null; }
     });
   };
@@ -257,7 +260,16 @@ function dashboardP2P_(vivos, okxVivos) {
   var bybitHace = bybitAds && bybitAds.cuando ? (ahora.getTime() - bybitAds.cuando) / 36e5 : null;
   // El estado de tus anuncios de Bybit llega cada 10 min (el VPS se lo pide al teléfono). Más de 1 h viejo no se usa:
   // un anuncio que apagaste seguiría saliendo como activo (01/12, el de EUR).
-  if (bybitAds && Array.isArray(bybitAds.lista) && bybitHace !== null && bybitHace < DASH_BYBIT_ANUNCIOS_H) {
+  // Si el radar anda, manda lo que se ve en el listado público de Bybit (como OKX): la API de Bybit dice "en línea"
+  // aunque el anuncio no aparezca (sin saldo, cuenta fuera de línea). 02/12: el radar los daba apagados y acá activos.
+  if (radarBybit) {
+    var rGrupos = {};
+    ['Compra|USDT', 'Venta|USDT', 'Compra|USDC', 'Venta|USDC'].forEach(function (g) {
+      var v = radarBybit[g + '|UYU'];
+      rGrupos[g] = v && v.visible ? { activo: true, precio: +v.precio, puesto: v.puesto, total: v.total, mejor: v.mejor } : { activo: false };
+    });
+    aplicarEstado('Bybit', rGrupos, 0, true);
+  } else if (bybitAds && Array.isArray(bybitAds.lista) && bybitHace !== null && bybitHace < DASH_BYBIT_ANUNCIOS_H) {
     var bGrupos = {};
     bybitAds.lista.forEach(function (x) {
       if (x.fiat !== 'UYU' || (x.cripto !== 'USDT' && x.cripto !== 'USDC')) return;
@@ -293,7 +305,7 @@ function dashboardP2P_(vivos, okxVivos) {
     }
     if (a.estado === 'pausado') {
       return { ex: a.ex, tipo: a.tipo, cripto: a.cripto, precio: dashR_(a.precio), accion: 'Pausado', nuevo: null,
-               porque: a.ex === 'OKX' ? 'No está en el listado público de OKX: pausado, sin saldo o fuera de línea.'
+               porque: a.publico ? 'No está en el listado público de ' + a.ex + ': pausado, sin saldo o fuera de línea.'
                  : a.ex + ' dice que no tenés este anuncio activo (dato de hace ' + a.estadoHace + ' h).',
                minUltima: min, hoy: a.hoy, vivo: false, fuente: 'orden', estado: 'pausado', estadoHace: a.estadoHace };
     }
@@ -349,7 +361,13 @@ function dashboardP2P_(vivos, okxVivos) {
     Object.keys(extra || {}).forEach(function (c) { r[c] = extra[c]; });
     anuncios.push(r);
   };
-  if (bybitAds && Array.isArray(bybitAds.lista) && bybitHace !== null && bybitHace < DASH_BYBIT_ANUNCIOS_H) {
+  if (radarBybit) {
+    Object.keys(radarBybit).forEach(function (g) {
+      var p3 = g.split('|'), v = radarBybit[g] || {};
+      if (p3.length < 3 || !v.visible || (p3[2] === 'UYU' && (p3[1] === 'USDT' || p3[1] === 'USDC'))) return;
+      otraFila('Bybit', p3[0], p3[1], p3[2], v.precio, (+v.haceMin || 0) / 60, { puesto: v.puesto || null, total: v.total || null, mejor: v.mejor || null });
+    });
+  } else if (bybitAds && Array.isArray(bybitAds.lista) && bybitHace !== null && bybitHace < DASH_BYBIT_ANUNCIOS_H) {
     bybitAds.lista.forEach(function (x) {
       if (!x.fiat || x.estado !== 'activo') return;
       if (x.fiat === 'UYU' && (x.cripto === 'USDT' || x.cripto === 'USDC')) return;

@@ -161,7 +161,7 @@ def libro_okx(cripto, lado, fiat='uyu'):
     return (res.get('data') or {}).get(lado) or []
 
 
-def anuncios_desde_radar(ex='okexp2p'):
+def anuncios_desde_radar(ex='okexp2p', con_uyu=False):
     """Tus anuncios de un exchange según el radar, fuera de USDT/USDC en UYU: {"Compra|ETH|ARS": {...}} (solo los que
     aparecen en los 20 primeros de cada listado). None si el radar no está, no anduvo en los últimos 15 min o no se puede leer."""
     if not os.path.exists(RADAR_DB):
@@ -186,8 +186,8 @@ def anuncios_desde_radar(ex='okexp2p'):
         except ValueError:
             continue
         tipo = 'Venta' if lado == 'venta' else 'Compra'
-        if fiat == 'UYU' and coin in ('USDT', 'USDC'):
-            continue   # esos los busca la Brújula misma en todo el listado (el radar mira solo los 20 primeros)
+        if fiat == 'UYU' and coin in ('USDT', 'USDC') and not con_uyu:
+            continue   # en OKX esos los busca la Brújula misma en todo el listado
         clave = f'{tipo}|{coin}|{fiat}'
         vivos[clave] = {'tipo': tipo, 'cripto': coin, 'visible': True, 'precio': float(precio or 0), 'puesto': pos,
                         'total': total, 'mejor': p1, 'cuantos': 1, 'haceMin': round((time.time() - ts) / 60)}
@@ -332,6 +332,11 @@ def actualizar(okx=False):
         vivos = anuncios_binance_vivos()
         if vivos:
             url += '&vivos=' + urllib.parse.quote(json.dumps(vivos, separators=(',', ':')))
+        # Bybit: lo que ve el radar en el listado público manda (la API de Bybit dice "en línea" aunque el anuncio
+        # no se vea: sin saldo o con la cuenta fuera de línea, 02/12). {} = el radar anda y no ve ninguno tuyo.
+        bybit_radar = anuncios_desde_radar('bybitp2p', con_uyu=True)
+        if bybit_radar is not None:
+            url += '&radarBybit=' + urllib.parse.quote(json.dumps(bybit_radar, separators=(',', ':')))
         okx_vivos = anuncios_okx_vivos()
         if okx_vivos:
             url += '&okxVivos=' + urllib.parse.quote(json.dumps(okx_vivos, separators=(',', ':')))
