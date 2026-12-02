@@ -56,7 +56,25 @@ def leer_lista(lista):
     return filas
 
 
+# Publicidades que MP muestra a veces al entrar (cambian seguido): se cierran con la X ("Cerrar") o un botón de estos.
+# Nunca se toca el botón principal del cartel ("Ingresar dinero", "Pedir", etc.).
+CERRAR_PUBLICIDAD = ('Cerrar', 'Cerrar anuncio', 'Ahora no', 'Omitir', 'Más tarde', 'No, gracias', 'Entendido')
+
+
+def cerrar_publicidad(lista):
+    """Si hay una publicidad tapando la pantalla, toca su X. True si tocó algo."""
+    for s, x, y, _ in lista:
+        if s in CERRAR_PUBLICIDAD and y > 0:
+            adb('shell', 'input', 'tap', str(x), str(y))
+            print('Cerré una publicidad ("%s")' % s, flush=True)
+            time.sleep(2)
+            return True
+    return False
+
+
 def en_inicio(lista):
+    if cerrar_publicidad(lista):
+        return False                          # la próxima lectura ya ve el inicio sin el cartel
     return any(s.startswith('Saldo,') or s == 'Ver todos' for s, _, _, _ in lista)
 
 
@@ -72,12 +90,17 @@ def abrir_movimientos():
         raise SystemExit('Mercado Pago no llegó al inicio en %d s (¿huella?). Pantalla en Descargas/mp_fallo.xml'
                          % ESPERA_INICIO_S)
     time.sleep(2)
+    for _ in range(3):                        # a veces aparece un poco después de entrar
+        if not cerrar_publicidad(textos()[0]):
+            break
     if not any(s == 'Ver todos' for s, _, _, _ in textos()[0]):
         tocar('Saldo,', parcial=True)               # el recuadro del saldo abre "Tu dinero"
-    if not tocar('Ver todos'):
+    if not tocar('Ver todos', intentos=3):
+        cerrar_publicidad(textos()[0])
+    if not any(s == 'Movimientos de tu dinero' for s, _, _, _ in textos()[0]) and not tocar('Ver todos'):
         guardar_pantalla('mp_fallo')
         raise SystemExit('No encontré "Ver todos" en Tu dinero. Pantalla en Descargas/mp_fallo.xml')
-    if not esperar(lambda l: any(s == 'Movimientos de tu dinero' for s, _, _, _ in l)
+    if not esperar(lambda l: not cerrar_publicidad(l) and any(s == 'Movimientos de tu dinero' for s, _, _, _ in l)
                    and any(fecha_de(s) for s, _, _, _ in l), 40):
         guardar_pantalla('mp_fallo')
         raise SystemExit('La lista de movimientos no cargó. Pantalla en Descargas/mp_fallo.xml')
