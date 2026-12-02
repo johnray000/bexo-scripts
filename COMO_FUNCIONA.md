@@ -37,6 +37,12 @@ Cliente manda la foto por WhatsApp
 
 Lo que nunca hace solo: tocar **Realizar Orden** ni liberar (eso pide tu huella).
 
+**El trato queda anotado en la fila.** Cada hora (`refrescarTodo`), cada remesa CONTADO de Movimientos recibe al final
+de la fila: **Bs**, **Tasa neta**, **Tasa mercado**, **USDT ARS** y **Ganancia USDT**, con la hoja Tasas del momento en que
+se mandó la orden (`25_Tratos.gs`). Una vez escrito no cambia. La Brújula suma la ganancia de remesas desde ahí: no
+depende de que lleguen las órdenes de los exchanges. Si corregís la Tasa neta a mano, borrá la Ganancia USDT de esa
+fila y se recalcula. Para hacerlo ya: `fijarTratosYa()` en el editor.
+
 ## 2. Qué tiene que estar andando en el teléfono
 
 - **El que escucha ntfy** (`telefono/escuchar_ntfy.py`). Lo arranca solo `alerta.sh` cada 15 min

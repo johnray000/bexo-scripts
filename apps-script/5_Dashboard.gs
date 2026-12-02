@@ -434,6 +434,7 @@ function refrescarTodo() {
   try { if (typeof formatearFechasMov_ === 'function') formatearFechasMov_(); } catch (e) { logError_('FORMATO_FECHA', e.message); }   // 7_CargaManual.gs
   try { completarVes_(); } catch (e) { logError_('VES', e.message); }   // 13_CuentasVes.gs: antes de las pre-órdenes
   try { enviarPreOrdenes(); } catch (e) { logError_('PREORDEN', e.message); }   // 11_PreOrden.gs
+  try { fijarTratos_(); } catch (e) { logError_('TRATOS', e.message); }   // 25_Tratos.gs: ganancia de cada CONTADO en su fila
   construirDashboard();
   try { bloqueVes_(); } catch (e) { logError_('DASH_VES', e.message); }
 }
