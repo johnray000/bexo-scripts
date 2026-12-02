@@ -112,7 +112,7 @@
   ]
  },
  {
-  "nombre": "dólares BCV",
+  "nombre": "dólares sin decir tasa: BCV y euro",
   "texto": "Me puedes decir cuánto es en pesos para que lleguen $60 a Venezuela",
   "intenciones": [
    "calculo",
@@ -122,7 +122,8 @@
    "calculo"
   ],
   "mensajes": [
-   "89.100 pesos"
+   "89.100 pesos a tasa BCV",
+   "103.800 pesos a tasa euro"
   ]
  },
  {
@@ -473,7 +474,7 @@
   ]
  },
  {
-  "nombre": "26/11 que llegue 15 = dólares BCV",
+  "nombre": "26/11 que llegue 15 = dólares, BCV y euro",
   "texto": "Buen día ¿Cómo estás ?.\nSe puede cambiar para que llegue 15?",
   "intenciones": [
    "calculo",
@@ -485,7 +486,8 @@
    "calculo"
   ],
   "mensajes": [
-   "22.300 pesos"
+   "22.300 pesos a tasa BCV",
+   "26.000 pesos a tasa euro"
   ]
  },
  {
@@ -495,7 +497,8 @@
    "calculo"
   ],
   "mensajes": [
-   "44.500 pesos"
+   "44.500 pesos a tasa BCV",
+   "51.900 pesos a tasa euro"
   ]
  },
  {
@@ -627,14 +630,15 @@
   "manual": true
  },
  {
-  "nombre": "dólares sin tasa del cliente: BCV",
+  "nombre": "dólares sin tasa: BCV y euro",
   "texto": "Tendrás para enviar 40$?",
   "tipos": [
    "disponible",
    "calculo"
   ],
   "mensajes": [
-   "59.400 pesos"
+   "59.400 pesos a tasa BCV",
+   "69.200 pesos a tasa euro"
   ]
  },
  {
@@ -644,7 +648,8 @@
    "calculo"
   ],
   "mensajes": [
-   "59.400 pesos"
+   "59.400 pesos a tasa BCV",
+   "69.200 pesos a tasa euro"
   ]
  },
  {
@@ -676,5 +681,33 @@
   ],
   "tipos": [],
   "manual": true
+ },
+ {
+  "nombre": "dice BCV: solo BCV",
+  "texto": "Rey para enviar 40$ a tasa BCV cuántos pesos son?",
+  "tipos": [
+   "calculo"
+  ],
+  "mensajes": [
+   "59.400 pesos"
+  ]
+ },
+ {
+  "nombre": "dice tasa euro: solo euro",
+  "texto": "cuanto es 40$ a tasa euro",
+  "tipos": [
+   "calculo"
+  ],
+  "mensajes": [
+   "69.200 pesos"
+  ]
+ },
+ {
+  "nombre": "tasa del cliente: solo esa, sin BCV ni euro",
+  "texto": "Tendrás para enviar 40$ a 1000bs?",
+  "mensajes": [
+   "Si tengo disponibilidad",
+   "76.900 pesos"
+  ]
  }
 ]

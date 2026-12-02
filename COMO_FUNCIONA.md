@@ -57,7 +57,8 @@ Lo que nunca hace solo: tocar **Realizar Orden** ni liberar (eso pide tu huella)
 - **Cotizaciones** (`pedidoDeCalculo_` y `calcularIntake_` en `22_Intake.gs`): una sola cuenta,
   monto × tasa = Bs → Bs ÷ tu tasa neta = pesos. El monto puede venir en pesos, Bs, dólares o euros; la tasa del
   dólar es la que diga el cliente ("40$ a 1000bs", "a tasa 1000", "a razón de 1000", "x 1000", "1000 bs el dólar")
-  o, si no dice, el BCV (euro BCV si nombra el euro). Con dólares, euros o Bs que quiere enviar calcula aunque no
+  o la que nombre ("BCV"/"oficial" o "euro"). Si no dice ninguna, le responde las dos: "X pesos a tasa BCV" y
+  "Y pesos a tasa euro" (dólar y euro oficiales del BCV). Con dólares, euros o Bs que quiere enviar calcula aunque no
   pregunte "cuánto". El borrador muestra la cuenta (🧮) y la hoja Intake la guarda en la columna **Cuenta**.
   Va con **revisar** (sin número si la tasa no es creíble) cuando la tasa del cliente está a menos de la mitad o a
   más de 2,5 veces el BCV, o cuando nombra una tasa en pesos que no es la tuya ("a 0.60").
