@@ -120,16 +120,18 @@ function tasaDelCliente_(resto) {
 
 /**
  * Qué cotización pide el cliente. null si no hay monto claro. Si no:
- *   {de: 'ARS'|'VES'|'USD'|'EUR', monto, base: 'BCV'|'EURO'|'AMBAS'|'CLIENTE' (solo dólares/euros;
- *    AMBAS = no dijo tasa: se responde a tasa BCV y a tasa euro),
+ *   {de: 'ARS'|'VES'|'USD'|'EUR', monto, base: 'BCV'|'EURO'|'USDT'|'AMBAS'|'CLIENTE' (solo dólares/euros;
+ *    AMBAS = no dijo tasa: se responde a tasa BCV y a tasa USDT),
  *    tasaCliente (Bs por dólar que dio el cliente), tasaPesos (si nombró una tasa tipo 0.58)}
  */
 function pedidoDeCalculo_(texto) {
   var t = normIntake_(texto).replace(/\[mensaje sin texto\]/g, ' ');
   var NUM = NUM_INTAKE, m, p = null;
   t = t.replace(/(\d+(?:[.,]\d+)?)\s*(millon(es)?|palo)s?\b( de| d)?/g, function (x, n) { return String(Math.round(Number(n.replace(',', '.')) * 1e6)) + ' '; });
-  // base: EURO si nombra el euro, BCV si nombra el BCV/oficial, AMBAS si no dice (se le responden las dos)
-  var base = /euro/.test(t) ? 'EURO' : (/\bbcv\b|oficial|tasa del banco/.test(t) ? 'BCV' : 'AMBAS');
+  // base: EURO si nombra el euro, BCV si nombra el BCV/oficial, USDT si nombra USDT/Binance/paralelo,
+  // AMBAS si no dice (se le responden BCV y USDT)
+  var base = /euro/.test(t) ? 'EURO' : (/\bbcv\b|oficial|tasa del banco/.test(t) ? 'BCV' :
+             (/usdt|binance|paralelo|cripto|\btether\b/.test(t) ? 'USDT' : 'AMBAS'));
   var dolar = function (monto, desde, hasta) {
     var resto = t.slice(0, desde) + ' / ' + t.slice(hasta), tc = tasaDelCliente_(resto);
     var r = { de: base === 'EURO' ? 'EUR' : 'USD', monto: monto, base: tc.bs ? 'CLIENTE' : base };
@@ -187,13 +189,14 @@ function tasaTextoIntake_(v) { return v >= 100 ? milesIntake_(v) : String(Math.r
  * Sin texto (pero con revisar y explica) cuando la tasa del cliente no es creíble.
  */
 /**
- * El cliente dio dólares sin decir a qué tasa: dos respuestas, "X pesos a tasa BCV" y "Y pesos a tasa euro".
+ * El cliente dio dólares sin decir a qué tasa: dos respuestas, "X pesos a tasa BCV" y "Y pesos a tasa USDT"
+ * (USDT = tu precio de venta de USDT por Bs en Binance, columna USDT VES de la hoja Tasas).
  * Si falta una de las dos tasas, sale la que haya (sin aclarar). Ninguna: null (a mano).
  */
 function dobleIntake_(p, tasas) {
   var neta = tasas.neta, filas = [];
   if (tasas.usd > 0) filas.push({ porUnidad: tasas.usd, cual: 'BCV', dice: 'a tasa BCV' });
-  if (tasas.eur > 0) filas.push({ porUnidad: tasas.eur, cual: 'euro BCV', dice: 'a tasa euro' });
+  if (tasas.usdt > 0) filas.push({ porUnidad: tasas.usdt, cual: 'USDT Binance', dice: 'a tasa USDT' });
   if (!filas.length) return null;
   var partes = filas.map(function (f) {
     var ves = p.monto * f.porUnidad, ars = redondearIntake_(ves / neta, 100);
@@ -228,6 +231,9 @@ function calcularIntake_(p, tasas) {
       porUnidad = p.tasaCliente; cual = 'tasa del cliente';
     } else if (p.base === 'AMBAS') {
       return dobleIntake_(p, tasas);
+    } else if (p.base === 'USDT') {
+      if (!(tasas.usdt > 0)) return null;
+      porUnidad = tasas.usdt; cual = 'USDT Binance';
     } else {
       if (!(bcv > 0)) return null;                                  // sin tasa BCV/euro: a mano
       porUnidad = bcv; cual = p.de === 'EUR' ? 'euro BCV' : 'BCV';
@@ -275,9 +281,19 @@ function sano_(v, anterior) {
   return v > 0 && isFinite(v) && !(anterior > 0 && (v > anterior * 3 || v < anterior / 3));
 }
 
+/** Bs por USDT: tu precio de venta en Binance P2P, la lectura más nueva de la hoja Tasas (columna USDT VES). */
+function tasaUsdtActual_() {
+  var sh = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(typeof HOJA_TASAS === 'string' ? HOJA_TASAS : 'Tasas');
+  if (!sh) return 0;
+  var enc = sh.getRange(1, 1, 1, sh.getLastColumn()).getValues()[0], col = enc.indexOf('USDT VES');
+  var v = col === -1 ? 0 : Number(sh.getRange(2, col + 1).getValue());
+  return v > 0 ? v : 0;
+}
+
 function tasasIntake_() {
-  var t = { neta: 0, usd: 0, eur: 0, fuente: {} };
+  var t = { neta: 0, usd: 0, eur: 0, usdt: 0, fuente: {} };
   try { t.neta = tasaNetaActual_(); } catch (e) {}
+  try { t.usdt = tasaUsdtActual_(); } catch (e) {}
   var cache = CacheService.getScriptCache(), c = cache.get('intake_tasas_bcv');
   if (c) { var o = JSON.parse(c); t.usd = o.usd; t.eur = o.eur; t.fuente = o.fuente; return t; }
 

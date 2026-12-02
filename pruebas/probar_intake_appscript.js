@@ -29,7 +29,7 @@ let fallas = 0;
 
 // ---------- 1. casos públicos ----------
 const casos = JSON.parse(fs.readFileSync(path.join(__dirname, 'intake_casos.json'), 'utf8'));
-const TASAS = { neta: 0.52, usd: 772, eur: 900 };
+const TASAS = { neta: 0.52, usd: 772, eur: 900, usdt: 1000 };
 const CUENTAS = ['APJ', 'NJ', 'APB', 'RBJ'];
 let ok = 0;
 for (const c of casos) {
