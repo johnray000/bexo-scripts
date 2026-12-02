@@ -552,5 +552,129 @@
   "intenciones": [
    "pide_alias"
   ]
+ },
+ {
+  "nombre": "2/12 dólares a la tasa del cliente, sin 'cuánto'",
+  "texto": "Hola John cómo estás?? Tendrás para enviar 40$ a 1000bs?",
+  "intenciones": [
+   "saludo",
+   "disponibilidad",
+   "usd"
+  ],
+  "tipos": [
+   "saludo",
+   "disponible",
+   "calculo"
+  ],
+  "mensajes": [
+   "76.900 pesos"
+  ]
+ },
+ {
+  "nombre": "tasa del cliente: a tasa de",
+  "texto": "quiero mandar 40$ a la tasa de 1000",
+  "tipos": [
+   "calculo"
+  ],
+  "mensajes": [
+   "76.900 pesos"
+  ]
+ },
+ {
+  "nombre": "tasa del cliente: a razón de",
+  "texto": "40 dolares a razón de 1.000 cuanto es",
+  "tipos": [
+   "calculo"
+  ],
+  "mensajes": [
+   "76.900 pesos"
+  ]
+ },
+ {
+  "nombre": "tasa del cliente: x",
+  "texto": "40$ x 1000",
+  "tipos": [
+   "calculo"
+  ],
+  "mensajes": [
+   "76.900 pesos"
+  ]
+ },
+ {
+  "nombre": "tasa del cliente: Bs el dólar, antes del monto",
+  "texto": "a 1000 bs el dolar, 40$",
+  "tipos": [
+   "calculo"
+  ],
+  "mensajes": [
+   "76.900 pesos"
+  ]
+ },
+ {
+  "nombre": "tasa del cliente con que lleguen",
+  "texto": "para que lleguen 40 a 1000",
+  "tipos": [
+   "calculo"
+  ],
+  "mensajes": [
+   "76.900 pesos"
+  ]
+ },
+ {
+  "nombre": "tasa del cliente imposible: a mano, sin número",
+  "texto": "Necesito enviar 40$ a 100",
+  "tipos": [],
+  "manual": true
+ },
+ {
+  "nombre": "dólares sin tasa del cliente: BCV",
+  "texto": "Tendrás para enviar 40$?",
+  "tipos": [
+   "disponible",
+   "calculo"
+  ],
+  "mensajes": [
+   "59.400 pesos"
+  ]
+ },
+ {
+  "nombre": "40$ a 2 cuentas no es una tasa",
+  "texto": "enviar 40$ a 2 cuentas",
+  "tipos": [
+   "calculo"
+  ],
+  "mensajes": [
+   "59.400 pesos"
+  ]
+ },
+ {
+  "nombre": "Bs que quiere enviar, sin 'cuánto'",
+  "texto": "quiero mandar 40mil bs",
+  "tipos": [
+   "calculo"
+  ],
+  "mensajes": [
+   "76.900 pesos"
+  ]
+ },
+ {
+  "nombre": "el cliente nombra otra tasa en pesos: revisar",
+  "texto": "mandar 30 mil a 0.60?",
+  "tipos": [
+   "calculo"
+  ],
+  "mensajes": [
+   "15.600 bs"
+  ],
+  "manual": true
+ },
+ {
+  "nombre": "1/12 tiene Bs y quiere pesos: otra ruta",
+  "texto": "Necesito pasar a pesos 190mil Bs a la cuenta de Mamá. Cuánto sería?",
+  "intenciones": [
+   "otra_ruta"
+  ],
+  "tipos": [],
+  "manual": true
  }
 ]

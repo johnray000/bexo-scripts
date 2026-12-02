@@ -54,8 +54,15 @@ Lo que nunca hace solo: tocar **Realizar Orden** ni liberar (eso pide tu huella)
 - Si la respuesta sugerida trae **tasa, cálculo, alias o disponibilidad**, llega a ntfy como borrador con
   **📤 Enviar** (un solo uso; nada sale sin tu toque). Usa tus frases: "Si tengo disponibilidad", "0.585",
   "15.600 bs", "Puedes transferir a este alias", y para más de **250.000 pesos** dos alias + "Envía mitad y mitad".
-- Lo dudoso queda a mano: incidentes, divisiones, Colombia/Brasil, ruta inversa (Bs allá → pesos acá),
-  respuestas en dólares.
+- **Cotizaciones** (`pedidoDeCalculo_` y `calcularIntake_` en `22_Intake.gs`): una sola cuenta,
+  monto × tasa = Bs → Bs ÷ tu tasa neta = pesos. El monto puede venir en pesos, Bs, dólares o euros; la tasa del
+  dólar es la que diga el cliente ("40$ a 1000bs", "a tasa 1000", "a razón de 1000", "x 1000", "1000 bs el dólar")
+  o, si no dice, el BCV (euro BCV si nombra el euro). Con dólares, euros o Bs que quiere enviar calcula aunque no
+  pregunte "cuánto". El borrador muestra la cuenta (🧮) y la hoja Intake la guarda en la columna **Cuenta**.
+  Va con **revisar** (sin número si la tasa no es creíble) cuando la tasa del cliente está a menos de la mitad o a
+  más de 2,5 veces el BCV, o cuando nombra una tasa en pesos que no es la tuya ("a 0.60").
+- Lo dudoso queda a mano: incidentes, divisiones, Colombia/Brasil, ruta inversa (Bs allá → pesos acá, por ejemplo
+  "pasar a pesos 190mil Bs").
 - Tasas: la neta de la hoja Tasas; BCV y euro de ve.dolarapi.com → Yadio → `TASA_BCV`/`TASA_EURO` de la config →
   la última buena guardada (72 h). `probarTasasIntake()` en el editor muestra cada fuente.
 - Alias de cobro: el orden del dashboard (`CUENTAS_PAUSADAS = ['APB']`, `CUENTAS_AL_FINAL = ['BBJ']` en `5_Dashboard.gs`).
@@ -64,8 +71,11 @@ Lo que nunca hace solo: tocar **Realizar Orden** ni liberar (eso pide tu huella)
 - Tus mensajes: para que el intake sepa si ya contestaste, WAHA tiene que mandarlos (evento `message.any`).
   `ssh <vps> python3 - aplicar < ~/bexo-scripts/vps/webhook_tus_mensajes.py` (sin `aplicar` solo muestra cómo está;
   `volver` lo deshace). doPost ignora un mensaje repetido por su id.
-- **Cuánto acierta**: `resumenIntake()` en el editor manda a ntfy los últimos 7 días (sugerido vs lo que contestaste
-  en 30 min: acierta / faltó / sobró, y qué quedó a mano). Necesita tus mensajes registrados.
+- **Cuánto acierta**: los lunes a las 9, `resumenIntake` (23_IntakeVivo.gs) manda a ntfy los últimos 7 días
+  (sugerido vs lo que contestaste en 30 min: acierta / faltó / sobró, y qué quedó a mano) y la lista de **cálculos
+  que el bot no hizo o hizo distinto** que vos. El activador se instala solo; también se puede correr en el editor.
+  Esa lista es para sumar cada caso a `pruebas/intake_casos.json` (sin datos de clientes): así un error real no
+  vuelve. Necesita tus mensajes registrados.
 - **Importante**: subí a Apps Script siempre desde la rama que tiene todo. Del 18 al 24/11 el intake estuvo apagado
   porque se subió desde `main` sin él; desde el 26/11 está todo en `main`.
 

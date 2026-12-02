@@ -31,7 +31,9 @@ function cargar(modo) {
     ContentService: { createTextOutput: t => ({ texto: t }) },
     ScriptApp: { getService: () => ({ getUrl: () => 'https://x' }), getProjectTriggers: () => activadores.slice(),
       deleteTrigger: t => activadores.splice(activadores.indexOf(t), 1),
-      newTrigger: f => ({ timeBased: () => ({ after: ms => ({ create: () => activadores.push({ getHandlerFunction: () => f, ms }) }) }) }) },
+      newTrigger: f => ({ timeBased: () => ({ after: ms => ({ create: () => activadores.push({ getHandlerFunction: () => f, ms }) }),
+        onWeekDay: d => ({ atHour: h => ({ create: () => activadores.push({ getHandlerFunction: () => f, semanal: d + ' ' + h }) }) }) }) }),
+      WeekDay: { MONDAY: 'MONDAY' } },
     logError_: (a, b) => console.log('logError_', a, b)
   };
   vm.createContext(ctx);
@@ -137,9 +139,12 @@ const urlId = u => decodeURIComponent(u.match(/id=([^&]+)/)[1]);
   const filas = (hojas.Intake || { filas: [] }).filas;
   ver('evalúa solo la tanda cerrada del cliente (no la abierta, la vieja ni el no cliente)', filas.length === 2 &&
       filas[1][2] === 'BEXO Ana' && ntfy.length === 1, filas.length + ' filas · ' + ntfy.length + ' borradores');
-  ver('se borró y se reagendó para cuando cierre la abierta', activadores.length === 1 && activadores[0].ms <= 60000 && activadores[0].ms >= 50000,
-      activadores.map(a => a.ms).join());
+  const deUnaVez = activadores.filter(a => a.ms);
+  ver('se borró y se reagendó para cuando cierre la abierta', deUnaVez.length === 1 && deUnaVez[0].ms <= 60000 && deUnaVez[0].ms >= 50000,
+      deUnaVez.map(a => a.ms).join());
   ctx.intakePorMensaje();
+  const semanal = activadores.filter(a => a.getHandlerFunction() === 'resumenIntake');
+  ver('el resumen semanal se instala solo, una vez (lunes 9 h)', semanal.length === 1 && semanal[0].semanal === 'MONDAY 9', JSON.stringify(semanal));
   ver('la misma tanda no se evalúa dos veces', hojas.Intake.filas.length === 2 && ntfy.length === 1);
 }
 { // 8. cuánto acierta: sugerido vs lo que contestaste en 30 min
@@ -208,6 +213,33 @@ const urlId = u => decodeURIComponent(u.match(/id=([^&]+)/)[1]);
   ctx.guardarEstadoChat_(T, { enProceso: ahora - 30 * min });
   ctx.registrarMensajeTuyo_(tuyo(T, '', { hasMedia: true }));
   ver('tu capture queda anotado', Math.abs(JSON.parse(props['IK_' + T]).ultCaptura - Date.now()) < 5000);
+}
+{ // 12. cotización con la tasa del cliente (Barbara 2/12: "Tendrás para enviar 40$ a 1000bs?")
+  const { ctx, hojas, ntfy } = cargar();
+  ctx.tasaNetaActual_ = () => 0.58;
+  const r = ctx.registrarTandaIntake_('5491155550001', 'BEXO Ana', 'Hola John cómo estás?? Tendrás para enviar 40$ a 1000bs?', false, true, hace(70));
+  ver('saludo + disponible + 69.000 pesos', JSON.stringify(r.mensajes) === '["Hola buenas tardes como estás","Si tengo disponibilidad","69.000 pesos"]', JSON.stringify(r.mensajes));
+  const b = ntfy[0] || {};
+  ver('el borrador muestra la cuenta que hizo', /🧮 40 \$ × 1\.000 \(tasa del cliente\) = 40\.000 Bs → 69\.000 pesos/.test(b.message), JSON.stringify(b.message));
+  ver('la cuenta queda en la columna Cuenta', /69\.000 pesos/.test(hojas.Intake.filas[1][10] || ''), hojas.Intake.filas[1][10]);
+  ctx.registrarTandaIntake_('5491155550002', 'BEXO Juan Pérez', 'Necesito enviar 40$ a 100', false, true, hace(70));
+  const b2 = ntfy[1] || {};
+  ver('tasa rara: llega "revisar" sin botón Enviar y sin número', / · revisar$/.test(b2.title) && !(b2.actions || []).length &&
+      /tasa del cliente rara/.test(b2.message) && !/pesos\n|→/.test(b2.message), JSON.stringify(b2));
+}
+{ // 13. la lista semanal: cálculos que el bot no hizo o hizo distinto
+  const { ctx } = cargar();
+  const H = ['Fecha', 'Teléfono', 'Nombre', 'Quién', 'Texto', 'Foto', 'Intenciones', 'Sugerido', 'Tipos', 'A mano', 'Cuenta'];
+  const f = (hm, tel, q, texto, sug, tipos) => ['2/12/2026 ' + hm, tel, 'x', q, texto, false, '', sug || '', tipos, '', ''];
+  const filas = [H,
+    f('10:00:00', '1', 'cliente', 'Tendrás para enviar 40$ a 1000bs?', 'Si tengo disponibilidad', 'disponible'), f('10:02:00', '1', 'vos', '69.000 pesos', '', 'calculo'),
+    f('11:00:00', '2', 'cliente', 'cuanto es 50$', '80.400 pesos', 'calculo'), f('11:01:00', '2', 'vos', '80.400 pesos', '', 'calculo'),
+    f('12:00:00', '3', 'cliente', 'cuanto es 100 mil', '58.000 bs', 'calculo'), f('12:01:00', '3', 'vos', '61.000 bs', '', 'calculo')];
+  const r = ctx.medirIntake_(filas, 7, new Date(2026, 11, 2, 18).getTime());
+  ver('junta el que faltó y el distinto, no el que coincidió', r.calculos.length === 2 && r.calculos[0].bot === '' && r.calculos[1].bot === '58.000 bs', JSON.stringify(r.calculos));
+  const t = ctx.textoMedicionIntake_(r, 7);
+  ver('el resumen los lista', /Cálculos que el bot no hizo o hizo distinto \(2\)/.test(t) && /bot: nada · vos: 69\.000 pesos/.test(t), t);
+  ver('mismo cálculo con "pesos argentinos" y 0,3 % de diferencia', ctx.mismoCalculoIntake_('307.000 pesos', '307.900 pesos argentinos') && !ctx.mismoCalculoIntake_('307.000 pesos', '307.000 bs'));
 }
 console.log(`${bien} de ${n} bien`);
 process.exit(bien === n ? 0 : 1);
