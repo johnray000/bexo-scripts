@@ -21,11 +21,12 @@ function doPost(e) {
 
     const data = JSON.parse(e.postData.contents);
     if (data.diagnostico) return diagnosticoPlanilla_(data);
-    if (data.pagoMovil) return datosPagoMovil_(data);            // mercantil_pago.py pide los datos (21_Ntfy.gs)
+    if (data.pagoMovil) return datosPagoMovil_(data);
+    if (data.reenviarTarjeta) return reenviarTarjetaWeb_(data);   // telefono/reenviar_tarjeta.py (21_Ntfy.gs)            // mercantil_pago.py pide los datos (21_Ntfy.gs)
     if (data.movimientosUY) return recibirMovimientosUY_(data);
     if (data.ordenesP2P) return recibirOrdenesP2P_(data);
     if (data.ordenesOKX) return recibirOrdenesOKX_(data);
-    if (data.ordenesBybit) return recibirOrdenesBybit_(data);
+    if (data.ordenesBybit || data.soloAnunciosBybit) return recibirOrdenesBybit_(data);
     if (data.bitgetHitos) return recibirBitgetHitos_(data);        // bitget_hitos.py (20_DashboardP2P.gs)
     const payload = data.payload || {};
     const _data = payload._data || {};

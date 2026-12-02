@@ -11,6 +11,8 @@ Entiende tres comandos:
   comprobante (con WEBAPP_URL y ORDENES_TOKEN de ~/.subir-ordenes.env; por ntfy no viaja ningún dato del cliente) y
   corre mercantil_pago.py, que llega hasta tu huella. Un comprobante ya pagado no se vuelve a pagar;
 - "subir-ordenes" (lo manda el botón "Actualizar ahora" de la Brújula P2P) → telefono/subir.sh sube ya las órdenes.
+- "anuncios-bybit" (lo manda el VPS cada 10 min) → bybit_ordenes.py --anuncios: el estado de tus anuncios de Bybit,
+  para que "Qué anuncio mover ahora" no muestre uno que ya apagaste. Sin notificación.
 Comandos de hace más de MAX_EDAD_S se ignoran: una orden vieja ya no sirve. De a uno: mientras arma una orden, los
 que llegan esperan su turno (y si para entonces son viejos, se ignoran).
 """
@@ -116,10 +118,24 @@ def correr_subir():
     print('%s subida terminada (código %d); detalle en ~/subir.log' % (hora(), r.returncode), flush=True)
 
 
+ULTIMOS_ANUNCIOS = [0]
+
+
+def correr_anuncios():
+    """Manda el estado de tus anuncios de Bybit (activo/pausado). Como mucho una vez por minuto, sin avisar."""
+    if time.time() - ULTIMOS_ANUNCIOS[0] < 60:
+        return
+    ULTIMOS_ANUNCIOS[0] = time.time()
+    with open(os.path.expanduser('~/bybit_anuncios.log'), 'a') as log:
+        subprocess.run([sys.executable, os.path.join(RAIZ, 'bybit_ordenes.py'), '--anuncios'], stdout=log, stderr=log, timeout=90)
+
+
 def procesar(ev, ahora=None):
     """Un mensaje del tema de comandos. Devuelve qué hizo (para las pruebas)."""
     texto = (ev.get('message') or '').strip()
     edad = (ahora or time.time()) - float(ev.get('time') or 0)
+    if edad > MAX_EDAD_S and texto == 'anuncios-bybit':
+        return 'viejo'   # llega uno cada 10 min: si el teléfono estuvo dormido, los viejos se tiran sin avisar
     if edad > MAX_EDAD_S:
         print('%s ignoro un comando de hace %d s: %s' % (hora(), edad, texto[:60]), flush=True)
         publicar('Comando viejo ignorado', 'Llegó con %d s de atraso: no armo una orden vieja.' % edad, 2)
@@ -131,6 +147,9 @@ def procesar(ev, ahora=None):
     if m:
         correr_mercantil(m.group(1))
         return 'mercantil'
+    if texto == 'anuncios-bybit':          # el VPS cada 10 min (vps/dashboard_p2p.py)
+        correr_anuncios()
+        return 'anuncios'
     if texto == 'subir-ordenes':           # botón "Actualizar ahora" de la Brújula P2P (vps/dashboard_p2p.py)
         correr_subir()
         return 'subir'

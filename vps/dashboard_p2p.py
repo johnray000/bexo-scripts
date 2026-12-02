@@ -18,9 +18,11 @@ import base64
 import hmac
 import json
 import os
+import sqlite3
 import threading
 import time
 import urllib.parse
+import urllib.error
 import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
@@ -35,6 +37,9 @@ ULTIMO_PEDIDO = 0
 NTFY_TEMA = os.environ.get('DASH_NTFY_TEMA', '')   # el de ~/.bexo-ntfy del teléfono (opcional)
 TELEFONO = {'pedido': 0}
 OKX_APODO = os.environ.get('DASH_OKX_APODO', '').strip()
+# El radar (otro servicio en este mismo VPS) ya lee los listados de OKX y guarda TUS anuncios en mis_hist.
+# Si está andando, la Brújula lo usa en vez de pedirle a OKX de nuevo (OKX corta con 429 si le piden de más).
+RADAR_DB = os.environ.get('DASH_RADAR_DB', '/opt/radar-p2p/radar.db')
 ESPERADO = 'Basic ' + base64.b64encode(f'{USUARIO}:{CLAVE}'.encode()).decode()
 
 
@@ -142,11 +147,70 @@ def libro_okx(cripto, lado, fiat='uyu'):
     Devuelve la lista en el orden en que la muestra OKX (el primero es el mejor precio)."""
     url = OKX_LIBRO.format(fiat=fiat, cripto=cripto.lower(), lado=lado)
     req = urllib.request.Request(url, headers={'User-Agent': 'Mozilla/5.0', 'Accept': 'application/json'})
-    with urllib.request.urlopen(req, timeout=15) as r:
-        res = json.load(r)
+    for intento in (1, 2):   # OKX corta con 429 si se le pide muy seguido: un reintento después de una pausa
+        try:
+            with urllib.request.urlopen(req, timeout=15) as r:
+                res = json.load(r)
+            break
+        except urllib.error.HTTPError as e:
+            if e.code != 429 or intento == 2:
+                raise
+            time.sleep(4)
     if str(res.get('code')) not in ('0', ''):
         raise ValueError(f"OKX code {res.get('code')}: {res.get('msg') or res.get('error_message') or ''}"[:120])
     return (res.get('data') or {}).get(lado) or []
+
+
+def anuncios_desde_radar(ex='okexp2p'):
+    """Tus anuncios de un exchange según el radar, fuera de USDT/USDC en UYU: {"Compra|ETH|ARS": {...}} (solo los que
+    aparecen en los 20 primeros de cada listado). None si el radar no está, no anduvo en los últimos 15 min o no se puede leer."""
+    if not os.path.exists(RADAR_DB):
+        return None
+    try:
+        con = sqlite3.connect(f'file:{RADAR_DB}?mode=ro', uri=True, timeout=5)
+        try:
+            ultimo = con.execute('SELECT MAX(ts) FROM ciclos').fetchone()[0]
+            if not ultimo or time.time() - ultimo > 15 * 60:
+                return None
+            filas = con.execute('SELECT k, precio, pos, total, p1, MAX(ts) FROM mis_hist WHERE ts >= ? AND k LIKE ? GROUP BY k',
+                                (ultimo - 5 * 60, ex + '|%')).fetchall()
+        finally:
+            con.close()
+    except Exception as e:  # noqa: BLE001
+        log(f'radar: no pude leer {RADAR_DB}: {e}')
+        return None
+    vivos = {}
+    for k, precio, pos, total, p1, ts in filas:
+        try:
+            _, coin, fiat, lado = k.split('|')
+        except ValueError:
+            continue
+        tipo = 'Venta' if lado == 'venta' else 'Compra'
+        if fiat == 'UYU' and coin in ('USDT', 'USDC'):
+            continue   # esos los busca la Brújula misma en todo el listado (el radar mira solo los 20 primeros)
+        clave = f'{tipo}|{coin}|{fiat}'
+        vivos[clave] = {'tipo': tipo, 'cripto': coin, 'visible': True, 'precio': float(precio or 0), 'puesto': pos,
+                        'total': total, 'mejor': p1, 'cuantos': 1, 'haceMin': round((time.time() - ts) / 60)}
+    return vivos
+
+
+def mercado_desde_radar():
+    """Precio de mercado del USDT en cada moneda según el radar (tabla mercado_hist, donde se amontonan los anuncios de
+    todos los exchanges): {"ARS": {"compra": 1733, "venta": 1725, "hace": 4}}. Solo lecturas confiables de las
+    últimas 2 horas. None si el radar no está o no se puede leer (la página usa entonces la hoja Tasas)."""
+    if not os.path.exists(RADAR_DB):
+        return None
+    try:
+        con = sqlite3.connect(f'file:{RADAR_DB}?mode=ro', uri=True, timeout=5)
+        try:
+            filas = con.execute('SELECT fiat, compra, venta, MAX(ts) FROM mercado_hist WHERE conf = 1 AND ts >= ? GROUP BY fiat',
+                                (int(time.time()) - 2 * 3600,)).fetchall()
+        finally:
+            con.close()
+    except Exception as e:  # noqa: BLE001
+        log(f'radar: no pude leer el mercado de {RADAR_DB}: {e}')
+        return None
+    return {f: {'compra': c, 'venta': v, 'hace': round((time.time() - ts) / 60)} for f, c, v, ts in filas if c and v} or None
 
 
 def anuncios_okx_vivos():
@@ -155,22 +219,39 @@ def anuncios_okx_vivos():
     Si OKX no responde o no sé tu apodo, ese grupo no va (el tablero sigue sin saber si está activo)."""
     global ESTADO_OKX
     ESTADO_OKX = {'usuario': OKX_APODO, 'grupos': 0, 'encontrados': 0, 'error': ''}
+    radar = anuncios_desde_radar('okexp2p')   # BTC/ETH y VES/ARS: del radar si anda (sin pedirle más a OKX)
     if not OKX_APODO:
         ESTADO_OKX['error'] = 'falta tu apodo de OKX (DASH_OKX_APODO)'
         return {}
     yo = OKX_APODO.casefold()
     vivos = {}
-    for cripto in ('USDT', 'USDC'):
+    # UYU en USDT/USDC: estado completo en cada vuelta (activo o no) para sugerir precio.
+    # El resto (BTC/ETH en UYU, y VES y ARS): OKX corta con 429 si se le piden 32 listados juntos, así que se revisan
+    # OKX_POR_VUELTA por vuelta, rotando (cada uno ~1 vez por hora), y se recuerda lo último que se vio.
+    global OKX_ROTA
+    otros = [(c, 'UYU') for c in ('BTC', 'ETH')] + [(c, f) for f in ('VES', 'ARS') for c in ('USDT', 'USDC', 'BTC', 'ETH')]
+    pares = otros
+    turno = [pares[(OKX_ROTA + i) % len(pares)] for i in range(OKX_POR_VUELTA)]
+    OKX_ROTA = (OKX_ROTA + OKX_POR_VUELTA) % len(pares)
+    combos = [(c, 'UYU', True) for c in ('USDT', 'USDC')] + ([(c, f, False) for c, f in turno] if radar is None else [])
+    ahora = time.time()
+    for cripto, fiat, completo in combos:
         for tipo, lado in (('Venta', 'sell'), ('Compra', 'buy')):
+            time.sleep(1.5)
+            clave = f'{tipo}|{cripto}' if completo else f'{tipo}|{cripto}|{fiat}'
             try:
-                lista = libro_okx(cripto, lado)
+                lista = libro_okx(cripto, lado, fiat.lower())
             except Exception as e:  # noqa: BLE001
-                log(f'OKX {cripto} {lado}: {e}')
-                ESTADO_OKX['error'] = f'OKX no respondió: {e}'[:160]
+                log(f'OKX {cripto}/{fiat} {lado}: {e}')
+                if completo:
+                    ESTADO_OKX['error'] = f'OKX no respondió: {e}'[:160]
                 continue
             if not lista:   # listado vacío = no sé (puede ser un bloqueo, no que no tengas anuncio)
+                if not completo:
+                    OKX_OTROS[clave] = (ahora, None)
                 continue
-            ESTADO_OKX['grupos'] += 1
+            if completo:
+                ESTADO_OKX['grupos'] += 1
             mias, mejor = [], None
             for i, a in enumerate(lista, 1):
                 if str(a.get('nickName') or '').strip().casefold() == yo:
@@ -178,16 +259,33 @@ def anuncios_okx_vivos():
                 elif mejor is None:
                     mejor = float(a.get('price') or 0)
             if mias:
-                vivos[f'{tipo}|{cripto}'] = dict(mias[0], tipo=tipo, cripto=cripto, visible=True, total=len(lista),
-                                                 mejor=mejor, cuantos=len(mias))
-                ESTADO_OKX['encontrados'] += 1
+                dato = dict(mias[0], tipo=tipo, cripto=cripto, visible=True, total=len(lista), mejor=mejor, cuantos=len(mias))
+                if completo:
+                    vivos[clave] = dato
+                    ESTADO_OKX['encontrados'] += 1
+                else:
+                    OKX_OTROS[clave] = (ahora, dato)
+            elif completo:
+                vivos[clave] = {'tipo': tipo, 'cripto': cripto, 'visible': False, 'revisados': len(lista)}
             else:
-                vivos[f'{tipo}|{cripto}'] = {'tipo': tipo, 'cripto': cripto, 'visible': False, 'revisados': len(lista)}
+                OKX_OTROS[clave] = (ahora, None)
+    if radar is not None:
+        vivos.update(radar)
+        ESTADO_OKX['encontrados'] += len(radar)
+        OKX_OTROS.clear()
+    # Los otros listados (sin radar): lo último que se vio, si es de hace menos de 90 min.
+    for clave, (cuando, dato) in OKX_OTROS.items():
+        if dato and ahora - cuando < 90 * 60:
+            vivos[clave] = dict(dato, haceMin=round((ahora - cuando) / 60))
+            ESTADO_OKX['encontrados'] += 1
     log(f"OKX en vivo: {ESTADO_OKX['encontrados']} grupos con anuncio tuyo visible")
     return vivos
 
 
 ESTADO_OKX = {}
+OKX_OTROS = {}      # "Compra|ETH|ARS" -> (cuándo se miró, dato o None)
+OKX_ROTA = 0
+OKX_POR_VUELTA = 4  # listados extra por vuelta (x2 lados)
 
 
 def probar_okx():
@@ -203,6 +301,28 @@ def probar_okx():
         for i, a in enumerate(lista[:15], 1):
             marca = '  <- vos' if OKX_APODO and str(a.get('nickName') or '').strip().casefold() == OKX_APODO.casefold() else ''
             print(f"  {i:>2}. {a.get('price')}  {a.get('nickName')}{marca}")
+    # Resumen de los otros listados (VES, ARS, BTC, ETH): del radar si anda; si no, preguntando a OKX despacio.
+    radar = anuncios_desde_radar('okexp2p')
+    if radar is not None:
+        print('Tus anuncios de OKX en otras monedas (los lee el radar, sin pedirle más a OKX):')
+        for k, v in sorted(radar.items()):
+            print(f"  {k.replace('|', ' ')}: {v['precio']:g}  puesto {v['puesto']} de {v['total']}")
+        if not radar:
+            print('  ninguno en los 20 primeros de cada listado')
+        return
+    yo = (OKX_APODO or '').casefold()
+    print('Tus anuncios en los otros listados de OKX (va despacio para que OKX no corte):')
+    for fiat in ('UYU', 'VES', 'ARS'):
+        for cripto in ('USDT', 'USDC', 'BTC', 'ETH'):
+            for tipo, lado in (('Venta', 'sell'), ('Compra', 'buy')):
+                time.sleep(2)
+                try:
+                    lista = libro_okx(cripto, lado, fiat.lower())
+                except Exception as e:  # noqa: BLE001
+                    print(f'  {tipo} {cripto}/{fiat}: NO RESPONDE ({str(e)[:60]})')
+                    continue
+                pos = [i for i, a in enumerate(lista, 1) if str(a.get('nickName') or '').strip().casefold() == yo]
+                print(f'  {tipo} {cripto}/{fiat}: {len(lista)} anuncios' + (f' · vos en el puesto {pos[0]}' if pos else ''))
 
 
 def actualizar(okx=False):
@@ -219,6 +339,7 @@ def actualizar(okx=False):
             datos = json.loads(r.read().decode('utf-8'))
         if 'error' in datos:
             raise ValueError(datos['error'])
+        datos['mercado'] = mercado_desde_radar()
         datos['servidor'] = {'ok': True, 'hora': int(time.time()), 'binance': ESTADO_BINANCE, 'okx': ESTADO_OKX,
                              'telefono': {'activo': bool(NTFY_TEMA), 'pedido': TELEFONO['pedido']}}
     except Exception as e:  # noqa: BLE001
@@ -256,10 +377,26 @@ def pedir_al_telefono():
     return True
 
 
+def pedir_anuncios_bybit():
+    """Le pide al teléfono (ntfy) el estado de tus anuncios de Bybit. Bybit no responde a la IP del VPS, así que
+    lo lee el teléfono y lo manda a la planilla. True si mandó el pedido (después hay que esperar unos 40 s)."""
+    if not NTFY_TEMA:
+        return False
+    try:
+        req = urllib.request.Request(f'https://ntfy.sh/{NTFY_TEMA}-cmd', data=b'anuncios-bybit')
+        urllib.request.urlopen(req, timeout=10).read()
+        return True
+    except Exception as e:  # noqa: BLE001
+        log(f'No pude pedirle los anuncios de Bybit al teléfono: {e}')
+        return False
+
+
 def bucle():
     while True:
+        if pedir_anuncios_bybit():
+            time.sleep(40)   # el teléfono lee Bybit y lo manda a la planilla antes de que pidamos los números
         actualizar()
-        time.sleep(CADA)
+        time.sleep(max(60, CADA - 40))
 
 
 class Pagina(BaseHTTPRequestHandler):

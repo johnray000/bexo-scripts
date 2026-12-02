@@ -402,31 +402,7 @@ function paginaPreOrden_(p) {
   // y #conf (la cuenta usada, después). Deshacer vuelve de #conf a #pend sin recargar.
   var cliente = String(d[C.NOMBRE - 1]);
   var usado = String(d[colEncabezado_(sh, COL_DESTINO) - 1] || '');
-  var ctas = cuentasDelCliente_(cliente);
-  var opcion = function (c, marcada, recibida) {
-    var sello = c.estado === AG_AGENDADA
-      ? '<span class="ag">✅ agendada · ' + c.veces + (c.veces === 1 ? ' vez' : ' veces') + '</span>'
-      : '<span class="nu">🆕 nueva</span>';
-    return '<label class="dt' + (recibida ? ' rec' : '') + '"><input type="radio" name="cta" value="' + esc(c.clave) + '"' +
-      (marcada ? ' checked' : '') + '><div style="flex:1;min-width:0">' + bloqueDatos_(lineasCuenta_(c)) +
-      '<div class="s">' + sello + '</div></div></label>';
-  };
-  var sug = cuentaSugerida_(cliente, ctas);
-  // La sugerida primero (marcada); las demás detrás. Desde la 4.ª, en un desplegable.
-  var lista = (ctas.reciente ? [ctas.reciente] : []).concat(ctas.otras);
-  if (sug.cuenta && !ctas.reciente) lista = [sug.cuenta].concat(ctas.otras.filter(function (c) { return c !== sug.cuenta; }));
-  var pend = [], resto = [];
-  lista.forEach(function (c, i) {
-    var o = opcion(c, c === sug.cuenta, c === ctas.reciente);
-    (i < MAX_CUENTAS_A_LA_VISTA ? pend : resto).push(o);
-  });
-  if (sug.motivo === 'nombre') pend.unshift('<p class="av">No mandó datos: pidió a ' + esc(mayusculaInicial_(sug.cuenta.titular)) + ' (de la Agenda).</p>');
-  else if (sug.motivo === 'siempre') pend.unshift('<p class="av">No mandó datos: te marqué la de siempre.</p>');
-  if (resto.length) pend.push('<details><summary class="s">Ver ' + resto.length + ' cuenta' + (resto.length === 1 ? '' : 's') +
-    ' más</summary>' + resto.join('') + '</details>');
-  pend.push('<details' + (lista.length ? '' : ' open') + '><summary class="s">Otra cuenta: pegá los datos</summary>' +
-    '<textarea id="tx" rows="4" placeholder="0102 0412... cédula..."></textarea></details>');
-  if (!ctas.reciente && !ctas.otras.length) pend.unshift('<p class="av">Todavía no mandó datos de pago.</p>');
+  var pend = [htmlCuentasPend_(cliente, movId)];
   var conf = usado ? '<div class="dt">' + '<div style="flex:1;min-width:0">' + bloqueDatos_(lineasDeCampos_(usado.split(' · '))) + '</div></div>'
                    : '<p class="s">Confirmada sin datos de pago.</p>';
 
@@ -463,6 +439,7 @@ function paginaPreOrden_(p) {
     '.b{width:100%;font-size:18px;padding:12px;border:0;border-radius:12px;background:#1f7a4d;color:#fff;margin-top:8px}' +
     '.b2{background:#fff;color:#1f7a4d;border:2px solid #1f7a4d}.b3{background:#fff;color:#b42318;border:2px solid #f3b5ae;font-size:15px}' +
     '.dif{font-size:14px;font-weight:700;color:#b45309;background:#fff7e6;border-radius:8px;padding:6px 10px;margin:8px 0 0}' +
+    '.bn{background:#f0b90b;color:#1d2433;margin-top:0}.bm{background:#1d4ed8;margin-top:0}' +
     '.b:disabled{opacity:.5}.ok{font-size:15px;color:#1f7a4d;margin:6px 0 0}.err{color:#b42318}' +
     '</style>';
 
@@ -530,6 +507,13 @@ function paginaPreOrden_(p) {
     '$("sal").onclick=function(){if(!ULT)return;if(!REF)REF=ULT;SALT.push(ULT.apodo);buscar(this);};' +
     '$("ok").onclick=function(){var s=sel();run(this,"confirmarPreOrdenWeb",[K,MOV,Number(m.value),s[0],s[1]],' +
     'function(x){$("conf").innerHTML=x.html;$("est").textContent=x.estado;modo(true);msg(x.msg);});};' +
+    // Usar esta / Binance / Mercantil: guardan la cuenta marcada (o la pegada) para esta operación y, los dos
+    // últimos, arman igual que los botones de la tarjeta en ntfy
+    'function usar(b,acc){var s=sel();$("ru").className="ok";$("ru").textContent="...";' +
+    'run(b,"elegirCuentaWeb",[K,MOV,s[0],s[1],acc],function(x){msg("");if(x.html){$("pend").innerHTML=x.html;enlazar();}' +
+    '$("ru").className=x.ok?"ok":"ok err";$("ru").textContent=x.msg;});}' +
+    'function enlazar(){$("usa").onclick=function(){usar(this,"");};$("abin").onclick=function(){usar(this,"binance");};' +
+    '$("amer").onclick=function(){usar(this,"mercantil");};}enlazar();' +
     '$("un").onclick=function(){run(this,"deshacerPreOrdenWeb",[K,MOV],function(x){$("est").textContent=x.estado;modo(false);msg(x.msg);});};' +
     // Sin confirmar: busca el anuncio al abrir, así "Abrir en Binance" ya está; con Atrás volvés acá a Confirmar
     'if(!A)buscar($("bus"));' +
@@ -538,6 +522,48 @@ function paginaPreOrden_(p) {
   var html = '<meta name="viewport" content="width=device-width,initial-scale=1">' + css +
     '<div class="w">' + cabecera + enviar + anuncio + recibido + acciones + '</div>' + js;
   return HtmlService.createHtmlOutput(html).setTitle('Pre-orden');
+}
+
+/** La lista de cuentas de la página (antes de confirmar): la sugerida o elegida marcada, las demás, pegar datos y
+ * los botones Usar esta / Binance / Mercantil. También la redibuja elegirCuentaWeb después de guardar una pegada. */
+function htmlCuentasPend_(cliente, movId) {
+  var esc = escHtml_;
+  var ctas = cuentasDelCliente_(cliente);
+  var opcion = function (c, marcada, recibida) {
+    var sello = c.estado === AG_AGENDADA
+      ? '<span class="ag">✅ agendada · ' + c.veces + (c.veces === 1 ? ' vez' : ' veces') + '</span>'
+      : '<span class="nu">🆕 nueva</span>';
+    return '<label class="dt' + (recibida ? ' rec' : '') + '"><input type="radio" name="cta" value="' + esc(c.clave) + '"' +
+      (marcada ? ' checked' : '') + '><div style="flex:1;min-width:0">' + bloqueDatos_(lineasCuenta_(c)) +
+      '<div class="s">' + sello + '</div></div></label>';
+  };
+  var elegida = cuentaElegida_(movId);
+  var sug = elegida ? { cuenta: elegida, motivo: 'elegida' } : cuentaSugerida_(cliente, ctas);
+  if (elegida) ctas.otras = ctas.otras.map(function (c) { return c.clave === elegida.clave ? elegida : c; });
+  if (elegida && ctas.reciente && ctas.reciente.clave === elegida.clave) ctas.reciente = elegida;
+  // La sugerida primero (marcada); las demás detrás. Desde la 4.ª, en un desplegable.
+  var lista = (ctas.reciente ? [ctas.reciente] : []).concat(ctas.otras);
+  if (sug.cuenta && !ctas.reciente) lista = [sug.cuenta].concat(ctas.otras.filter(function (c) { return c !== sug.cuenta; }));
+  if (sug.cuenta && lista.indexOf(sug.cuenta) === -1) lista.unshift(sug.cuenta);
+  var pend = [], resto = [];
+  lista.forEach(function (c, i) {
+    var o = opcion(c, c === sug.cuenta, c === ctas.reciente);
+    (i < MAX_CUENTAS_A_LA_VISTA ? pend : resto).push(o);
+  });
+  if (sug.motivo === 'nombre') pend.unshift('<p class="av">No mandó datos: pidió a ' + esc(mayusculaInicial_(sug.cuenta.titular)) + ' (de la Agenda).</p>');
+  else if (sug.motivo === 'siempre') pend.unshift('<p class="av">No mandó datos: te marqué la de siempre.</p>');
+  else if (sug.motivo === 'elegida') pend.unshift('<p class="av">Marcada: la que elegiste para esta operación.</p>');
+  if (resto.length) pend.push('<details><summary class="s">Ver ' + resto.length + ' cuenta' + (resto.length === 1 ? '' : 's') +
+    ' más</summary>' + resto.join('') + '</details>');
+  pend.push('<details' + (lista.length ? '' : ' open') + '><summary class="s">Otra cuenta: pegá los datos</summary>' +
+    '<textarea id="tx" rows="4" placeholder="Pegá los datos como te llegaron: 0102 0412... cédula..."></textarea></details>');
+  // "Usar esta": la cuenta marcada (o la pegada, que se guarda en la Agenda) queda para esta operación: la usan los
+  // botones de abajo, los de la tarjeta en ntfy y FIN.
+  pend.push('<button type="button" class="b b2" id="usa">👉 Usar esta</button>' +
+    '<div class="row"><button type="button" class="b bn" id="abin">✅ Binance</button>' +
+    '<button type="button" class="b bm" id="amer">📲 Mercantil</button></div><p id="ru" class="ok"></p>');
+  if (!ctas.reciente && !ctas.otras.length) pend.unshift('<p class="av">Todavía no mandó datos de pago.</p>');
+  return pend.join('');
 }
 
 function escHtml_(t) {
@@ -612,6 +638,7 @@ function confirmarPreOrdenWeb(k, id, monto, clave, texto) {
     var marca = PRE_APROBADA + ' ' + Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'dd/MM HH:mm');
     sh.getRange(r.fila, col).setValue(marca);
     SpreadsheetApp.flush();
+    PropertiesService.getScriptProperties().deleteProperty('CTA_ELEGIDA_' + id);   // ya quedó en Destino
     return {
       msg: 'Confirmada.' + (cuenta && cuenta.avisoCedula ? ' ⚠️ ' + cuenta.avisoCedula : ''),
       estado: E_CONT + ' · ' + marca,
@@ -641,6 +668,7 @@ function deshacerPreOrdenWeb(k, id) {
     var marca = PRE_ENVIADA + ' ' + Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'dd/MM HH:mm') + ' (deshecha)';
     sh.getRange(r.fila, col).setValue(marca);
     SpreadsheetApp.flush();
+    PropertiesService.getScriptProperties().deleteProperty('CTA_ELEGIDA_' + id);   // ya quedó en Destino
     return { msg: 'Deshecha: corregí monto o datos y confirmá de nuevo.', estado: E_LEID + ' · ' + marca };
   } finally {
     lock.releaseLock();
@@ -656,3 +684,61 @@ function quitarTriggerPreOrden() {
   });
   Logger.log('Activadores de enviarPreOrdenes borrados: ' + n);
 }
+
+// ==========================================
+// CUENTA ELEGIDA PARA UNA OPERACIÓN (página de la pre-orden → "Usar esta", "✅ Binance", "📲 Mercantil")
+// ==========================================
+// Se guarda en Propiedades del script (CTA_ELEGIDA_<id> = clave de la Agenda). La usan destinoDelCliente_
+// (21_Ntfy.gs: botones de la tarjeta, Mercantil y FIN) y la página. Se borra al confirmar (FIN o Confirmar).
+
+function cuentaElegida_(id, agenda) {
+  if (!id) return null;
+  var clave = PropertiesService.getScriptProperties().getProperty('CTA_ELEGIDA_' + id);
+  if (!clave) return null;
+  return (agenda || leerAgenda_()).filter(function (x) { return x.clave === clave; })[0] || null;
+}
+
+/**
+ * Botones de la página. clave = la marcada; texto = datos pegados (ganan, y se guardan en la Agenda del cliente).
+ * accion = '' (solo guardar), 'binance' o 'mercantil' (además arma, como los botones de la tarjeta).
+ * Devuelve { ok, msg, html } (html = la lista de cuentas de nuevo, con la elegida marcada, si se pegó una nueva).
+ */
+function elegirCuentaWeb(k, id, clave, texto, accion) {
+  if (k !== claveNext_()) throw new Error('No autorizado');
+  var sh = hojaMovimientos_();
+  var r = filaPorId_(sh, id);
+  if (!r) throw new Error('No encontré ese comprobante');
+  var cliente = String(r.datos[C.NOMBRE - 1] || r.datos[C.TELEFONO - 1]);
+  var cuenta = null, nueva = false;
+  if (texto && String(texto).trim()) {
+    var p = leerDatosPago_(texto);
+    if (!p) return { ok: false, msg: 'No entendí los datos pegados: falta teléfono o cuenta, cédula o banco.' };
+    var lock = LockService.getScriptLock();
+    if (!lock.tryLock(15000)) return { ok: false, msg: 'Ocupado, probá de nuevo en unos segundos.' };
+    try { cuenta = guardarCuenta_(cliente, p, 'mensaje'); } finally { lock.releaseLock(); }
+    nueva = true;
+  } else if (clave) {
+    cuenta = leerAgenda_().filter(function (x) { return x.clave === clave; })[0] || null;
+    if (!cuenta) return { ok: false, msg: 'Esa cuenta ya no está en la Agenda. Recargá la página.' };
+  } else {
+    return { ok: false, msg: 'Marcá una cuenta o pegá los datos.' };
+  }
+  PropertiesService.getScriptProperties().setProperty('CTA_ELEGIDA_' + id, cuenta.clave);
+  var corto = (cuenta.tipo === 'PM' ? 'PM' : 'Transf') + ' ' + (BANCOS_VE[cuenta.banco] || cuenta.banco) + ' …' +
+              String(cuenta.numero).slice(-4);
+  var msg = 'Elegida: ' + corto + (nueva ? ' (guardada en la Agenda)' : '') + '.';
+  if (accion === 'binance') {
+    var a = armarDesdeNtfy_(id);
+    msg += a === 'ok' ? ' Armando en Binance: mirá el teléfono.' : a === 'ya estaba armando' ? ' Ya estaba armando (esperá 90 s).'
+         : ' No se armó (' + a + '): mirá el aviso en ntfy.';
+  } else if (accion === 'mercantil') {
+    if (cuenta.tipo !== 'PM') return { ok: false, msg: msg + ' Mercantil paga solo Pago Móvil: esta es una transferencia.' };
+    var m = pagarPmDesdeNtfy_(id);
+    msg += m === 'ok' ? ' Pagando por Mercantil: mirá el teléfono.' : m === 'ya estaba' ? ' Ya lo mandé hace menos de 10 min.'
+         : ' No se armó (' + m + '): mirá el aviso en ntfy.';
+  } else {
+    msg += ' La usan Binance, Mercantil y FIN.';
+  }
+  return { ok: true, msg: msg, html: nueva ? htmlCuentasPend_(cliente, id) : '' };
+}
+

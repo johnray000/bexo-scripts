@@ -9,6 +9,7 @@
  *
  * Para probar desde el editor: ejecutá probarDashboardP2P y mirá el registro.
  */
+var DASH_BYBIT_ANUNCIOS_H = 1;      // horas que vale el estado de tus anuncios de Bybit
 var DASH_LIMITE_PENDIENTE = 150;     // USDT que se pueden deber antes de frenar la venta
 var DASH_PENDIENTE_BAJO = 50;        // debajo de esto se puede bajar la venta
 var DASH_MARGEN_MIN = 0.05;          // 5 % mínimo entre compra y venta
@@ -254,10 +255,12 @@ function dashboardP2P_(vivos, okxVivos) {
   var bybitAds = null;
   try { bybitAds = JSON.parse(PropertiesService.getScriptProperties().getProperty('BYBIT_ANUNCIOS') || 'null'); } catch (e) { bybitAds = null; }
   var bybitHace = bybitAds && bybitAds.cuando ? (ahora.getTime() - bybitAds.cuando) / 36e5 : null;
-  if (bybitAds && Array.isArray(bybitAds.lista) && bybitHace !== null && bybitHace < 6) {   // más de 6 h: no se usa
+  // El estado de tus anuncios de Bybit llega cada 10 min (el VPS se lo pide al teléfono). Más de 1 h viejo no se usa:
+  // un anuncio que apagaste seguiría saliendo como activo (01/12, el de EUR).
+  if (bybitAds && Array.isArray(bybitAds.lista) && bybitHace !== null && bybitHace < DASH_BYBIT_ANUNCIOS_H) {
     var bGrupos = {};
     bybitAds.lista.forEach(function (x) {
-      if (x.fiat !== 'UYU') return;
+      if (x.fiat !== 'UYU' || (x.cripto !== 'USDT' && x.cripto !== 'USDC')) return;
       var g = x.tipo + '|' + x.cripto;
       if (!bGrupos[g]) bGrupos[g] = { activo: false };   // la lista es completa: sin uno activo = pausado
       if (x.estado === 'activo' && !bGrupos[g].activo) bGrupos[g] = { activo: true, precio: x.precio };
@@ -268,6 +271,7 @@ function dashboardP2P_(vivos, okxVivos) {
   }
   var oGrupos = {};
   Object.keys(okxVivos || {}).forEach(function (g) {
+    if (g.split('|').length > 2) return;   // "Compra|ETH|ARS": otras monedas, van abajo como anuncio sin sugerencia
     var v = okxVivos[g] || {};
     oGrupos[g] = v.visible ? { activo: true, precio: +v.precio, puesto: v.puesto, total: v.total, mejor: v.mejor } : { activo: false };
   });
@@ -328,6 +332,35 @@ function dashboardP2P_(vivos, okxVivos) {
              mejor: a.mejor || null, metodos: a.metodos || null, cuantos: a.cuantos || null,
              fuente: a.visible ? 'vivo' : a.estado === 'activo' ? 'anuncio' : 'orden', estado: a.estado || null, estadoHace: a.estadoHace || null };
   }).sort(function (a, b) { return (a.tipo === b.tipo ? 0 : a.tipo === 'Compra' ? -1 : 1) || a.ex.localeCompare(b.ex); });
+  // Anuncios en otras monedas (VES, ARS…) o en BTC/ETH: se muestran para que sepas que están prendidos, pero sin
+  // sugerencia de precio (la cuenta de cuánto debés y el techo son de USDT/USDC en UYU).
+  //   Bybit: tu lista de anuncios (la manda el teléfono). OKX: el VPS busca tu apodo en esos listados públicos.
+  var otras = {};
+  var otraFila = function (ex, tipo, cripto, fiat, precio, hace, extra) {
+    var k = ex + '|' + tipo + '|' + cripto + '|' + fiat;
+    if (otras[k]) return;
+    var ult = ords.filter(function (o) { return o.ex === ex && o.mon === fiat && o.tipo === tipo && o.cripto === cripto && o.estado !== 'Cancelada'; })
+      .sort(function (a, b) { return b.f - a.f; })[0];
+    var min = ult && ult.f >= hace7 ? Math.round((ahora - ult.f) / 60000) : null;
+    otras[k] = 1;
+    var r = { ex: ex, tipo: tipo, cripto: cripto, fiat: fiat, precio: dashR_(+precio), accion: 'Info', nuevo: null,
+      porque: 'Activo. ' + (fiat === 'UYU' ? 'En ' + cripto : 'En ' + fiat) + ' no te sugiero precio: la cuenta de lo que debés es de USDT en UYU.',
+      minUltima: min, hoy: 0, vivo: true, fuente: 'anuncio', estado: 'activo', estadoHace: Math.round(hace * 10) / 10 };
+    Object.keys(extra || {}).forEach(function (c) { r[c] = extra[c]; });
+    anuncios.push(r);
+  };
+  if (bybitAds && Array.isArray(bybitAds.lista) && bybitHace !== null && bybitHace < DASH_BYBIT_ANUNCIOS_H) {
+    bybitAds.lista.forEach(function (x) {
+      if (!x.fiat || x.estado !== 'activo') return;
+      if (x.fiat === 'UYU' && (x.cripto === 'USDT' || x.cripto === 'USDC')) return;
+      otraFila('Bybit', x.tipo, x.cripto, x.fiat, x.precio, bybitHace);
+    });
+  }
+  Object.keys(okxVivos || {}).forEach(function (g) {
+    var p3 = g.split('|'), v = okxVivos[g] || {};
+    if (p3.length < 3 || !v.visible) return;
+    otraFila('OKX', p3[0], p3[1], p3[2], v.precio, (+v.haceMin || 0) / 60, { puesto: v.puesto || null, total: v.total || null, mejor: v.mejor || null });
+  });
 
   // Rutas
   var ultimas = function (filtro, n) {
@@ -383,11 +416,10 @@ function dashboardP2P_(vivos, okxVivos) {
 
   // Datos faltantes / avisos
   var avisos = [];
-  var okxSinMoneda = ords.filter(function (o) { return o.ex === 'OKX' && !o.mon && o.f >= hace7; }).length;
   var okxSupuestas = ords.filter(function (o) { return o.supuesto && o.f >= desde; }).length;
   if (okxSupuestas) avisos.push({ nivel: 'warn', texto: okxSupuestas + ' órdenes OKX del ciclo sin moneda: las cuento como ' + DASH_OKX_SIN_MONEDA +
     ' con el último precio de OKX (supuesto, no comprobado).' });
-  if (okxSinMoneda) avisos.push({ nivel: 'warn', texto: okxSinMoneda + ' órdenes OKX de esta semana sin moneda. Corré el historial P2P en el teléfono.' });
+  // Las órdenes OKX sin moneda se avisan en "Cómo van tus cuentas" (con la fila de cada una), no acá.
   // Hasta cuándo hay órdenes cargadas de cada exchange: lo que pasó después todavía no entra en las cuentas.
   var cargadas = ['Binance', 'OKX', 'Bybit'].map(function (ex) {
     var u = ords.filter(function (o) { return o.ex === ex; }).reduce(function (mx, o) { return !mx || o.f > mx ? o.f : mx; }, null);
@@ -412,6 +444,9 @@ function dashboardP2P_(vivos, okxVivos) {
       '). Lo que hiciste después no está en ningún número.') });
   });
   cargadas.forEach(function (c) {
+    // Si la subida de ese exchange llegó hace poco, una orden vieja quiere decir que no operaste ahí: no es aviso.
+    var sub = subidas.filter(function (x) { return x.fuente === c.ex; })[0];
+    if (c.horas !== null && sub && sub.hace !== null && sub.hace <= 5) return;
     if (c.horas === null || c.horas >= 24) avisos.push({ nivel: 'warn', texto: c.ex + ': ' + (c.horas === null ? 'sin órdenes cargadas.' : 'la última orden cargada es de hace ' + c.horas + ' h.') });
   });
 
@@ -435,7 +470,9 @@ function dashboardP2P_(vivos, okxVivos) {
   var desdeGan = new Date(ahora.getTime() - 49 * 864e5);
   var clasifGan = desdeGan < desde ? dashClasificarRemesas_(ok, desdeGan, dashLeerClientesRemesa_(desdeGan, ahora), tasasNeta) : clasif;
   var ganancias = null;
-  try { ganancias = dashGanancias_(ok, ahora, zona, desde, clasifGan.esRemesa, tasasNeta); } catch (e) { logError_('dashGanancias_', e.message || e); }
+  try { ganancias = dashGanancias_(ok, ahora, zona, desde, clasifGan.esRemesa, tasasNeta, dashLeerClientesRemesa_(desdeGan, ahora, 'VES')); } catch (e) { logError_('dashGanancias_', e.message || e); }
+  // Una sola cuenta de ganancia para toda la página: la tarjeta UYU usa la misma parte UYU que la tarjeta Ganancias.
+  if (ganancias && pVenta) ganUYU = ganancias.cicloPartes.uyu * pVenta;
   var vueltas = clasif.vueltas;
   if (clasif.aviso) avisos.push({ nivel: 'warn', texto: clasif.aviso });
   if (errMovs) avisos.push({ nivel: 'bad', texto: 'No pude leer Movs UY: ' + errMovs });
@@ -469,18 +506,20 @@ function dashboardP2P_(vivos, okxVivos) {
     },
     anuncios: anuncios,
     bitget: dashBitget_(zona),
+    okxComerciante: dashOkxComerciante_(ords, ahora, zona),
     misAnunciosBinance: misAnunciosBinance,
     rutas: {
       uyu: { margen: pCompra ? dashR_((pVenta / pCompra - 1) * 100, 1) : 0, gananciaUSD: pVenta ? dashR_(ganUYU / pVenta, 0) : 0 },
       ars: { precio: dashR_(dashP_(ars), 1), semanaARS: Math.round(arsSemana) },
       ves: { precio: dashR_(dashP_(ves), 1), semanaUSDT: dashR_(vesSemana, 0) },
-      remesas: dashRemesas_(dashP_(ars), dashP_(ves), vesSemana),
+      remesas: dashRemesas_(dashP_(ars), dashP_(ves), vesSemana, ganancias ? ganancias.rem7 : null),
       usdc: { precio: dashR_(dashP_(usdc)), margen: usdc.length && ventaHoy ? dashR_((ventaHoy / dashP_(usdc) - 1) * 100, 1) : 0 }
     },
     calor: calor,
     mapa: mapa,
     clientes: dashClientesBexo_(ahora, zona),
     ganancias: ganancias,
+    cuentas: (function () { try { return dashCuentas_(ords, ok, ahora, zona, desde, tasasNeta, pVenta); } catch (e) { logError_('dashCuentas_', e.message || e); return null; } })(),
     cupo: { limite: DASH_CUPO_CUENTA, cuentas: cupo },
     cargadas: cargadas,
     subidas: subidas,
@@ -508,6 +547,40 @@ function dashboardP2P_(vivos, okxVivos) {
  * (API de Bitget, cada 4 horas con telefono/subir.sh), vía doPost → recibirBitgetHitos_. Se usa la última fila con datos.
  * Columnas: Fecha | Órdenes completadas | Usuarios únicos | Tasa de finalización % | Volumen neto USDT | Alta de la cuenta
  */
+/**
+ * Hito "Comerciante Super en OKX" (la API P2P de OKX es solo para Super y Diamond). OKX rechazó el pedido de
+ * noviembre por poca actividad reciente (pedía "operar activamente 1 mes"). Se mide con tus órdenes de OKX en
+ * Ordenes_P2P de los últimos 30 días: cantidad, días parejos (3 o más órdenes) y ritmo de la última semana.
+ * La tasa de finalización no se calcula acá: la hoja no dice quién canceló cada orden (la verdadera la ves en OKX).
+ */
+var DASH_OKX_PEDIR = '27/12/2026';   // fecha para volver a pedir (un mes de actividad pareja)
+var DASH_OKX_META = { ordenes: 80, diasParejos: 25, porDia: 3 };
+function dashOkxComerciante_(ords, ahora, zona) {
+  try {
+    var hace30 = new Date(ahora.getTime() - 30 * 864e5), hace7 = new Date(ahora.getTime() - 7 * 864e5);
+    var okx = ords.filter(function (o) { return o.ex === 'OKX' && o.f >= hace30; });
+    var hechas = okx.filter(function (o) { return o.estado === 'Completada'; });
+    var porDia = {};
+    hechas.forEach(function (o) { var k = Utilities.formatDate(o.f, zona, 'yyyyMMdd'); porDia[k] = (porDia[k] || 0) + 1; });
+    var parejos = Object.keys(porDia).filter(function (k) { return porDia[k] >= DASH_OKX_META.porDia; }).length;
+    var semana = hechas.filter(function (o) { return o.f >= hace7; }).length;
+    var pedir = dashFecha_(DASH_OKX_PEDIR);
+    var faltan = pedir ? Math.max(0, Math.ceil((pedir - ahora) / 864e5)) : null;
+    var ultima = hechas.length ? hechas.reduce(function (a, o) { return o.f > a ? o.f : a; }, hechas[0].f) : null;
+    return {
+      ordenes: hechas.length, diasConOrden: Object.keys(porDia).length, diasParejos: parejos,
+      porDiaSemana: dashR_(semana / 7, 1), canceladas: okx.length - hechas.length,
+      meta: DASH_OKX_META, pedir: DASH_OKX_PEDIR.slice(0, 5), faltanDias: faltan,
+      // A este ritmo (última semana), cuántas órdenes tendrías en los 30 días antes de la fecha para pedir
+      proyeccion: Math.round(semana / 7 * 30),
+      ultima: ultima ? Utilities.formatDate(ultima, zona, 'dd/MM HH:mm') : null
+    };
+  } catch (e) {
+    logError_('dashOkxComerciante_', e.message || e);
+    return null;
+  }
+}
+
 function dashBitget_(zona) {
   try {
     var sh = SpreadsheetApp.getActiveSpreadsheet().getSheetByName('Bitget_Hitos');
@@ -533,7 +606,7 @@ function dashBitget_(zona) {
  * Margen = real / neta - 1. Ganancia de la semana ≈ USDT pagados en Bs × (1 - neta / real).
  * "mercado" = tasa bruta de la última lectura de la hoja Tasas (primer anuncio de Binance), para comparar.
  */
-function dashRemesas_(pArs, pVes, vesSemana) {
+function dashRemesas_(pArs, pVes, vesSemana, ganancia7) {
   var neta = 0, mercado = 0;
   try {
     var sh = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(typeof HOJA_TASAS === 'string' ? HOJA_TASAS : 'Tasas');
@@ -553,7 +626,8 @@ function dashRemesas_(pArs, pVes, vesSemana) {
     // Por cada 100.000 ARS del cliente: USDT que comprás con esos pesos menos USDT que vendés para darle sus Bs.
     por100k: pArs && pVes && neta ? dashR_(100000 / pArs - 100000 * neta / pVes, 1) : null,
     semanaUSDT: Math.round(vesSemana),
-    gananciaUSDT: real && neta ? Math.round(vesSemana * (1 - neta / real)) : null
+    // Si hay tarjeta de ganancias, la misma cuenta (remesa por remesa); si no, con el margen promedio.
+    gananciaUSDT: ganancia7 != null ? Math.round(ganancia7) : real && neta ? Math.round(vesSemana * (1 - neta / real)) : null
   };
 }
 

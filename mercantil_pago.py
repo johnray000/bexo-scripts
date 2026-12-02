@@ -28,6 +28,14 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 PAQUETE = 'com.mercantilbanco.mercantilmovil'
 ESPERA_HUELLA_S = 120
+ESPERA_PASO_S = 45      # 01/12: entre pantallas Mercantil a veces tarda (ruedita) y avanza a los segundos
+ESPERA_ABRIR_S = 40     # si en este tiempo no aparece el login, se cierra y se abre de nuevo
+REINICIOS_APP = 2       # veces que se cierra y abre Mercantil cuando no carga o no deja entrar
+# Carteles de error de la app (01/12: "Se ha producido un error iniciando sesión. Intenta nuevamente." + Aceptar).
+# Se cierran con su botón; nunca se toca Aceptar sin uno de estos textos en pantalla.
+ERRORES = ('se ha producido un error', 'ha ocurrido un error', 'intenta nuevamente', 'intente nuevamente',
+           'no pudimos', 'no se pudo', 'tiempo de espera', 'sin conexion', 'ha expirado', 'no disponible')
+BOTONES_ERROR = ('Aceptar', 'Ok', 'Cerrar', 'Entendido', 'Reintentar', 'Intentar nuevamente')
 ESPERA_LISTO_S = 240
 PAUSA = 0.8
 PAGADOS = os.path.expanduser('~/.mercantil_pagados')   # ids de comprobantes ya pagados (uno por línea)
@@ -73,6 +81,9 @@ class Telefono:
         self.b.adb('shell', 'input', 'swipe', '540', '1300', '540', '500', '400')
         time.sleep(0.6)
 
+    def atras(self):
+        self.b.adb('shell', 'input', 'keyevent', '4')
+
     def ocultar_teclado(self):
         # Con el teclado abierto, Atrás solo lo cierra (ESC no lo cerraba en Gboard, 28/11)
         if 'mInputShown=true' in self.b.adb('shell', 'dumpsys', 'input_method'):
@@ -80,9 +91,13 @@ class Telefono:
             time.sleep(0.4)
 
     def abrir(self):
+        """Siempre desde cero: se cierra del todo y se abre (01/12: colgada o a medio camino de un intento anterior,
+        no cargaba hasta cerrarla completa)."""
         if not self.b.conectar():
             raise Frenado('No hay ADB: reconectá (notificación RECONECTAR)')
         self.b.adb('shell', 'cmd', 'statusbar', 'collapse')
+        self.b.adb('shell', 'am', 'force-stop', PAQUETE)
+        time.sleep(1)
         self.b.adb('shell', 'monkey', '-p', PAQUETE, '-c', 'android.intent.category.LAUNCHER', '1')
 
     def guardar(self, nombre):
@@ -170,28 +185,116 @@ def frenar(motivo, nombre='fallo'):
     raise Frenado('%s. Pantalla en Descargas/%s' % (motivo, base))
 
 
-def esperar_pantalla(cond, segundos, cada=1.5):
+def error_en(ns):
+    """El texto del cartel de error de la app, o ''."""
+    for n in ns:
+        if any(e in compacto(n.t) for e in ERRORES):
+            return n.t.strip()
+    return ''
+
+
+def cerrar_error(ns):
+    """Si hay un cartel de error, toca su botón (Aceptar, Ok…) y devuelve el texto; si no, ''."""
+    texto = error_en(ns)
+    if not texto:
+        return ''
+    b = [n for n in ns if compacto(n.t) in [compacto(x) for x in BOTONES_ERROR]]
+    if b:
+        T.tocar(b[-1].x, b[-1].y)
+    else:
+        T.atras()
+    T.esperar(1)
+    return texto
+
+
+def esperar_pantalla(cond, segundos, cada=1.5, errores=None):
+    """Espera hasta que cond(pantalla) se cumpla. Con errores=[] cierra los carteles de error que aparezcan, los
+    anota en la lista y devuelve None enseguida (para que el paso se reintente)."""
     fin = time.time() + segundos
     while True:
         ns = T.pantalla()
         if cond(ns):
             return ns
+        if errores is not None:
+            e = cerrar_error(ns)
+            if e:
+                errores.append(e)
+                return None
         if time.time() > fin:
             return None
         T.esperar(cada)
 
 
+def paso(tocar, cond, nombre, motivo, antes=None, intentos=3):
+    """Toca y espera la pantalla siguiente hasta ESPERA_PASO_S. Si sale un cartel de error, lo cierra y vuelve a
+    tocar; si se acaba el tiempo y sigue en la pantalla de antes (el toque no entró), vuelve a tocar."""
+    errores = []
+    for i in range(intentos):
+        if i == 0 or antes is None or antes(T.pantalla()):
+            tocar(T.pantalla())
+        ns = esperar_pantalla(cond, ESPERA_PASO_S, errores=errores)
+        if ns:
+            return ns
+    frenar(motivo + (' (Mercantil dijo: "%s")' % errores[-1] if errores else ''), nombre)
+
+
 # ---------- pasos ----------
 def entrar():
-    """Login con la huella. Grabación: '¡Hola, …! | Clave de Internet | Identificación biométrica | Ingresar'."""
-    T.abrir()
-    T.avisar('Mercantil', 'Poné tu huella en Mercantil. Después no toques la pantalla.')
-    ultimo = 0
+    """Login con la huella. Grabación: '¡Hola, …! | Clave de Internet | Identificación biométrica | Ingresar'.
+    01/12: a veces no carga o dice "Se ha producido un error iniciando sesión": se cierra el cartel y se vuelve a
+    pedir la huella; si vuelve a fallar o no carga, se cierra Mercantil y se abre de nuevo (hasta REINICIOS_APP)."""
+    errores, cargo = [], False
+    for vez in range(REINICIOS_APP + 1):
+        if vez:
+            T.avisar('Mercantil', 'La app no %s: la cierro y la abro de nuevo (%d de %d). Poné tu huella otra vez.'
+                     % ('dejó entrar' if errores else 'cargó', vez, REINICIOS_APP))
+        T.abrir()
+        if not vez:
+            T.avisar('Mercantil', 'Poné tu huella en Mercantil. Después no toques la pantalla.')
+        ns = login_o_resumen(errores)
+        cargo = cargo or ns is not None
+        if ns is not None and hay(ns, 'Resumen financiero'):
+            return ns
+        if ns is None:
+            continue                       # no cargó o mostró error: se reinicia
+        r = huella(errores)
+        if r:
+            return r
+        if r is False:                     # sin errores: no llegó tu huella
+            frenar('No llegué al Resumen financiero en %d s (¿huella?). Cuando quieras, tocá Reintentar'
+                   % ESPERA_HUELLA_S, 'huella')
+    if errores:
+        frenar('Mercantil no deja entrar: "%s". La cerré y abrí %d veces. Si en la app tampoco entra, puede ser '
+               'Mercantil o la conexión: cuando ande, tocá Reintentar' % (errores[-1], REINICIOS_APP), 'login')
+    if not cargo:
+        frenar('Mercantil no cargó: la cerré y abrí %d veces. Si en la app tampoco carga, puede ser Mercantil o la '
+               'conexión: cuando ande, tocá Reintentar' % REINICIOS_APP, 'abrir')
+    frenar('No llegué al Resumen financiero (¿huella?). Cuando quieras, tocá Reintentar', 'huella')
+
+
+def login_o_resumen(errores):
+    """Espera que cargue la pantalla del login (o el Resumen). None si no carga o muestra un error."""
+    return esperar_pantalla(lambda v: hay(v, 'Resumen financiero') or nodo(v, 'Identificación biométrica') is not None,
+                            ESPERA_ABRIR_S, errores=errores)
+
+
+def huella(errores):
+    """Toca el ícono de la huella y espera el Resumen. Un error de login se cierra y se pide la huella una vez más;
+    con el segundo, None (y entrar() reinicia la app)."""
+    ultimo, propios = 0, 0
     fin = time.time() + ESPERA_HUELLA_S
     while time.time() < fin:
         ns = T.pantalla()
         if hay(ns, 'Resumen financiero'):
             return ns
+        e = cerrar_error(ns)
+        if e:
+            errores.append(e)
+            propios += 1
+            if propios >= 2:
+                return None
+            ultimo = 0
+            continue
         bio = nodo(ns, 'Identificación biométrica')
         if bio and not hay(ns, 'Toca el sensor de huellas digitales') and time.time() - ultimo > 20:
             # 28/11: el texto no se toca; el botón es el ícono de la huella a su derecha, en la misma fila
@@ -199,19 +302,21 @@ def entrar():
             T.tocar(int(T.ancho() * 0.89), bio.y)
             ultimo = time.time()
         T.esperar(2)
-    frenar('No llegué al Resumen financiero en %d s (¿huella?)' % ESPERA_HUELLA_S, 'huella')
+    return None if errores else False
 
 
 def leer_saldos(ns):
     """Abre 'Cuentas' y lee 'Cuenta Corriente *1111 | 6.000,00' (misma fila). {'*1111': 6000.0, ...}"""
     if not any(n.t.startswith('Cuenta Corriente *') for n in ns):
-        c = nodo(ns, 'Cuentas')
-        if not c:
+        if not nodo(ns, 'Cuentas'):
             frenar('No encontré "Cuentas" en el Resumen financiero', 'resumen')
-        T.tocar(c.x, c.y)
-        ns = esperar_pantalla(lambda v: any(n.t.startswith('Cuenta Corriente *') for n in v), 15)
-        if not ns:
-            frenar('Toqué "Cuentas" y no aparecieron las cuentas', 'resumen')
+
+        def toca_cuentas(v):
+            c = nodo(v, 'Cuentas')
+            if c:
+                T.tocar(c.x, c.y)
+        ns = paso(toca_cuentas, lambda v: any(n.t.startswith('Cuenta Corriente *') for n in v), 'resumen',
+                  'Toqué "Cuentas" y no aparecieron las cuentas', antes=lambda v: nodo(v, 'Cuentas') is not None)
     saldos = {}
     for n in ns:
         m = re.match(r'Cuenta Corriente (\*\d{4})$', n.t.strip())
@@ -243,16 +348,16 @@ def abrir_formulario(ns):
     res, tra, rec = nodo(ns, 'Resumen'), nodo(ns, 'Transferencias'), nodo(ns, 'Recargas')
     if not (res and tra and rec):
         frenar('No encontré la barra de abajo (Resumen, Transferencias, Recargas)', 'resumen')
-    T.tocar(rec.x + (tra.x - res.x), rec.y - 50)
-    ns = esperar_pantalla(lambda v: hay(v, 'Enviar Tpago') and hay(v, 'Tpago compartido'), 15)
-    if not ns:
-        frenar('No abrió el menú de Tpago', 'tpago')
-    e = nodo(ns, 'Enviar Tpago')
-    T.tocar(e.x, e.y)
-    ns = esperar_pantalla(lambda v: hay(v, 'Ingresa los datos'), 15)
-    if not ns:
-        frenar('No abrió "Enviar Tpago"', 'tpago')
-    return ns
+    x, y = rec.x + (tra.x - res.x), rec.y - 50
+    menu = lambda v: hay(v, 'Enviar Tpago') and hay(v, 'Tpago compartido')
+    paso(lambda v: T.tocar(x, y), menu, 'tpago', 'No abrió el menú de Tpago', antes=lambda v: hay(v, 'Recargas'))
+
+    def toca_enviar(v):
+        e = nodo(v, 'Enviar Tpago')
+        if e:
+            T.tocar(e.x, e.y)
+    # 01/12: después de tocar "Enviar Tpago" quedó la ruedita y el formulario apareció a los segundos
+    return paso(toca_enviar, lambda v: hay(v, 'Ingresa los datos'), 'tpago', 'No abrió "Enviar Tpago"', antes=menu)
 
 
 def campo(ns, debajo_de):
@@ -366,7 +471,7 @@ def seguir(ns):
         b = [n for n in ns if n.clase == 'Button' and compacto(n.t) in [compacto(x) for x in BOTONES_SEGUIR]]
         if b:
             T.tocar(b[0].x, b[0].y)
-            v = esperar_pantalla(lambda x: hay(x, 'Verifica tu operación'), 20)
+            v = esperar_pantalla(lambda x: hay(x, 'Verifica tu operación'), ESPERA_PASO_S)
             if v:
                 return v
             frenar('Toqué "%s" y no apareció "Verifica tu operación"' % b[0].t, 'seguir')
@@ -409,7 +514,7 @@ def aceptar_y_pedir_huella(monto, telefono, cedula, banco, cuenta):
         frenar('No encontré el botón Aceptar', 'verifica')
     T.tocar(ok[0].x, ok[0].y)
     ns = esperar_pantalla(lambda v: hay(v, 'Método de seguridad') or any(h in n.t for n in v for h in HUELLA_SISTEMA)
-                          or any('Tu Tpago fue exitoso' in n.t for n in v), 20)
+                          or any('Tu Tpago fue exitoso' in n.t for n in v), ESPERA_PASO_S)
     if not ns:
         frenar('Toqué Aceptar y no apareció "Método de seguridad" ni la huella', 'metodo')
     if hay(ns, 'Método de seguridad'):
@@ -420,9 +525,12 @@ def aceptar_y_pedir_huella(monto, telefono, cedula, banco, cuenta):
 
 
 def esperar_listo():
-    ns = esperar_pantalla(lambda v: any('Tu Tpago fue exitoso' in n.t for n in v), ESPERA_LISTO_S, 3)
+    """La referencia del "¡Listo!", None si no apareció, o ('error', texto) si Mercantil mostró un error."""
+    ns = esperar_pantalla(lambda v: any('Tu Tpago fue exitoso' in n.t for n in v) or error_en(v), ESPERA_LISTO_S, 3)
     if not ns:
         return None
+    if not any('Tu Tpago fue exitoso' in n.t for n in ns):
+        return ('error', cerrar_error(ns))
     ref = [n for n in ns if compacto(n.t) == compacto('Nro. de referencia:')]
     if ref:
         abajo = [n for n in ns if 0 < n.y - ref[0].y < 80 and digitos(n.t)]
@@ -453,6 +561,11 @@ def pagar(telefono, cedula, banco, monto, tel=None, mov='', fin=''):
     T.avisar('Mercantil: revisado ✅ · poné tu huella para enviar',
              'Bs %s a %s (%s) desde %s' % (fmt(monto), tapar(telefono), banco, cuenta), 5)
     ref = esperar_listo()
+    if isinstance(ref, tuple):
+        # después de tu huella: no se reintenta solo (puede haber salido)
+        T.avisar('Mercantil mostró un error ⚠️', '"%s". Revisá en la app (Consultar Tpago) si salió; si salió, tocá FIN.'
+                 % tapar(ref[1]), 4, botones(mov, fin))
+        return 'error después de la huella'
     if ref is None:
         # sin Reintentar: puede que el pago haya salido igual
         T.avisar('Mercantil: no vi el "¡Listo!"', 'Pasaron %d s. Revisá en la app si salió; si salió, tocá FIN.'

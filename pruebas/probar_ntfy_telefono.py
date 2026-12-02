@@ -94,6 +94,11 @@ mercantil_pago.marcar_pagado('MOV-5', '123')
 esc.procesar({'message': 'mercantil MOV-5', 'time': ahora}, ahora)
 ver('ya pagado: no lo paga de nuevo', len(corridas) == 1 and avisos[-1][0] == 'Mercantil: ese ya lo pagaste', avisos[-1:])
 ver('mercantil viejo (3 min) → ignora', esc.procesar({'message': 'mercantil MOV-6', 'time': ahora - 180}, ahora) == 'viejo')
+anun = []
+esc.correr_anuncios = lambda: anun.append(1)
+n_av = len(avisos)
+ver('anuncios-bybit → manda el estado de los anuncios', esc.procesar({'message': 'anuncios-bybit', 'time': ahora}, ahora) == 'anuncios' and anun == [1])
+ver('anuncios-bybit viejo → se tira sin avisar', esc.procesar({'message': 'anuncios-bybit', 'time': ahora - 900}, ahora) == 'viejo' and len(avisos) == n_av and anun == [1])
 ver('mercantil con cosas raras → desconocido',
     esc.procesar({'message': 'mercantil MOV-5; rm -rf /', 'time': ahora}, ahora) == 'desconocido')
 def _motivo_env():
@@ -105,6 +110,21 @@ def _motivo_env():
 
 
 ver('pedir_datos_pm sin ~/.subir-ordenes.env: motivo claro', _motivo_env())
+
+# telefono/reenviar_tarjeta.py
+import reenviar_tarjeta as rt  # noqa: E402
+def abrir_falso(resp):
+    def f(req, timeout=0):
+        abrir_falso.cuerpo = json.loads(req.data)
+        return type('R', (), {'read': lambda self: json.dumps(resp).encode(), '__enter__': lambda self: self,
+                              '__exit__': lambda self, *a: False})()
+    return f
+CFG = {'WEBAPP_URL': 'https://script.google.com/macros/s/X/exec', 'ORDENES_TOKEN': 'tok'}
+r = rt.reenviar(CFG, abrir_falso({'ok': True, 'msg': 'Tarjeta reenviada: Riki · 50.000 ARS · 12:40'}))
+ver('reenviar tarjeta: pide con el token y muestra el resultado', r == '✅ Tarjeta reenviada: Riki · 50.000 ARS · 12:40' and
+    abrir_falso.cuerpo == {'reenviarTarjeta': True, 'token': 'tok'}, r)
+ver('reenviar sin pendientes: lo dice', rt.reenviar(CFG, abrir_falso({'ok': False, 'msg': 'No hay comprobantes en ARS sin confirmar.'})).startswith('⚠️ No hay'))
+ver('reenviar sin ~/.subir-ordenes.env: motivo claro', 'subir-ordenes.env' in rt.reenviar({}))
 
 print('%d de %d bien' % (bien, n))
 sys.exit(0 if bien == n else 1)

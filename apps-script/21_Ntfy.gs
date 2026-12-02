@@ -122,10 +122,13 @@ function fmtEntero_(n) {
  * (metodosParaCuenta_). 17/11: el botón usaba la columna CUENTA del comprobante (tu cuenta de cobro) y caía casi
  * siempre en Banco de Venezuela.
  */
-function destinoDelCliente_(nombre) {
-  var ctas = cuentasDelCliente_(nombre, leerAgenda_());
-  var sug = cuentaSugerida_(nombre, ctas);
-  sug.otras = ctas.otras.length - (sug.cuenta && sug.motivo !== 'reciente' ? 1 : 0);
+function destinoDelCliente_(nombre, id) {
+  var agenda = leerAgenda_();
+  var ctas = cuentasDelCliente_(nombre, agenda);
+  var elegida = cuentaElegida_(id, agenda);   // 11_PreOrden.gs: la que marcaste en la página ("Usar esta")
+  var sug = elegida ? { cuenta: elegida, motivo: 'elegida' } : cuentaSugerida_(nombre, ctas);
+  var todas = (ctas.reciente ? [ctas.reciente] : []).concat(ctas.otras);
+  sug.otras = todas.filter(function (c) { return !sug.cuenta || c.clave !== sug.cuenta.clave; }).length;
   return sug;
 }
 
@@ -133,7 +136,7 @@ function destinoDelCliente_(nombre) {
 function lineaDestino_(sug) {
   var c = sug && sug.cuenta;
   if (!c) return '⚠️ Sin datos de cuenta: busca con todos los métodos';
-  var motivo = { reciente: 'mandó ahora', siempre: 'la de siempre',
+  var motivo = { reciente: 'mandó ahora', siempre: 'la de siempre', elegida: 'elegida por vos',
                  nombre: 'pidió a ' + String(c.titular || '').split(/\s+/)[0] }[sug.motivo] || '';
   var otras = sug.otras > 0 ? ' · +' + sug.otras + ' cuenta' + (sug.otras === 1 ? '' : 's') : '';
   return '→ ' + (c.tipo === 'PM' ? 'PM' : 'Transf') + ' ' + (BANCOS_VE[c.banco] || c.banco || '') + ' …' +
@@ -164,7 +167,7 @@ function finDesdeNtfy_(id) {
     var f = filaPorId_(hojaMovimientos_(), id);
     if (!f) { avisarNtfy_('No encontré el comprobante', String(id), { prioridad: 4, tags: ['warning'] }); return 'no encontrado'; }
     var nombre = String(f.datos[C.NOMBRE - 1] || f.datos[C.TELEFONO - 1]), monto = Number(f.datos[C.MONTO - 1]) || 0;
-    var sug = destinoDelCliente_(nombre);
+    var sug = destinoDelCliente_(nombre, id);
     try {
       confirmarPreOrdenWeb(claveNext_(), id, monto, sug.cuenta ? sug.cuenta.clave : '', '');
     } catch (e) {
@@ -199,7 +202,7 @@ function avisarComprobanteNtfy_(n, tasa, prueba) {
                 .filter(String).join(' · ');
   var sinCuenta = false, pm = false;
   try {
-    var sug = destinoDelCliente_(n.nombre);
+    var sug = destinoDelCliente_(n.nombre, n.id);
     sinCuenta = !sug.cuenta;
     pm = esPagoMovil_(sug);
     detalle = (detalle ? detalle + '\n' : '') + lineaDestino_(sug);
@@ -207,8 +210,8 @@ function avisarComprobanteNtfy_(n, tasa, prueba) {
     logError_('NTFY_DESTINO', e.message || e);
   }
   // clear: false → el botón queda y sirve para volver a armar (con 90 s de bloqueo contra el doble toque).
-  // ntfy muestra hasta 3 botones: con Pago Móvil van "✅ Binance" y "📲 Mercantil" (cortos, entran los dos) y el
-  // comprobante se abre tocando la notificación.
+  // ntfy muestra hasta 3 botones: con Pago Móvil van "✅ Binance" y "📲 Mercantil" (cortos, entran los dos).
+  // Tocar la notificación abre la página de la pre-orden: comprobante, cambiar o pegar la cuenta, y los mismos botones.
   var acciones = pm ? [{ action: 'http', label: '✅ Binance', url: urlArmar_(n.id), method: 'GET', clear: false },
                        { action: 'http', label: '📲 Mercantil', url: urlPagarPm_(n.id), method: 'GET', clear: false }]
                     : [{ action: 'http', label: '✅ Armar en Binance', url: urlArmar_(n.id), method: 'GET', clear: false }];
@@ -219,7 +222,8 @@ function avisarComprobanteNtfy_(n, tasa, prueba) {
   if (drive && acciones.length < 3) acciones.push({ action: 'view', label: '🧾 Comprobante', url: drive });
   // un solo emoji: el de la etiqueta (ntfy lo pone delante del título)
   return avisarNtfy_(titulo, detalle || 'Comprobante leído',
-                     { prioridad: 4, tags: [prueba ? 'test_tube' : 'moneybag'], acciones: acciones, click: drive });
+                     { prioridad: 4, tags: [prueba ? 'test_tube' : 'moneybag'], acciones: acciones,
+                       click: n.id ? linkPreOrden_(n.id) : drive });
 }
 
 /**
@@ -267,6 +271,28 @@ function reenviarTarjetaPendiente() {
                                                                   : 'No se envió (mirá Debug_Errores, NTFY)');
 }
 
+/**
+ * Lo mismo que reenviarTarjetaPendiente, desde el teléfono (telefono/reenviar_tarjeta.py, doPost con ORDENES_TOKEN).
+ * Devuelve { ok, msg } para mostrarlo en Termux.
+ */
+function reenviarTarjetaWeb_(data) {
+  var salida = function (obj) {
+    return ContentService.createTextOutput(JSON.stringify(obj)).setMimeType(ContentService.MimeType.JSON);
+  };
+  var token = PropertiesService.getScriptProperties().getProperty('ORDENES_TOKEN');
+  if (!token || data.token !== token) return salida({ error: 'no autorizado' });
+  try {
+    var n = ultimoComprobanteArs_(true);
+    if (!n) return salida({ ok: false, msg: 'No hay comprobantes en ARS sin confirmar.' });
+    var ok = avisarComprobanteNtfy_(n, tasaNetaActual_(), false);
+    return salida({ ok: ok, msg: ok ? 'Tarjeta reenviada: ' + nombreTarjeta_(n.nombre) + ' · ' + fmtEntero_(n.monto) + ' ARS · ' + n.hora
+                                    : 'ntfy no la aceptó (mirá Debug_Errores, NTFY)' });
+  } catch (e) {
+    logError_('NTFY_REENVIAR', e.message || e);
+    return salida({ error: String(e.message || e) });
+  }
+}
+
 /** Manda un link al tema de comandos (lo escucha telefono/escuchar_ntfy.py). */
 function mandarAlTelefono_(link) {
   return publicarNtfy_({ topic: CONFIG.NTFY_TOPIC + '-cmd', message: link });
@@ -292,7 +318,7 @@ function armarDesdeNtfy_(id) {
       avisarNtfy_('No es un comprobante en ARS', nombreTarjeta_(nombre), { prioridad: 4, tags: ['warning'] });
       return 'no ARS';
     }
-    var sug = destinoDelCliente_(nombre);                     // la cuenta del cliente, no tu cuenta de cobro
+    var sug = destinoDelCliente_(nombre, id);                 // la cuenta del cliente (o la que elegiste en la página)
     var texto = textoAnuncio_(monto, nombre, sug.cuenta, false);
     var link = linkAnuncioDe_(texto);
     if (!link) {
@@ -341,7 +367,7 @@ function pagoMovilDe_(id) {
   if (String(d[C.MONEDA - 1]).trim().toUpperCase() !== 'ARS' || !(monto > 0)) {
     return { error: 'No es un comprobante en ARS', nombre: nombre };
   }
-  var sug = destinoDelCliente_(nombre);
+  var sug = destinoDelCliente_(nombre, id);
   if (!esPagoMovil_(sug)) return { error: 'La cuenta del cliente no es un Pago Móvil', nombre: nombre, sug: sug };
   return { nombre: nombre, montoArs: monto, bs: montoBsPm_(monto), sug: sug };
 }

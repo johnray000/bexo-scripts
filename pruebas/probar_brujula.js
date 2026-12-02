@@ -194,7 +194,7 @@ caso('Página: se apaga solo lo comprobado (Binance no listado o Bybit pausado; 
 const adsBybit = (hace, lista) => ({ BYBIT_ANUNCIOS: JSON.stringify({ cuando: AHORA.getTime() - hace * 36e5, lista }) });
 
 caso('27/11: Bybit dice que la compra está pausada y la venta activa: la compra se apaga, la venta usa el precio del anuncio', () => {
-  const r = correr(base, {}, adsBybit(1, [
+  const r = correr(base, {}, adsBybit(0.2, [
     { id: '1', tipo: 'Compra', cripto: 'USDT', fiat: 'UYU', precio: 41.2, estado: 'pausado' },
     { id: '2', tipo: 'Venta', cripto: 'USDT', fiat: 'UYU', precio: 44.1, estado: 'activo' }]));
   const c = fila(r, 'Bybit', 'Compra')[0], v = fila(r, 'Bybit', 'Venta')[0];
@@ -217,7 +217,7 @@ caso('Bybit: dato de más de 6 h u OKX: no se sabe, no se apaga', () => {
 });
 
 caso('Bybit: anuncio activo sin órdenes esta semana también aparece', () => {
-  const r = correr(base, {}, adsBybit(1, [{ id: '3', tipo: 'Compra', cripto: 'USDC', fiat: 'UYU', precio: 40.5, estado: 'activo' }]));
+  const r = correr(base, {}, adsBybit(0.2, [{ id: '3', tipo: 'Compra', cripto: 'USDC', fiat: 'UYU', precio: 40.5, estado: 'activo' }]));
   const u = fila(r, 'Bybit', 'Compra', 'USDC')[0];
   igual(u && [u.estado, u.precio], ['activo', 40.5], 'compra USDC Bybit');
   igual(fila(r, 'Bybit', 'Compra', 'USDT')[0].estado, 'pausado', 'compra USDT sin anuncio activo');
@@ -276,9 +276,69 @@ caso('Clientes: quien manda cada ~5 días y hace 12 que no aparece sale en "les 
 caso('Ganancias: vender 100 USDT a 41 y recomprar a 40 deja 2,5 USDT ese día; la compra sola no suma', () => {
   const filas = [F('Binance', '16/11/2026 10:00', 'Compra', 'USDT', 100, 'UYU', 4000, 40),
                  F('Binance', '17/11/2026 12:00', 'Venta', 'USDT', 100, 'UYU', 4100, 41)];
-  const g = correr(filas, {}).ganancias;
+  const r = correr(filas, {}), g = r.ganancias;
+  igual(Math.round(r.rutas.uyu.gananciaUSD * 10), Math.round(g.cicloPartes.uyu * 10), 'tarjeta UYU = parte UYU de Ganancias');
   const d = g.ultimos.filter((x) => x.f === '17/11')[0], d16 = g.ultimos.filter((x) => x.f === '16/11')[0];
   igual([d.uyu, d.total, d16.total, g.hoy, g.semanas[0].total, g.semanas[0].trabajados], [2.5, 2.5, 0, 2.5, 2.5, 2], 'ganancia');
+});
+
+caso('30/11: anuncio activo de Bybit en VES aparece (USDT/VES, sin sugerencia); uno pausado en VES no', () => {
+  const r = correr(base, {}, adsBybit(0.2, [
+    { id: '3', tipo: 'Venta', cripto: 'USDT', fiat: 'VES', precio: 1120, estado: 'activo' },
+    { id: '4', tipo: 'Compra', cripto: 'USDT', fiat: 'ARS', precio: 1450, estado: 'pausado' }]));
+  const v = r.anuncios.filter((a) => a.fiat === 'VES');
+  igual(v.map((a) => [a.ex, a.tipo, a.precio, a.accion, a.estado, a.nuevo]), [['Bybit', 'Venta', 1120, 'Info', 'activo', null]], 'VES');
+  igual(r.anuncios.filter((a) => a.fiat === 'ARS').length, 0, 'ARS pausado');
+});
+
+caso('30/11: OKX ETH/ARS visible en el listado aparece como activo en Argentina, con puesto y sin sugerencia', () => {
+  const r = correr(base, {}, {}, '', { 'Compra|ETH|ARS': { tipo: 'Compra', cripto: 'ETH', visible: true, precio: 2870417, puesto: 1, total: 15, mejor: 2820254 } });
+  const a = r.anuncios.filter((x) => x.fiat === 'ARS');
+  igual(a.map((x) => [x.ex, x.tipo, x.cripto, x.precio, x.accion, x.puesto]), [['OKX', 'Compra', 'ETH', 2870417, 'Info', 1]], 'OKX ARS');
+  igual(r.anuncios.filter((x) => x.ex === 'OKX' && x.cripto === 'ETH' && !x.fiat).length, 0, 'no se mezcla con UYU');
+});
+
+caso('Hito OKX: cuenta órdenes completadas de OKX en 30 días, días con 3+ y ritmo de la semana', () => {
+  const filas = [];
+  for (let i = 0; i < 3; i++) filas.push(F('OKX', '16/11/2026 1' + i + ':00', 'Venta', 'USDT', 10, 'UYU', 440, 44));
+  filas.push(F('OKX', '15/11/2026 10:00', 'Compra', 'USDT', 10, 'UYU', 410, 41));
+  filas.push(F('OKX', '15/11/2026 11:00', 'Compra', 'USDT', 10, 'UYU', 410, 41, 'Cancelada'));
+  filas.push(F('OKX', '01/10/2026 11:00', 'Compra', 'USDT', 10, 'UYU', 410, 41));   // más de 30 días: no cuenta
+  filas.push(F('Bybit', '16/11/2026 10:00', 'Compra', 'USDT', 10, 'UYU', 410, 41));
+  const o = correr(filas, {}).okxComerciante;
+  igual([o.ordenes, o.diasConOrden, o.diasParejos, o.canceladas, o.porDiaSemana, o.pedir], [4, 2, 1, 1, 0.6, '27/12'], 'okx');
+});
+
+caso('Solo arbitrás UYU, VES y ARS: una venta en BRL es remesa y gana 1/0,92 − 1 (mercado − 8%)', () => {
+  const filas = base.concat([F('OKX', '17/11/2026 13:16', 'Venta', 'USDT', 92, 'BRL', 500, 5.43)]);
+  const r = correr(filas, {});
+  const rem = r.vueltas.filter((x) => x.nombre === 'Remesas')[0];
+  igual([r.vueltas.some((x) => x.nombre === 'Arbitraje BRL'), rem.destinos.map((d) => d.moneda)], [false, ['BRL']], 'BRL es remesa');
+  igual(r.ganancias.ultimos[13].rem, 8, 'ganancia 92 × (1/0,92 − 1) = 8');
+});
+
+caso('Remesa VES → ARS: los Bs ÷ tasa bruta suman a Ganancias (a la tasa neta) y la balanza cuenta pesos y Bs', () => {
+  const filas = base.concat([F('Bybit', '13/11/2026 14:17', 'Compra', 'USDT', 68.61, 'ARS', 120000, 1749, '', '')]);
+  const extra = `
+function dashLeerClientesRemesa_(d, a, mon) {
+  var l = (mon || 'ARS') === 'VES' ? [{ f: new Date(2026, 10, 16, 12), ars: 100000, nombre: 'Bexo Zule', fila: 2, tasa: 0.625 }]
+    : [{ f: new Date(2026, 10, 15, 12), ars: 50000, nombre: 'Bexo Ana', fila: 3, tasa: 0 }, { f: new Date(2026, 10, 15, 13), ars: 9000, nombre: 'Bexo John Ray UY 2024', fila: 4, tasa: 0 }];
+  return l;
+}
+function dashLeerTasasNeta_() { return [{ f: new Date(2026, 9, 1), neta: 0.575, tasa: 0.625 }]; }`;
+  const r = correr(filas, {}, {}, extra);
+  const cz = r.ganancias.revisar.cruzadas;
+  igual(cz.map((x) => [x.bs, x.pesos, x.gan]), [[100000, 160000, 8]], 'cruzada: 160.000 ARS × (0,625/0,575 − 1) / 1749');
+  const b = {}; r.cuentas.balanza.forEach((x) => { b[x.mon] = x; });
+  igual([b.ARS.totalEntra, b.ARS.totalSale], [50000, 120000 + 160000], 'ARS: cliente (sin tu cuenta) − compra − pesos VES → ARS');
+  igual([b.VES.totalEntra, b.VES.totalSale], [100000, 28750], 'VES: Bs recibidos − 50.000 × 0,575');
+});
+
+caso('01/12: el estado de Bybit de hace 2 h no se usa: un anuncio en EUR que apagaste no sale como activo', () => {
+  const r = correr(base, {}, adsBybit(2, [{ id: '9', tipo: 'Venta', cripto: 'USDT', fiat: 'EUR', precio: 0.95, estado: 'activo' }]));
+  igual(r.anuncios.filter((x) => x.fiat === 'EUR').length, 0, 'EUR');
+  const r2 = correr(base, {}, adsBybit(0.2, [{ id: '9', tipo: 'Venta', cripto: 'USDT', fiat: 'EUR', precio: 0.95, estado: 'pausado' }]));
+  igual(r2.anuncios.filter((x) => x.fiat === 'EUR').length, 0, 'EUR pausado');
 });
 
 let bien = 0;

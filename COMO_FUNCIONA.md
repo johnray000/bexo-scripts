@@ -11,7 +11,7 @@ Cliente manda la foto por WhatsApp
   → ntfy: TARJETA  "💸 Nombre · 70.000 ARS → 40.950 Bs"  + "→ PM Banesco …4567 · la de siempre"
         [✅ Armar en Binance]  [💬 Ok fino | 💬 Pedir cuenta]  [🧾 Comprobante]
         si la cuenta del cliente es Pago Móvil:  [✅ Binance]  [📲 Mercantil]  [💬 Ok fino]
-        (el comprobante se abre tocando la notificación)
+        tocar la notificación abre la PÁGINA de la pre-orden: comprobante, cambiar la cuenta y los mismos botones
   → tocás ✅ Armar en Binance   (o 📲 Mercantil: ver la sección 6)
   → Apps Script elige el anuncio en ese momento y avisa "⌛ Armando · anunciante · Bs" (precio, método, reservas)
   → el teléfono (escuchar_ntfy.py) recibe el link y corre binance_orden.py: abre Binance, filtra, busca el
@@ -28,7 +28,9 @@ Cliente manda la foto por WhatsApp
 | 💬 Ok fino | tarjeta | Le manda al cliente "Ok fino te aviso apenas tenga el capturé". Una vez por operación. |
 | 💬 Pedir cuenta | tarjeta, si el cliente no tiene cuenta en la Agenda | "Ok fino…" (si no lo dijiste) + "Confírmame a qué cuenta". |
 | 📲 Mercantil | tarjeta, si la cuenta del cliente es Pago Móvil | Paga por Mercantil los Bs de la tarjeta a esa cuenta, hasta tu huella (sección 6). 10 min de bloqueo contra el doble toque. |
-| 🧾 Comprobante | tarjeta (con Pago Móvil, tocando la notificación) | Abre la foto en Drive. |
+| 🧾 Comprobante | tarjeta (sin Pago Móvil) | Abre la foto en Drive. Con Pago Móvil, la foto está en la página (tocando la notificación). |
+| 👉 Usar esta | página de la pre-orden | Deja la cuenta marcada (o la que pegaste, tal cual te llegó; se guarda en la Agenda) para **esa** operación. Desde ahí la usan ✅ Binance, 📲 Mercantil y FIN, en la página y en la tarjeta (la línea dice "elegida por vos"). |
+| ✅ Binance / 📲 Mercantil | página de la pre-orden | Lo mismo que en la tarjeta, pero antes guardan la cuenta marcada o pegada. |
 | 🔁 Rearmar | aviso final | Vuelve a mandar la misma orden al teléfono. Para cuando se frenó o no llegaste a Realizar Orden. |
 | 🔁 Reintentar | aviso "Mercantil: me frené" | Vuelve a armar el mismo pago móvil (se frenó antes de tu huella: la plata no salió). |
 | ✅ FIN | aviso final | Igual que "Confirmar" en la página de la pre-orden: CONTADO, APROBADA, cuenta en Destino y un uso más en la Agenda. Tocalo solo con la venta hecha. |
@@ -93,7 +95,10 @@ Desde la tarjeta: **📲 Mercantil**. El Apps Script le manda al teléfono solo 
 ningún dato del cliente); `escuchar_ntfy.py` le pide a la planilla los datos de ese Pago Móvil (la cuenta de la
 Agenda, la misma de la línea "→ PM …") y los Bs (ARS × tasa neta, enteros), y corre `mercantil_pago.py`.
 Avisos: "revisado ✅ · poné tu huella", después "pago hecho ✅ · ref" con **✅ FIN**, o "me frené ⚠️" con
-**🔁 Reintentar**. Un comprobante ya pagado no se vuelve a pagar (`~/.mercantil_pagados`). Log: `~/mercantil_pago.log`.
+**🔁 Reintentar**. Cuando Mercantil anda mal (01/12): siempre la abre desde cero; si no carga o dice "error
+iniciando sesión", cierra el cartel, pide la huella de nuevo y, si sigue, cierra y abre la app (hasta 2 veces).
+Entre pantallas espera hasta 45 s (ruedita) y, si el toque no entró, vuelve a tocar. No cambia el wifi por datos:
+la Depuración inalámbrica (ADB) necesita el wifi. Un comprobante ya pagado no se vuelve a pagar (`~/.mercantil_pagados`). Log: `~/mercantil_pago.log`.
 
 A mano, con los datos que quieras:
 `python ~/bexo-scripts/mercantil_pago.py --telefono 04XXXXXXXXX --cedula NNNNNNNN --banco 01XX --monto NNNN`
@@ -103,6 +108,9 @@ con **tu huella**. Si algo no coincide, se frena y guarda la pantalla en Descarg
 Para grabar pantallas de cualquier app: `python ~/bexo-scripts/telefono/grabar_app.py nombre 180`.
 
 ## 6b. Herramientas sueltas
+
+- `python ~/bexo-scripts/telefono/reenviar_tarjeta.py`: vuelve a mandar la tarjeta del último comprobante en ARS sin
+  confirmar, con los botones de ahora (si la deslizaste, no llegó o salió antes de una actualización).
 
 - `telefono/limpiar_telefono.py`: libera espacio (pruebas, capturas, fotos y documentos viejos de WhatsApp). Menú
   por números y confirmación con BORRAR; `--ver N` lista un grupo.

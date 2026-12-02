@@ -53,6 +53,13 @@ function recibirOrdenesBybit_(data) {
   var lock = LockService.getScriptLock();
   try {
     lock.waitLock(30000);
+    // Solo anuncios (cada 10 min, lo pide el VPS por ntfy): no toca Ordenes_P2P ni la hora de la última subida.
+    if (data.soloAnunciosBybit) {
+      if (!Array.isArray(data.anunciosBybit)) return salida({ error: 'sin anuncios' });
+      PropertiesService.getScriptProperties().setProperty('BYBIT_ANUNCIOS',
+        JSON.stringify({ cuando: Date.now(), lista: data.anunciosBybit.slice(0, 40) }));
+      return salida({ ok: true, anuncios: data.anunciosBybit.length });
+    }
     var r = agregarBybitOrdenesP2P_(data.ordenesBybit || []);
     PropertiesService.getScriptProperties().setProperty('ORDENES_ULTIMA_BYBIT', String(Date.now()));   // lo muestra la Brújula
     // Tus anuncios con su estado (activo/pausado): la Brújula apaga los que Bybit dice que no están activos.
