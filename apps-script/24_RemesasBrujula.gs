@@ -72,15 +72,22 @@ function dashLeerTasasNeta_() {
     var sh = SpreadsheetApp.getActiveSpreadsheet().getSheetByName('Tasas');
     if (!sh || sh.getLastRow() < 2) return null;
     var v = sh.getDataRange().getValues();
-    var iF = v[0].indexOf('Fecha'), iN = v[0].indexOf('Tasa neta'), iT = v[0].indexOf('Tasa');
+    var iF = v[0].indexOf('Fecha'), iN = v[0].indexOf('Tasa neta'), iT = v[0].indexOf('Tasa'), iA = v[0].indexOf('USDT ARS');
     if (iF < 0 || iN < 0) return null;
-    return v.slice(1).map(function (r) { return { f: dashFecha_(r[iF]), neta: +r[iN] || 0, tasa: iT >= 0 ? +r[iT] || 0 : 0 }; })
+    return v.slice(1).map(function (r) { return { f: dashFecha_(r[iF]), neta: +r[iN] || 0, tasa: iT >= 0 ? +r[iT] || 0 : 0, usdtArs: iA >= 0 ? +r[iA] || 0 : 0 }; })
       .filter(function (x) { return x.f && x.neta > 0 && x.neta < 5; })
       .sort(function (a, b) { return a.f - b.f; });
   } catch (e) {
     logError_('dashLeerTasasNeta_', e.message || e);
     return null;
   }
+}
+
+/** Precio de mercado del USDT en pesos (columna "USDT ARS" de Tasas) vigente en f. 0 si no hay. */
+function dashUsdtArsEn_(tasas, f) {
+  var x = 0;
+  (tasas || []).forEach(function (r) { if (r.f <= f && r.usdtArs) x = r.usdtArs; });
+  return x || (tasas && tasas.length ? tasas[0].usdtArs || 0 : 0);
 }
 
 /** Tasa bruta (Bs por peso, columna "Tasa") vigente en f: la última lectura antes de f. */
@@ -300,12 +307,11 @@ function dashClientesBexo_(ahora, zona) {
  *   Arbitraje (cualquier moneda): cada VENTA deja cant × (precio de venta / precio de recompra − 1). El precio de
  *     recompra es el promedio de tus compras en esa moneda desde 7 días antes hasta 2 días después de la venta
  *     (si no hubo, el de las 6 semanas). La compra en sí no suma: su costo ya está en la venta.
- *   Remesa en Bs: el cliente pagó en pesos y vos vendiste USDT para darle sus Bs. Deja
- *     cant × (precio VES / (tasa neta × precio de recompra ARS) − 1): los USDT que comprás con sus pesos menos los que vendiste.
- *   Remesas en otras monedas (COP, PEN, USD): no hay tasa para saber cuánto pagó el cliente, así que no suman (se avisa).
+ *   Remesa: sale de cada comprobante CONTADO en pesos de Movimientos, no de las órdenes. Deja
+ *     pesos ÷ USDT ARS × (1 − tasa neta ÷ tasa), con la hoja Tasas de ese momento. Las ventas que la pagaron son caja.
  * Es una estimación: la recompra real puede ser otro día y a otro precio.
  */
-function dashGanancias_(ok, ahora, zona, desde, esRemesa, tasas, vesCli) {
+function dashGanancias_(ok, ahora, zona, desde, esRemesa, tasas, vesCli, arsCli) {
   var dia0 = function (d) { return new Date(d.getFullYear(), d.getMonth(), d.getDate()); };
   var hoy = dia0(ahora);
   var lunes = new Date(hoy.getTime() - ((hoy.getDay() + 6) % 7) * 864e5);
@@ -339,26 +345,29 @@ function dashGanancias_(ok, ahora, zona, desde, esRemesa, tasas, vesCli) {
     var d = d0(o.f);
     d.n++;
     if (o.tipo !== 'Venta') return;
-    if (esRemesa && esRemesa[o.fila]) {
-      var neta = o.mon === 'VES' && tasas && tasas.length ? dashNetaEn_(tasas, o.f) : 0, ia = compraInfo('ARS', o.f);
-      if (o.mon !== 'VES') {   // COP, PEN, USD…: el cliente recibe sus USDT a mercado − 8% → ganás 1/0,92 − 1 de lo que vendiste
-        var go = o.cant * (1 / (1 - REM_MARGEN_OTROS) - 1);
-        d.rem += go; vol(o, 'rem');
-        if (enCiclo(o)) ventas.push({ o: o, tipo: 'rem', gan: go, pc: 0, n: 0, cerca: true, neta: null });
-      } else if (neta && ia.p) {
-        var gr = o.cant * (precio(o) / (neta * ia.p) - 1);
-        vol(o, 'rem');
-        d.rem += gr;
-        if (enCiclo(o)) ventas.push({ o: o, tipo: 'rem', gan: gr, pc: ia.p, n: ia.n, cerca: ia.cerca, neta: neta });
-      } else { sinTasa += o.cant; sinTasaN++; }
-      return;
-    }
+    // Las ventas que pagaron remesas no se cuentan acá: la ganancia de la remesa sale del comprobante (Movimientos,
+    // abajo). Esas ventas son caja: cuánto USDT salió para pagar (02/12: antes se adivinaba qué venta pagó a quién).
+    if (esRemesa && esRemesa[o.fila]) return;
     var ic = compraInfo(o.mon, o.f);
     if (!ic.p) { if (enCiclo(o)) ventas.push({ o: o, tipo: 'arb', gan: null, pc: 0, n: 0, cerca: false }); return; }
     var ga = o.cant * (precio(o) / ic.p - 1);
     d[o.mon === 'UYU' ? 'uyu' : 'otros'] += ga;
     vol(o, o.mon === 'UYU' ? 'uyu' : 'otros');
     if (enCiclo(o)) ventas.push({ o: o, tipo: 'arb', gan: ga, pc: ic.p, n: ic.n, cerca: ic.cerca });
+  });
+  // Remesas ARS → VES (y a otros destinos), desde Movimientos: cada comprobante CONTADO es un trato cerrado. Entraron X
+  // pesos y le diste al cliente X × tasa neta en Bs. Ganancia = X ÷ USDT ARS − X × neta ÷ USDT VES, con los precios de
+  // mercado de la hoja Tasas de ese momento = X ÷ USDT ARS × (1 − neta ÷ tasa). No depende de que lleguen las órdenes.
+  // A COP/PEN/USD les das mercado − 8%: da casi lo mismo (1 − 0,92 = 8% contra 1 − neta ÷ tasa ≈ 7,8%).
+  var remesasMov = [];
+  (arsCli || []).forEach(function (c) {
+    if (c.f < inicio || /john ray/i.test(c.nombre)) return;
+    var tb = dashTasaEn_(tasas, c.f), neta = tasas && tasas.length ? dashNetaEn_(tasas, c.f) : 0;
+    var pa = dashUsdtArsEn_(tasas, c.f) || recompra('ARS', c.f);
+    if (!(tb > 0 && neta > 0 && pa > 0)) { sinTasaN++; sinTasa += c.ars; return; }
+    var usdt = c.ars / pa, g = usdt * (1 - neta / tb);
+    var dd = d0(c.f); dd.rem += g; dd.n++;
+    if (c.f >= desde) { volumen.rem += usdt; remesasMov.push(g); }
   });
   // Remesas VES → ARS (cruzadas): te mandan Bs a tu cuenta y les pasás Bs ÷ Tasa bruta en pesos. Esos Bs después
   // pagan remesas ARS → VES a la tasa neta sin vender USDT, así que cada Bs vale (Tasa / neta − 1) más que lo que
@@ -367,13 +376,13 @@ function dashGanancias_(ok, ahora, zona, desde, esRemesa, tasas, vesCli) {
   var cruzadas = [];
   (vesCli || []).forEach(function (c) {
     if (c.f < inicio || /john ray/i.test(c.nombre)) return;
-    var tb = c.tasa || dashTasaEn_(tasas, c.f), neta = tasas && tasas.length ? dashNetaEn_(tasas, c.f) : 0, pa = recompra('ARS', c.f);
+    var tb = c.tasa || dashTasaEn_(tasas, c.f), neta = tasas && tasas.length ? dashNetaEn_(tasas, c.f) : 0, pa = dashUsdtArsEn_(tasas, c.f) || recompra('ARS', c.f);
     if (!(tb > 0 && neta > 0 && pa > 0)) { sinTasaN++; return; }
     var pesos = c.ars / tb, g = pesos * (tb / neta - 1) / pa;
     d0(c.f).rem += g;
     if (c.f >= desde) volumen.rem += pesos / pa;
-    if (c.f >= desde) cruzadas.push({ f: Utilities.formatDate(c.f, zona, 'dd/MM'), nombre: c.nombre.replace(/^Bexo\s+/i, ''), bs: Math.round(c.ars),
-      tasa: tb, pesos: Math.round(pesos), neta: neta, gan: dashR_(g, 1) });
+    if (c.f >= desde) { cruzadas.push({ f: Utilities.formatDate(c.f, zona, 'dd/MM'), nombre: c.nombre.replace(/^Bexo\s+/i, ''), bs: Math.round(c.ars),
+      tasa: tb, pesos: Math.round(pesos), neta: neta, gan: dashR_(g, 1) }); d0(c.f).n++; }
   });
   // Para revisar a mano: las ventas que más pesan, las que dieron pérdida y las que no tenían compras cerca.
   var fv = function (v) {
@@ -438,7 +447,8 @@ function dashGanancias_(ok, ahora, zona, desde, esRemesa, tasas, vesCli) {
       return { k: k, por100: dashR_(partes[k] / volumen[k] * 100, 1), vendido: dashR_(volumen[k], 0), ganancia: dashR_(partes[k], 0) };
     }),
     cicloDesde: Utilities.formatDate(desde, zona, 'dd/MM'), cicloCompleto: dia0(desde) >= inicio,
-    sinTasa: sinTasaN ? { ordenes: sinTasaN, usdt: dashR_(sinTasa, 0) } : null,
+    sinTasa: sinTasaN ? { ordenes: sinTasaN, ars: Math.round(sinTasa) } : null,
+    remesasCiclo: { n: remesasMov.length, ganancia: dashR_(remesasMov.reduce(function (x, y) { return x + y; }, 0), 1) },
     revisar: revisar
   };
 }

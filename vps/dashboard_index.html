@@ -466,8 +466,8 @@ td.n,th.n{text-align:right}
         seg(x.otros, '--g-otr') + seg(x.rem, '--g-rem') + seg(x.uyu, '--g-uyu') +
         '<div class="x">' + (i === u.length - 1 ? 'hoy' : '<span class="dn">' + x.dia.slice(0, 2) + ' </span>' + x.f.slice(0, 2)) + '</div></div>';
     }).join('');
-    $('ganLeyenda').textContent = 'Estimado: cada venta contra tu precio de recompra de esos días; remesas con la tasa neta.' +
-      (g.sinTasa ? ' ' + g.sinTasa.ordenes + ' ventas de remesa sin tasa (COP, PEN, USD: ' + n(g.sinTasa.usdt, 0) + ' USDT) no suman.' : '');
+    $('ganLeyenda').textContent = 'Remesas: cada comprobante CONTADO de Movimientos, con la tasa neta y el mercado de la hoja Tasas de ese momento (no espera a las órdenes). UYU: cada venta contra tu precio de recompra de esos días.' +
+      (g.sinTasa ? ' ' + g.sinTasa.ordenes + ' remesas sin tasa (' + n(g.sinTasa.ars, 0) + ' ARS) no suman.' : '');
   }
 
   // ---------- Cómo van tus cuentas: cada vuelta con los USDT que te faltan y la plata que tenés para recomprarlos ----------
@@ -476,7 +476,9 @@ td.n,th.n{text-align:right}
     var c = d.cuentas, g = d.ganancias || null, mercado = d.mercado || null, card = $('cuentasCard');
     if (!c) { card.style.display = 'none'; return; }
     card.style.display = '';
-    $('cuentasDesde').textContent = 'desde ' + c.desde;
+    // Caja: sale de las órdenes, así que solo está al día hasta la última orden que llegó de cada exchange.
+    var ult = (c.ultimas || []).filter(function (x) { return x.dias < 20; });
+    $('cuentasDesde').textContent = 'caja desde ' + c.desde + (ult.length ? ' · órdenes hasta ' + ult.map(function (x) { return x.ex + ' ' + x.f; }).join(' · ') : '');
     // Con qué precio paso la plata a USDT: el que pagás vos al recomprar (promedio de tus compras del ciclo en esa
     // moneda); si no compraste en esa moneda, el mercado del radar; si no, la hoja Tasas.
     var mio = {};
@@ -539,7 +541,8 @@ td.n,th.n{text-align:right}
       '<span class="c3 ' + (queda >= 0 ? 'pos' : 'neg') + '">' + usd(queda) + '</span></div>';
     var gan = g ? g.ciclo : null, cerca = gan != null && Math.abs(queda - gan) <= Math.max(25, Math.abs(gan) * 0.25);
     $('cuentasRes').innerHTML = '<b class="' + (queda >= 0 ? 'pos' : 'neg') + '">' + usd(queda) + ' USDT</b><span>te queda del ciclo: lo que tenés en el banco más el saldo del exchange (si hoy recomprás lo que falta)' +
-      (gan != null ? '. ' + (cerca ? ICON.ok + ' Coincide con Ganancias (' + n(gan, 0) + '): las cuentas cierran.' : ICON.warn + ' Ganancias dice ' + n(gan, 0) + ': mirá "Para que dé exacto".') : '') + '</span>';
+      (gan != null ? '. ' + (cerca ? ICON.ok + ' Coincide con Ganancias (' + n(gan, 0) + '): las cuentas cierran.' : ICON.warn + ' Ganancias (de tus comprobantes) dice ' + n(gan, 0) +
+        ': la diferencia casi siempre son órdenes que todavía no llegaron. Mirá "Para que dé exacto".') : '') + '</span>';
 
     // Para que dé exacto: solo cosas que podés hacer, con el paso concreto.
     var acc = [], r = (g && g.revisar) || {};
@@ -550,7 +553,7 @@ td.n,th.n{text-align:right}
     var sm = c.sinMoneda || [];
     if (sm.length) accion(sm.length + (sm.length === 1 ? ' orden sin moneda no cuenta' : ' órdenes sin moneda no cuentan'),
       'Corré el historial P2P de OKX en el teléfono, o escribí la moneda a mano en la columna Moneda de Ordenes_P2P: ' + sm.map(function (o) { return 'fila ' + o.fila + ' (' + esc(o.ex) + ' ' + esc(o.tipo).toLowerCase() + ' ' + n(o.cant, 0) + ' USDT, ' + esc(o.f) + ')'; }).join(', ') + '.');
-    if (g && g.sinTasa) accion(g.sinTasa.ordenes + ' remesas sin tasa no suman ganancia', 'Falta la tasa neta de esos días en la hoja Tasas.');
+    if (g && g.sinTasa) accion(g.sinTasa.ordenes + ' remesas (' + n(g.sinTasa.ars, 0) + ' ARS) sin tasa no suman ganancia', 'Falta la fila de esos días en la hoja Tasas (Tasa, Tasa neta y USDT ARS).');
     if (r.lejosN) accion(r.lejosN + (r.lejosN === 1 ? ' venta sin compras' : ' ventas sin compras') + ' en su moneda',
       r.lejos.map(function (v) { return esc(v.f) + ' ' + esc(v.ex) + ' ' + v.mon + ' ' + n(v.cant, 0) + ' USDT'; }).join(', ') + ': si la recompraste con otra moneda, no hace falta nada.');
     if (r.perdidasN) accion(r.perdidasN + ' ventas dieron pérdida', r.perdidas.map(function (v) { return esc(v.f) + ' ' + esc(v.ex) + ' ' + v.mon + ' a ' + n(v.precio, 2) + ' contra ' + n(v.compra, 2); }).join(', ') + '. Si no fue así, corregí el precio en Ordenes_P2P.');
@@ -567,6 +570,8 @@ td.n,th.n{text-align:right}
       return esc(v.f) + ' · ' + esc(v.ex) + ' · ' + (v.tipo === 'rem' ? 'remesa ' : '') + v.mon + ' · ' + n(v.cant, 0) + ' USDT a ' + n(v.precio, 2) +
         (v.tipo === 'rem' ? ' · USDT en ARS a ' + n(v.compra, 0) + ' y tasa neta ' + n(v.neta, 3) : ' · contra tus compras a ' + n(v.compra, 2)) + ' → +' + n(v.gan, 1);
     }).join('<br>'));
+    var rc = g && g.remesasCiclo;
+    if (rc && rc.n) info.push('<b>Remesas ARS → VES</b> (+' + n(rc.ganancia, 0) + '): ' + rc.n + ' comprobantes CONTADO en Movimientos. Cada uno: pesos ÷ USDT ARS × (1 − tasa neta ÷ tasa), con la hoja Tasas de ese momento. Las ventas que pagaron esas remesas son caja, no ganancia.');
     var cz = r.cruzadas || [];
     if (cz.length) info.push('<b>Remesas VES → ARS</b> (+' + n(r.cruzadasSuma, 0) + '): le pasás al cliente Bs ÷ tasa bruta en pesos y esos Bs pagan remesas a la tasa neta.<br>' +
       cz.map(function (x) { return esc(x.f) + ' · ' + esc(x.nombre) + ' · ' + n(x.bs, 0) + ' Bs ÷ ' + n(x.tasa, 4) + ' = ' + n(x.pesos, 0) + ' ARS → +' + n(x.gan, 1); }).join('<br>'));

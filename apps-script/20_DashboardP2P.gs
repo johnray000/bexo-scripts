@@ -502,7 +502,8 @@ function dashboardP2P_(vivos, okxVivos, radarBybit) {
   var desdeGan = new Date(ahora.getTime() - 49 * 864e5);
   var clasifGan = desdeGan < desde ? dashClasificarRemesas_(ok, desdeGan, dashLeerClientesRemesa_(desdeGan, ahora), tasasNeta) : clasif;
   var ganancias = null;
-  try { ganancias = dashGanancias_(ok, ahora, zona, desde, clasifGan.esRemesa, tasasNeta, dashLeerClientesRemesa_(desdeGan, ahora, 'VES')); } catch (e) { logError_('dashGanancias_', e.message || e); }
+  try { ganancias = dashGanancias_(ok, ahora, zona, desde, clasifGan.esRemesa, tasasNeta, dashLeerClientesRemesa_(desdeGan, ahora, 'VES'),
+    dashLeerClientesRemesa_(desdeGan, ahora, 'ARS')); } catch (e) { logError_('dashGanancias_', e.message || e); }
   // Una sola cuenta de ganancia para toda la página: la tarjeta UYU usa la misma parte UYU que la tarjeta Ganancias.
   if (ganancias && pVenta) ganUYU = ganancias.cicloPartes.uyu * pVenta;
   var vueltas = clasif.vueltas;
