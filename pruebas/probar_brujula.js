@@ -341,6 +341,21 @@ caso('01/12: el estado de Bybit de hace 2 h no se usa: un anuncio en EUR que apa
   igual(r2.anuncios.filter((x) => x.fiat === 'EUR').length, 0, 'EUR pausado');
 });
 
+caso('02/12: si el radar anda, Bybit usa el listado público: la API dice activo pero el radar no lo ve → apagado', () => {
+  const ads = adsBybit(0.2, [{ id: '1', tipo: 'Compra', cripto: 'USDT', fiat: 'UYU', precio: 41.6, estado: 'activo' },
+    { id: '2', tipo: 'Compra', cripto: 'USDT', fiat: 'VES', precio: 1035, estado: 'activo' }]);
+  const filas = base.concat([F('Bybit', '17/11/2026 12:00', 'Compra', 'USDT', 10, 'UYU', 416, 41.6)]);
+  const fn = (radar) => {
+    return correr(filas, {}, ads, '\nvar __r = ' + JSON.stringify(radar) + ';\nvar __d = dashboardP2P_; dashboardP2P_ = function (a, b) { return __d(a, b, __r); };');
+  };
+  const r = fn({});
+  const c = fila(r, 'Bybit', 'Compra', 'USDT').filter((x) => !x.fiat)[0];
+  igual([c.estado, c.accion], ['pausado', 'Pausado'], 'UYU apagado por el radar');
+  igual(r.anuncios.filter((x) => x.fiat === 'VES').length, 0, 'VES no sale');
+  const r2 = fn({ 'Compra|USDT|VES': { visible: true, precio: 1040, puesto: 2, total: 9, mejor: 1050, haceMin: 1 } });
+  igual(r2.anuncios.filter((x) => x.fiat === 'VES').map((x) => [x.ex, x.precio, x.puesto]), [['Bybit', 1040, 2]], 'VES visible en el radar');
+});
+
 let bien = 0;
 casos.forEach(([nombre, f]) => {
   try { f(); bien++; console.log('BIEN', nombre); } catch (e) { console.log('MAL ', nombre, '\n     ', e.message); }
