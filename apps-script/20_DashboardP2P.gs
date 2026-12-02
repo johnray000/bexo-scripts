@@ -457,7 +457,7 @@ function dashboardP2P_(vivos, okxVivos, radarBybit) {
   });
   var atrasadas = subidas.filter(function (x) { return x.atrasada; });
   atrasadas.forEach(function (x) {
-    avisos.push({ nivel: 'bad', texto: x.fuente + ': ' + (x.hace === null ? 'nunca llegó una subida de órdenes.' :
+    avisos.push({ nivel: 'bad', de: 'subida', ex: x.fuente, texto: x.fuente + ': ' + (x.hace === null ? 'nunca llegó una subida de órdenes.' :
       'la última subida de órdenes fue hace ' + (x.hace < 48 ? Math.round(x.hace) + ' h' : Math.round(x.hace / 24) + ' días') + ' (' + x.cuando +
       '). Lo que hiciste después no está en ningún número.') });
   });
@@ -465,7 +465,7 @@ function dashboardP2P_(vivos, okxVivos, radarBybit) {
     // Si la subida de ese exchange llegó hace poco, una orden vieja quiere decir que no operaste ahí: no es aviso.
     var sub = subidas.filter(function (x) { return x.fuente === c.ex; })[0];
     if (c.horas !== null && c.horas < 48 && sub && sub.hace !== null && sub.hace <= 5) return;   // más de 2 días: avisa igual
-    if (c.horas === null || c.horas >= 24) avisos.push({ nivel: 'warn', texto: c.ex + ': ' + (c.horas === null ? 'sin órdenes cargadas.' : 'la última orden cargada es de hace ' + c.horas + ' h.') });
+    if (c.horas === null || c.horas >= 24) avisos.push({ nivel: 'warn', de: 'orden', ex: c.ex, texto: c.ex + ': ' + (c.horas === null ? 'sin órdenes cargadas.' : 'la última orden cargada es de hace ' + c.horas + ' h.') });
   });
 
   // Faltan órdenes: remesas de hace más de 2 h sin ninguna venta en Bs después (el teléfono no subió). Va arriba, en rojo.
@@ -474,11 +474,11 @@ function dashboardP2P_(vivos, okxVivos, radarBybit) {
     if (fo) {
       var subTxt = subidas.filter(function (x) { return x.fuente === 'Binance' || x.fuente === 'Bybit'; })
         .map(function (x) { return x.fuente + ' ' + (x.cuando || 'nunca'); }).join(', ');
-      avisos.unshift({ nivel: 'bad', arriba: true, texto: 'Faltan órdenes: ' + fo.n + (fo.n === 1 ? ' remesa' : ' remesas') + ' desde las ' +
+      avisos.unshift({ nivel: 'bad', arriba: true, de: 'faltan', texto: 'Faltan órdenes: ' + fo.n + (fo.n === 1 ? ' remesa' : ' remesas') + ' desde las ' +
         Utilities.formatDate(fo.desde, zona, 'dd/MM HH:mm') + ' (' + fo.nombres.join(', ') + (fo.n > fo.nombres.length ? '…' : '') + ', ' +
         Math.round(fo.ars).toLocaleString('es-AR') + ' ARS) y no llegó ninguna venta en Bs después' +
         (fo.ultimaVes ? ' (la última es del ' + Utilities.formatDate(fo.ultimaVes, zona, 'dd/MM HH:mm') + ')' : '') +
-        '. Las ganancias de hoy dan de menos. Tocá "Actualizar ahora" o corré subir.sh en el teléfono. Última subida: ' + subTxt + '.' });
+        '. Última subida: ' + subTxt + '.' });
     }
   } catch (e) { logError_('dashFaltanOrdenes_', e.message || e); }
 
@@ -502,16 +502,26 @@ function dashboardP2P_(vivos, okxVivos, radarBybit) {
   var desdeGan = new Date(ahora.getTime() - 49 * 864e5);
   var clasifGan = desdeGan < desde ? dashClasificarRemesas_(ok, desdeGan, dashLeerClientesRemesa_(desdeGan, ahora), tasasNeta) : clasif;
   var ganancias = null;
+  var arsCli = dashLeerClientesRemesa_(desdeGan, ahora, 'ARS');
   try { ganancias = dashGanancias_(ok, ahora, zona, desde, clasifGan.esRemesa, tasasNeta, dashLeerClientesRemesa_(desdeGan, ahora, 'VES'),
-    dashLeerClientesRemesa_(desdeGan, ahora, 'ARS')); } catch (e) { logError_('dashGanancias_', e.message || e); }
+    arsCli); } catch (e) { logError_('dashGanancias_', e.message || e); }
+  // Estado de los datos: de dónde sale cada número y hasta cuándo está al día.
+  var datos = (function () {
+    var rem = (arsCli || []).filter(function (c) { return c.f >= desde && !/john ray/i.test(c.nombre); });
+    var ult = rem.reduce(function (mx, c) { return !mx || c.f > mx ? c.f : mx; }, null);
+    var tas = tasasNeta && tasasNeta.length ? tasasNeta[tasasNeta.length - 1].f : null;
+    return { remesas: rem.length, anotadas: rem.filter(function (c) { return c.gan != null; }).length,
+             ultimaRemesa: ult ? Utilities.formatDate(ult, zona, 'dd/MM HH:mm') : '',
+             tasas: tas ? Utilities.formatDate(tas, zona, 'dd/MM HH:mm') : '', tasasHoras: tas ? Math.round((ahora - tas) / 36e5) : null };
+  })();
   // Una sola cuenta de ganancia para toda la página: la tarjeta UYU usa la misma parte UYU que la tarjeta Ganancias.
   if (ganancias && pVenta) ganUYU = ganancias.cicloPartes.uyu * pVenta;
   var vueltas = clasif.vueltas;
   if (clasif.aviso) avisos.push({ nivel: 'warn', texto: clasif.aviso });
-  if (errMovs) avisos.push({ nivel: 'bad', texto: 'No pude leer Movs UY: ' + errMovs });
+  if (errMovs) avisos.push({ nivel: 'bad', de: 'movsuy', texto: 'No pude leer Movs UY: ' + errMovs });
   else if (ultMov) {
     var dm = Math.round((ahora - ultMov) / 864e5);
-    if (dm >= 3) avisos.push({ nivel: 'warn', texto: 'Movs UY tiene depósitos hasta hace ' + dm + ' días: cupos y conciliación pueden estar atrasados.' });
+    if (dm >= 3) avisos.push({ nivel: 'warn', de: 'movsuy', texto: 'Movs UY tiene depósitos hasta hace ' + dm + ' días: cupos y conciliación pueden estar atrasados.' });
   }
   if (!CONFIG.DASH_CICLO_DESDE) avisos.push({ nivel: 'warn', texto: 'Sin fecha de inicio de ciclo (DASH_CICLO_DESDE): uso los últimos 14 días.' });
   if (!avisos.length) avisos.push({ nivel: 'ok', texto: 'Todo cargado al día.' });
@@ -566,6 +576,7 @@ function dashboardP2P_(vivos, okxVivos, radarBybit) {
                mon: o.mon, monto: dashR_(o.monto), precio: dashR_(o.precio, 3), estado: o.estado, supuesto: !!o.supuesto };
     }),
     movsHasta: ultMov ? Utilities.formatDate(ultMov, zona, 'dd/MM') : '',
+    datos: datos,
     avisos: avisos
   };
   // Revisión de los datos (22_RevisionBrujula.gs): no se muestra en la página, la lee Claude cuando algo falla.

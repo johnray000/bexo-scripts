@@ -127,7 +127,15 @@ td.n,th.n{text-align:right}
 .par{color:var(--mut);font-size:12.5px}
 .anu-sub{display:flex;gap:10px;flex-wrap:wrap;margin-top:3px;padding-left:22px}
 .ult{font-size:11px;color:var(--mut)}
-.cargadas{font-size:11.5px;color:var(--mut);margin:-4px 0 10px}
+.estado{margin:0 0 14px;padding:0}.estado.bad{border-color:var(--bad);background:#24141a}.estado.warn{border-color:#5a4a1c}
+.estado>details>summary{list-style:none;cursor:pointer;display:flex;gap:10px;align-items:flex-start;padding:12px 16px;font-size:14px;line-height:1.45}
+.estado>details>summary::-webkit-details-marker{display:none}.estado>details>summary svg{flex:none;margin-top:3px}
+.estado>details>summary .mas{margin-left:auto;color:var(--mut);font-size:12px;white-space:nowrap;padding-left:8px}
+.estado>details[open]>summary .mas .a{display:none}.estado>details:not([open])>summary .mas .c{display:none}
+.ed-filas{padding:0 16px 12px}.ed{display:grid;grid-template-columns:18px 130px 1fr;gap:4px 10px;padding:9px 0;border-top:1px solid #1d2430;font-size:13px;line-height:1.45}
+.ed svg{margin-top:2px}.ed .q{font-weight:600}.ed .d{color:var(--mut)}.ed .d b{color:var(--tx);font-weight:600}.ed .h{grid-column:3;color:var(--tx)}.ed .h code{font-size:12px}
+.ed.bad .h{color:#ffd7d5}
+@media (max-width:560px){.ed{grid-template-columns:18px 1fr}.ed .d,.ed .h{grid-column:2}.estado>details>summary{padding:11px 13px}.ed-filas{padding:0 13px 10px}}
 .rueda td.pos{color:var(--ok)}.rueda td.neg{color:var(--bad)}
 @media (max-width:700px){.rueda th:nth-child(n+5),.rueda td:nth-child(n+5){display:none}.rueda th,.rueda td{padding:7px 4px}}
 .hm-c{aspect-ratio:auto;height:24px}
@@ -144,7 +152,6 @@ td.n,th.n{text-align:right}
 .cu-tabla .det{padding:0 11px 10px;font-size:12px;color:var(--mut)}.cu-tabla .det .v1{color:var(--tx);margin-top:6px}.cu-tabla .det .mut{color:var(--mut)}
 .cu-tabla .det .ln{display:flex;justify-content:space-between;gap:10px;padding-left:12px;font-variant-numeric:tabular-nums}
 .apel{margin-top:12px;padding:8px 11px;border-radius:8px;background:#0f141b;font-size:12.5px;color:var(--mut)}.apel b{color:#e3b341}
-.alarma{display:flex;gap:10px;align-items:flex-start;background:#3a1418;border:1px solid var(--bad);color:#ffd7d5;border-radius:10px;padding:11px 14px;margin:0 0 12px;font-size:14px;line-height:1.45}.alarma svg{flex:none;margin-top:2px}
 .chk-t{font-size:12px;color:var(--mut);text-transform:uppercase;letter-spacing:.04em;margin:14px 0 6px}
 .acc{list-style:none;margin:0;padding:0}.acc li{padding:7px 0 7px 22px;border-top:1px solid var(--line);position:relative;font-size:13px}.acc li:first-child{border-top:0}
 .acc li:before{content:"";position:absolute;left:4px;top:13px;width:8px;height:8px;border-radius:50%;background:var(--warn)}
@@ -253,7 +260,7 @@ td.n,th.n{text-align:right}
     <div class="live" id="live"><span class="dot"></span><span id="liveTxt">Cargando…</span></div>
   </div>
 
-  <div id="alarma"></div>
+  <div class="card estado" id="estadoCard"><details id="estadoDet"><summary id="estadoRes"></summary><div class="ed-filas" id="estadoFilas"></div></details></div>
 
   <div class="tareas">
   <div class="tarea" id="bitget" hidden>
@@ -306,7 +313,6 @@ td.n,th.n{text-align:right}
   <div class="card" style="margin-bottom:14px">
     <h2>Qué anuncio mover ahora <span>se recalcula cada 10 min</span></h2>
     <div class="why" id="situacion" hidden></div>
-    <div class="cargadas" id="cargadas"></div>
     <div class="tbl-wrap">
     <table class="recs">
       <tbody id="recs"></tbody>
@@ -387,10 +393,6 @@ td.n,th.n{text-align:right}
     <div class="note" style="margin-top:8px">Si alguna no coincide con lo que hiciste, no confíes en el resto: avisá.</div>
   </div>
 
-  <div class="card">
-    <h2>Datos faltantes</h2>
-    <div id="avisos"></div>
-  </div>
 
   <div class="foot">Se lee solo de Ordenes_P2P y Movs UY. Los números se recalculan cada 10 min.</div>
 </div>
@@ -470,6 +472,65 @@ td.n,th.n{text-align:right}
       (g.sinTasa ? ' ' + g.sinTasa.ordenes + ' remesas sin tasa (' + n(g.sinTasa.ars, 0) + ' ARS) no suman.' : '');
   }
 
+  // ---------- Estado de los datos: de dónde sale cada número y hasta cuándo está al día (una sola tarjeta, arriba) ----------
+  function pintarEstado(d) {
+    var avs = (d.avisos || []).filter(function (a) { return a.texto !== 'Todo cargado al día.'; });
+    var usados = [];
+    var tomar = function (f) { var l = avs.filter(f); usados = usados.concat(l); return l; };
+    var peor = function (l, base) { return l.some(function (a) { return a.nivel === 'bad'; }) ? 'bad' : l.some(function (a) { return a.nivel === 'warn'; }) ? 'warn' : base || 'ok'; };
+    var filas = [], malos = [];
+    var fila = function (nivel, que, det, hacer) {
+      if (nivel !== 'ok') malos.push({ nivel: nivel, que: que });
+      filas.push('<div class="ed ' + nivel + '">' + ICON[nivel] + '<span class="q">' + que + '</span><span class="d">' + det + '</span>' + (hacer ? '<span class="h">' + hacer + '</span>' : '') + '</div>');
+    };
+    var subir = 'Corré <code>sh ~/bexo-scripts/telefono/subir.sh</code> en el teléfono, o tocá "Actualizar ahora".';
+    var dijo = false;   // "mientras tanto" una sola vez
+    var mientras = function () { if (dijo) return ''; dijo = true; return ' Mientras tanto la ganancia de remesas sí está al día (sale de Movimientos); la de UYU y la caja dan de menos.'; };
+    var may = function (t) { return t.charAt(0).toUpperCase() + t.slice(1); };
+    var dt = d.datos || {};
+    // Remesas: la ganancia sale de los CONTADO de Movimientos, no de las órdenes.
+    fila('ok', 'Remesas', dt.remesas ? '<b>' + dt.remesas + '</b> CONTADO en el ciclo, la última el ' + esc(dt.ultimaRemesa) + '. ' +
+      (dt.anotadas >= dt.remesas ? 'Todas con su ganancia anotada en la fila.' : dt.anotadas + ' con la ganancia anotada en la fila; las demás se anotan solas en la próxima hora.') +
+      ' La ganancia de remesas sale de acá: no espera a las órdenes.' : 'Sin remesas CONTADO en el ciclo.');
+    // Tasas: con la de ese momento se anota cada remesa.
+    if (dt.tasas) fila(dt.tasasHoras > 24 ? 'warn' : 'ok', 'Tasas', 'Última lectura ' + esc(dt.tasas) + '.',
+      dt.tasasHoras > 24 ? 'Las remesas nuevas se anotan con esa tasa. En el editor de la planilla corré <code>registrarTasaP2P</code>.' : '');
+    // Órdenes de cada exchange: cuándo llegó la última subida y la última orden.
+    var faltan = tomar(function (a) { return a.de === 'faltan'; });
+    faltan.forEach(function (a) { fila('bad', 'Faltan órdenes', esc(may(a.texto.replace(/^Faltan órdenes:\s*/, ''))), subir + mientras()); });
+    var sub = d.subidas || [], carg = d.cargadas || [];
+    ['Binance', 'Bybit', 'OKX'].forEach(function (ex) {
+      var s1 = sub.filter(function (x) { return x.fuente === ex; })[0], app = sub.filter(function (x) { return x.fuente === ex + ' app'; })[0];
+      var c1 = carg.filter(function (x) { return x.ex === ex; })[0];
+      var l = tomar(function (a) { return (a.de === 'subida' || a.de === 'orden') && a.ex === ex; });
+      var nivel = peor(l);
+      var det = 'Subida ' + (s1 && s1.cuando ? esc(s1.cuando) : '—') + (app && app.cuando ? ' (app ' + esc(app.cuando) + ')' : '') +
+        ' · última orden ' + (c1 && c1.hasta ? esc(c1.hasta) : '—') + '.';
+      var hacer = nivel === 'ok' ? '' : l.map(function (a) { return esc(may(a.texto.replace(new RegExp('^' + ex + ':\\s*'), ''))); }).join(' ') + ' ' +
+        (ex === 'OKX' ? 'OKX la trae la planilla cada 4 h; las órdenes con moneda salen del historial P2P del teléfono.' : subir) + (nivel === 'bad' ? mientras() : '');
+      fila(nivel, 'Órdenes ' + ex, det, hacer);
+    });
+    // Precios en vivo y mercado.
+    var bz = (d.servidor || {}).binance;
+    if (bz && bz.grupos !== undefined) fila(bz.encontrados ? 'ok' : 'warn', 'Precios en vivo', bz.error && !bz.encontrados ? 'Binance: ' + esc(bz.error) :
+      'Binance' + (bz.usuario ? ' (' + esc(bz.usuario) + ')' : '') + ': ' + bz.encontrados + ' anuncios tuyos en el listado.' + (bz.error ? ' ' + esc(bz.error) : ''),
+      bz.encontrados ? '' : 'Sin esto, "Qué anuncio mover" usa el precio de tu última orden.');
+    fila('ok', 'Mercado', d.mercado ? 'Precios de mercado del radar.' : 'Sin radar: los precios de mercado salen de la hoja Tasas.');
+    var mu = tomar(function (a) { return a.de === 'movsuy'; });
+    fila(peor(mu), 'Movs UY', 'Depósitos hasta el ' + (d.movsHasta ? esc(d.movsHasta) : '—') + '.', mu.map(function (a) { return esc(a.texto); }).join(' '));
+    // Lo que no es de ninguna fuente de arriba.
+    avs.filter(function (a) { return usados.indexOf(a) < 0; }).forEach(function (a) { fila(a.nivel === 'ok' ? 'ok' : a.nivel, 'Otro', esc(a.texto)); });
+
+    var nivel = peor(malos);
+    $('estadoCard').className = 'card estado ' + (nivel === 'ok' ? '' : nivel);
+    $('estadoRes').innerHTML = ICON[nivel] + '<span><b>Estado de los datos</b> · ' + (malos.length ? 'revisá ' + malos.map(function (m) { return m.que; }).join(', ') : 'todo al día') +
+      '</span><span class="mas"><span class="a">ver</span><span class="c">cerrar</span></span>';
+    $('estadoFilas').innerHTML = filas.join('');
+    var det = $('estadoDet');
+    if (nivel === 'bad' && !det.dataset.tocado) det.open = true;
+    if (!det.dataset.escucha) { det.dataset.escucha = '1'; det.addEventListener('toggle', function () { det.dataset.tocado = '1'; }); }
+  }
+
   // ---------- Cómo van tus cuentas: cada vuelta con los USDT que te faltan y la plata que tenés para recomprarlos ----------
   // Une "Cómo va cada vuelta" (USDT) con la balanza (pesos, Bs, UYU): lo que te queda = plata en USDT − USDT que faltan.
   function pintarCuentas(d) {
@@ -547,9 +608,6 @@ td.n,th.n{text-align:right}
     // Para que dé exacto: solo cosas que podés hacer, con el paso concreto.
     var acc = [], r = (g && g.revisar) || {};
     var accion = function (titulo, paso) { acc.push('<li><b>' + titulo + '</b><span>' + paso + '</span></li>'); };
-    (d.subidas || []).filter(function (x) { return x.atrasada; }).forEach(function (x) {
-      accion(esc(x.fuente) + ': no llegan órdenes desde ' + (x.cuando || 'hace días'), 'Corré <code>sh ~/bexo-scripts/telefono/subir.sh</code> en el teléfono.');
-    });
     var sm = c.sinMoneda || [];
     if (sm.length) accion(sm.length + (sm.length === 1 ? ' orden sin moneda no cuenta' : ' órdenes sin moneda no cuentan'),
       'Corré el historial P2P de OKX en el teléfono, o escribí la moneda a mano en la columna Moneda de Ordenes_P2P: ' + sm.map(function (o) { return 'fila ' + o.fila + ' (' + esc(o.ex) + ' ' + esc(o.tipo).toLowerCase() + ' ' + n(o.cant, 0) + ' USDT, ' + esc(o.f) + ')'; }).join(', ') + '.');
@@ -705,15 +763,6 @@ td.n,th.n{text-align:right}
       (pend > c.limitePendiente ? 'Prioridad: <b>comprar</b>, no bajar la venta.'
         : pend < 50 ? 'Vas parejo: podés <b>vender más</b>.' : 'Dentro de lo normal.');
 
-    // Cuándo llegó cada subida de órdenes. Si una está atrasada, se dice en rojo: los números no la incluyen.
-    var sub = d.subidas || [];
-    var malas = sub.filter(function (x) { return x.atrasada; });
-    $('cargadas').innerHTML = (malas.length ? '<div class="bad" style="font-weight:600;margin-bottom:4px">⚠ No confíes en estos números: ' +
-        malas.map(function (x) { return esc(x.fuente) + ' no sube órdenes desde ' + (x.cuando || 'nunca'); }).join(' · ') + '.</div>' : '') +
-      'Última subida de órdenes: ' + (sub.length ? sub.map(function (x) {
-        return '<span class="' + (x.atrasada ? 'bad' : '') + '">' + esc(x.fuente) + ' ' + (x.cuando || '—') + '</span>';
-      }).join(' · ') : (d.cargadas || []).map(function (c) { return esc(c.ex) + ' ' + (c.hasta || '—'); }).join(' · ')) +
-      '. Se suben cada 4 h: lo que hiciste después todavía no cuenta.';
     var ru = d.rueda || { lista: [] };
     $('rueda').innerHTML = ru.lista.map(function (m) {
       return '<tr><td><b>' + esc(m.mon) + '</b> <span class="note">' + m.ordenes + ' órd.</span></td><td class="n">' + n(m.entro, 2) + '</td><td class="n">' + n(m.salio, 2) +
@@ -807,19 +856,7 @@ td.n,th.n{text-align:right}
         '</td><td class="n">' + (o.precio ? n(o.precio, 2) : '—') + '</td></tr>';
     }).join('') || '<tr><td colspan="5" class="empty">Sin órdenes.</td></tr>';
     var bz = (d.servidor || {}).binance;
-    var avs = (d.avisos || []).slice();
-    if (bz && bz.grupos !== undefined) avs.unshift(bz.error && !bz.encontrados
-      ? { nivel: 'warn', texto: 'Precios en vivo de Binance: ' + bz.error }
-      : { nivel: bz.encontrados ? 'ok' : 'warn', texto: 'Precios en vivo de Binance' + (bz.usuario ? ' (usuario ' + bz.usuario + ')' : '') + ': ' +
-          bz.encontrados + ' anuncios tuyos visibles en el listado.' + (bz.error ? ' ' + bz.error : '') });
-    if (avs.some(function (a) { return a.nivel !== 'ok'; })) avs = avs.filter(function (a) { return a.texto !== 'Todo cargado al día.'; });
-    // Lo grave (faltan órdenes, subidas atrasadas) va también arriba de todo, en rojo.
-    $('alarma').innerHTML = avs.filter(function (a) { return a.nivel === 'bad'; }).map(function (a) {
-      return '<div class="alarma">' + ICON.bad + '<div>' + esc(a.texto) + '</div></div>';
-    }).join('');
-    $('avisos').innerHTML = avs.map(function (a) {
-      return '<div class="alert">' + (ICON[a.nivel] || ICON.warn) + '<div>' + esc(a.texto) + '</div></div>';
-    }).join('');
+    pintarEstado(d);
 
     var srv = d.servidor || {};
     var edad = srv.hora ? (Date.now() / 1000 - srv.hora) / 60 : 999;
