@@ -41,7 +41,7 @@ Lo que nunca hace solo: tocar **Realizar Orden** ni liberar (eso pide tu huella)
 de la fila: **Bs**, **Tasa neta**, **Tasa mercado**, **USDT ARS** y **Ganancia USDT**, con la hoja Tasas del momento en que
 se mandó la orden (`25_Tratos.gs`). Una vez escrito no cambia. La Brújula suma la ganancia de remesas desde ahí: no
 depende de que lleguen las órdenes de los exchanges. Si corregís la Tasa neta a mano, borrá la Ganancia USDT de esa
-fila y se recalcula. Para hacerlo ya: `fijarTratosYa()` en el editor.
+fila y se recalcula. Para hacerlo ya: `fijarTratosYa` (25_Tratos.gs) en el editor.
 
 ## 2. Qué tiene que estar andando en el teléfono
 
