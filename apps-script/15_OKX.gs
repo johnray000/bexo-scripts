@@ -239,6 +239,12 @@ function traerMovimientosOKX() {
           entra = d >= -60000 && d <= (m.type === '116' ? 3 * 60000 : 3 * 3600 * 1000);
           if (m.type === '117' && f[C_['Estado']] === 'Cancelada') entra = false;
         }
+        // Una venta en apelación se cancela días después (la de 4.500 UYU del 27/11 quedó "En apelación" para
+        // siempre porque solo se buscaba hasta 3 h): la devolución de los USDT la cierra hasta 30 días después.
+        if (m.type === '118' && f[C_['Estado']] === 'En apelación') {
+          d = ts - new Date(f[C_['Creada']]).getTime();
+          entra = d >= 0 && d <= 30 * 864e5;
+        }
         if (entra && Math.abs(d) < dif) { dif = Math.abs(d); mejor = f; }
       });
       if (m.type === '118') {
