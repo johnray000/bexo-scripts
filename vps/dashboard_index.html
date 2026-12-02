@@ -144,6 +144,7 @@ td.n,th.n{text-align:right}
 .cu-tabla .det{padding:0 11px 10px;font-size:12px;color:var(--mut)}.cu-tabla .det .v1{color:var(--tx);margin-top:6px}.cu-tabla .det .mut{color:var(--mut)}
 .cu-tabla .det .ln{display:flex;justify-content:space-between;gap:10px;padding-left:12px;font-variant-numeric:tabular-nums}
 .apel{margin-top:12px;padding:8px 11px;border-radius:8px;background:#0f141b;font-size:12.5px;color:var(--mut)}.apel b{color:#e3b341}
+.alarma{display:flex;gap:10px;align-items:flex-start;background:#3a1418;border:1px solid var(--bad);color:#ffd7d5;border-radius:10px;padding:11px 14px;margin:0 0 12px;font-size:14px;line-height:1.45}.alarma svg{flex:none;margin-top:2px}
 .chk-t{font-size:12px;color:var(--mut);text-transform:uppercase;letter-spacing:.04em;margin:14px 0 6px}
 .acc{list-style:none;margin:0;padding:0}.acc li{padding:7px 0 7px 22px;border-top:1px solid var(--line);position:relative;font-size:13px}.acc li:first-child{border-top:0}
 .acc li:before{content:"";position:absolute;left:4px;top:13px;width:8px;height:8px;border-radius:50%;background:var(--warn)}
@@ -251,6 +252,8 @@ td.n,th.n{text-align:right}
     <button class="chip" id="btnAct" type="button">Actualizar ahora</button>
     <div class="live" id="live"><span class="dot"></span><span id="liveTxt">Cargando…</span></div>
   </div>
+
+  <div id="alarma"></div>
 
   <div class="tareas">
   <div class="tarea" id="bitget" hidden>
@@ -805,6 +808,10 @@ td.n,th.n{text-align:right}
       : { nivel: bz.encontrados ? 'ok' : 'warn', texto: 'Precios en vivo de Binance' + (bz.usuario ? ' (usuario ' + bz.usuario + ')' : '') + ': ' +
           bz.encontrados + ' anuncios tuyos visibles en el listado.' + (bz.error ? ' ' + bz.error : '') });
     if (avs.some(function (a) { return a.nivel !== 'ok'; })) avs = avs.filter(function (a) { return a.texto !== 'Todo cargado al día.'; });
+    // Lo grave (faltan órdenes, subidas atrasadas) va también arriba de todo, en rojo.
+    $('alarma').innerHTML = avs.filter(function (a) { return a.nivel === 'bad'; }).map(function (a) {
+      return '<div class="alarma">' + ICON.bad + '<div>' + esc(a.texto) + '</div></div>';
+    }).join('');
     $('avisos').innerHTML = avs.map(function (a) {
       return '<div class="alert">' + (ICON[a.nivel] || ICON.warn) + '<div>' + esc(a.texto) + '</div></div>';
     }).join('');
