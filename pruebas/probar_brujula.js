@@ -356,6 +356,16 @@ caso('02/12: si el radar anda, Bybit usa el listado público: la API dice activo
   igual(r2.anuncios.filter((x) => x.fiat === 'VES').map((x) => [x.ex, x.precio, x.puesto]), [['Bybit', 1040, 2]], 'VES visible en el radar');
 });
 
+caso('02/12: remesas de hace más de 2 h sin ninguna venta en Bs después → alarma roja "Faltan órdenes"', () => {
+  const filas = base.concat([F('Bybit', '17/11/2026 08:00', 'Venta', 'USDT', 20, 'VES', 22000, 1100)]);
+  const movs = (lista) => `\nfunction dashLeerClientesRemesa_() { return ${JSON.stringify(lista)}.map(function (c) { return { f: dashFecha_(c.f), ars: c.ars, nombre: c.nombre, fila: 2, tasa: 0 }; }); }`;
+  const r = correr(filas, {}, {}, movs([{ f: '17/11/2026 15:00', ars: 160000, nombre: 'Bexo Carlos' }, { f: '17/11/2026 16:00', ars: 30000, nombre: 'Bexo Gus' }]));
+  const a = r.avisos.filter((x) => x.nivel === 'bad' && /Faltan órdenes/.test(x.texto));
+  igual(a.length === 1 && /2 remesas desde las 17\/11 15:00/.test(a[0].texto) && /190.000 ARS/.test(a[0].texto), true, a.map((x) => x.texto).join(' | '));
+  const r2 = correr(filas.concat([F('Bybit', '17/11/2026 19:00', 'Venta', 'USDT', 20, 'VES', 22000, 1100)]), {}, {}, movs([{ f: '17/11/2026 15:00', ars: 160000, nombre: 'Bexo Carlos' }]));
+  igual(r2.avisos.some((x) => /Faltan órdenes/.test(x.texto)), false, 'con la venta en Bs no hay alarma');
+});
+
 let bien = 0;
 casos.forEach(([nombre, f]) => {
   try { f(); bien++; console.log('BIEN', nombre); } catch (e) { console.log('MAL ', nombre, '\n     ', e.message); }

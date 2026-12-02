@@ -464,9 +464,23 @@ function dashboardP2P_(vivos, okxVivos, radarBybit) {
   cargadas.forEach(function (c) {
     // Si la subida de ese exchange llegó hace poco, una orden vieja quiere decir que no operaste ahí: no es aviso.
     var sub = subidas.filter(function (x) { return x.fuente === c.ex; })[0];
-    if (c.horas !== null && sub && sub.hace !== null && sub.hace <= 5) return;
+    if (c.horas !== null && c.horas < 48 && sub && sub.hace !== null && sub.hace <= 5) return;   // más de 2 días: avisa igual
     if (c.horas === null || c.horas >= 24) avisos.push({ nivel: 'warn', texto: c.ex + ': ' + (c.horas === null ? 'sin órdenes cargadas.' : 'la última orden cargada es de hace ' + c.horas + ' h.') });
   });
+
+  // Faltan órdenes: remesas de hace más de 2 h sin ninguna venta en Bs después (el teléfono no subió). Va arriba, en rojo.
+  try {
+    var fo = dashFaltanOrdenes_(ok, ahora);
+    if (fo) {
+      var subTxt = subidas.filter(function (x) { return x.fuente === 'Binance' || x.fuente === 'Bybit'; })
+        .map(function (x) { return x.fuente + ' ' + (x.cuando || 'nunca'); }).join(', ');
+      avisos.unshift({ nivel: 'bad', arriba: true, texto: 'Faltan órdenes: ' + fo.n + (fo.n === 1 ? ' remesa' : ' remesas') + ' desde las ' +
+        Utilities.formatDate(fo.desde, zona, 'dd/MM HH:mm') + ' (' + fo.nombres.join(', ') + (fo.n > fo.nombres.length ? '…' : '') + ', ' +
+        Math.round(fo.ars).toLocaleString('es-AR') + ' ARS) y no llegó ninguna venta en Bs después' +
+        (fo.ultimaVes ? ' (la última es del ' + Utilities.formatDate(fo.ultimaVes, zona, 'dd/MM HH:mm') + ')' : '') +
+        '. Las ganancias de hoy dan de menos. Tocá "Actualizar ahora" o corré subir.sh en el teléfono. Última subida: ' + subTxt + '.' });
+    }
+  } catch (e) { logError_('dashFaltanOrdenes_', e.message || e); }
 
   // Balance de toda la rueda desde el inicio del ciclo: USDT/USDC que entraron y salieron por cada moneda.
   var rueda = {};

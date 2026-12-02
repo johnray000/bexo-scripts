@@ -541,3 +541,21 @@ function dashCuentas_(ords, ok, ahora, zona, desde, tasas, pUYU) {
     })
   };
 }
+
+/**
+ * Alarma "faltan órdenes" (02/12): entraron remesas en Movimientos hace más de 2 h y después no llegó ninguna venta en Bs
+ * de ningún exchange, y la última venta en Bs cargada tiene más de 4 h. Casi seguro el teléfono no subió las órdenes
+ * (o pagaste esas remesas con Bs que ya tenías). null si está todo bien o no se puede leer Movimientos.
+ */
+function dashFaltanOrdenes_(ok, ahora) {
+  var cli = dashLeerClientesRemesa_(new Date(ahora.getTime() - 2 * 864e5), ahora);
+  if (!cli) return null;
+  var ultVes = ok.filter(function (o) { return o.mon === 'VES' && o.tipo === 'Venta'; }).reduce(function (m, o) { return !m || o.f > m ? o.f : m; }, null);
+  if (ultVes && ahora - ultVes < 4 * 36e5) return null;
+  var sin = cli.filter(function (c) {
+    return !/john ray/i.test(c.nombre) && ahora - c.f > 2 * 36e5 && ahora - c.f < 2 * 864e5 && (!ultVes || c.f > ultVes);
+  }).sort(function (a, b) { return a.f - b.f; });
+  if (!sin.length) return null;
+  return { n: sin.length, ars: Math.round(sin.reduce(function (s, c) { return s + c.ars; }, 0)), desde: sin[0].f, ultimaVes: ultVes,
+           nombres: sin.slice(0, 4).map(function (c) { return c.nombre.replace(/^Bexo\s+/i, ''); }) };
+}
