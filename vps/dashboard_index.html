@@ -495,8 +495,6 @@ td.n,th.n{text-align:right}
     if (dt.tasas) fila(dt.tasasHoras > 24 ? 'warn' : 'ok', 'Tasas', 'Última lectura ' + esc(dt.tasas) + '.',
       dt.tasasHoras > 24 ? 'Las remesas nuevas se calculan con esa tasa. En el editor de la planilla corré <code>registrarTasaP2P</code> (9_P2P.gs).' : '');
     // Órdenes de cada exchange: cuándo llegó la última subida y la última orden.
-    var faltan = tomar(function (a) { return a.de === 'faltan'; });
-    faltan.forEach(function (a) { fila('bad', 'Faltan órdenes', esc(may(a.texto.replace(/^Faltan órdenes:\s*/, ''))), subir + mientras()); });
     var sub = d.subidas || [], carg = d.cargadas || [];
     ['Binance', 'Bybit', 'OKX'].forEach(function (ex) {
       var s1 = sub.filter(function (x) { return x.fuente === ex; })[0], app = sub.filter(function (x) { return x.fuente === ex + ' app'; })[0];
