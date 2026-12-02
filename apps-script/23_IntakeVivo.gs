@@ -328,8 +328,9 @@ function medirIntake_(filas, dias, ahora) {
     });
     // cálculos: los que hiciste vos y el bot no, o con otro número (±3 %). Cada uno es un caso para las pruebas.
     if (tuCalculo) {
-      var sugerido = String(f[7] || '').split(' | ').filter(function (m) { return /^[\d.,]+ ?(pesos|bs)/i.test(m); })[0] || '';
-      if (!sugerido || !mismoCalculoIntake_(sugerido, tuCalculo)) {
+      var calcs = String(f[7] || '').split(' | ').filter(function (m) { return /^[\d.,]+ ?(pesos|bs)/i.test(m); });
+      var sugerido = calcs.join(' / ');                     // BCV y euro: vale si coincide con cualquiera
+      if (!calcs.some(function (c) { return mismoCalculoIntake_(c, tuCalculo); })) {
         r.calculos.push({ fecha: f[0], nombre: String(f[2] || ''), texto: String(f[4] || ''), bot: sugerido, vos: tuCalculo, cuenta: String(f[10] || '') });
       }
     }

@@ -120,14 +120,16 @@ function tasaDelCliente_(resto) {
 
 /**
  * Qué cotización pide el cliente. null si no hay monto claro. Si no:
- *   {de: 'ARS'|'VES'|'USD'|'EUR', monto, base: 'BCV'|'EURO'|'CLIENTE' (solo dólares/euros),
+ *   {de: 'ARS'|'VES'|'USD'|'EUR', monto, base: 'BCV'|'EURO'|'AMBAS'|'CLIENTE' (solo dólares/euros;
+ *    AMBAS = no dijo tasa: se responde a tasa BCV y a tasa euro),
  *    tasaCliente (Bs por dólar que dio el cliente), tasaPesos (si nombró una tasa tipo 0.58)}
  */
 function pedidoDeCalculo_(texto) {
   var t = normIntake_(texto).replace(/\[mensaje sin texto\]/g, ' ');
   var NUM = NUM_INTAKE, m, p = null;
   t = t.replace(/(\d+(?:[.,]\d+)?)\s*(millon(es)?|palo)s?\b( de| d)?/g, function (x, n) { return String(Math.round(Number(n.replace(',', '.')) * 1e6)) + ' '; });
-  var base = /euro/.test(t) ? 'EURO' : 'BCV';
+  // base: EURO si nombra el euro, BCV si nombra el BCV/oficial, AMBAS si no dice (se le responden las dos)
+  var base = /euro/.test(t) ? 'EURO' : (/\bbcv\b|oficial|tasa del banco/.test(t) ? 'BCV' : 'AMBAS');
   var dolar = function (monto, desde, hasta) {
     var resto = t.slice(0, desde) + ' / ' + t.slice(hasta), tc = tasaDelCliente_(resto);
     var r = { de: base === 'EURO' ? 'EUR' : 'USD', monto: monto, base: tc.bs ? 'CLIENTE' : base };
@@ -184,6 +186,25 @@ function tasaTextoIntake_(v) { return v >= 100 ? milesIntake_(v) : String(Math.r
  *    revisar: motivo si conviene que lo mires antes de mandar}  — o null si falta una tasa.
  * Sin texto (pero con revisar y explica) cuando la tasa del cliente no es creíble.
  */
+/**
+ * El cliente dio dólares sin decir a qué tasa: dos respuestas, "X pesos a tasa BCV" y "Y pesos a tasa euro".
+ * Si falta una de las dos tasas, sale la que haya (sin aclarar). Ninguna: null (a mano).
+ */
+function dobleIntake_(p, tasas) {
+  var neta = tasas.neta, filas = [];
+  if (tasas.usd > 0) filas.push({ porUnidad: tasas.usd, cual: 'BCV', dice: 'a tasa BCV' });
+  if (tasas.eur > 0) filas.push({ porUnidad: tasas.eur, cual: 'euro BCV', dice: 'a tasa euro' });
+  if (!filas.length) return null;
+  var partes = filas.map(function (f) {
+    var ves = p.monto * f.porUnidad, ars = redondearIntake_(ves / neta, 100);
+    return { ves: ves, ars: ars, texto: milesIntake_(ars) + ' pesos' + (filas.length > 1 ? ' ' + f.dice : ''),
+             explica: '× ' + tasaTextoIntake_(f.porUnidad) + ' (' + f.cual + ') = ' + milesIntake_(ves) + ' Bs → ' + milesIntake_(ars) + ' pesos' };
+  });
+  return { ars: Math.max.apply(null, partes.map(function (x) { return x.ars; })), ves: Math.round(partes[0].ves),
+           texto: partes[0].texto, textos: partes.map(function (x) { return x.texto; }),
+           explica: p.monto + ' $ ' + partes.map(function (x) { return x.explica; }).join(' · ') + ' (tasa ' + neta + ')' };
+}
+
 function calcularIntake_(p, tasas) {
   if (!p || !tasas || !(tasas.neta > 0)) return null;
   var neta = tasas.neta, ves, ars, r;
@@ -205,6 +226,8 @@ function calcularIntake_(p, tasas) {
                           (bcv > 0 ? ' · BCV ' + tasaTextoIntake_(bcv) : '') };
       }
       porUnidad = p.tasaCliente; cual = 'tasa del cliente';
+    } else if (p.base === 'AMBAS') {
+      return dobleIntake_(p, tasas);
     } else {
       if (!(bcv > 0)) return null;                                  // sin tasa BCV/euro: a mano
       porUnidad = bcv; cual = p.de === 'EUR' ? 'euro BCV' : 'BCV';
@@ -352,7 +375,7 @@ function respuestaIntake_(texto, media, ctx) {
     calc = calcularIntake_(pedido, tasas);
     if (calc && calc.explica) r.explica = calc.explica;
     if (calc && calc.revisar) a_mano(calc.revisar);
-    if (calc && calc.texto) { r.mensajes.push(calc.texto); r.tipos.push('calculo'); }
+    if (calc && calc.texto) { (calc.textos || [calc.texto]).forEach(function (x) { r.mensajes.push(x); }); r.tipos.push('calculo'); }
     else if (calc) calc = null;
     else if (pedido) a_mano(pedido.de === 'USD' || pedido.de === 'EUR' ? 'sin tasa BCV/euro' : 'cálculo sin tasa');
     else if (!tiene('tasa')) a_mano('cálculo sin monto claro');
