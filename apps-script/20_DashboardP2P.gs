@@ -510,7 +510,7 @@ function dashboardP2P_(vivos, okxVivos, radarBybit) {
     var rem = (arsCli || []).filter(function (c) { return c.f >= desde && !/john ray/i.test(c.nombre); });
     var ult = rem.reduce(function (mx, c) { return !mx || c.f > mx ? c.f : mx; }, null);
     var tas = tasasNeta && tasasNeta.length ? tasasNeta[tasasNeta.length - 1].f : null;
-    return { remesas: rem.length, anotadas: rem.filter(function (c) { return c.gan != null; }).length,
+    return { remesas: rem.length,
              ultimaRemesa: ult ? Utilities.formatDate(ult, zona, 'dd/MM HH:mm') : '',
              tasas: tas ? Utilities.formatDate(tas, zona, 'dd/MM HH:mm') : '', tasasHoras: tas ? Math.round((ahora - tas) / 36e5) : null };
   })();

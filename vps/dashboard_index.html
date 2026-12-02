@@ -489,12 +489,11 @@ td.n,th.n{text-align:right}
     var may = function (t) { return t.charAt(0).toUpperCase() + t.slice(1); };
     var dt = d.datos || {};
     // Remesas: la ganancia sale de los CONTADO de Movimientos, no de las órdenes.
-    fila('ok', 'Remesas', dt.remesas ? '<b>' + dt.remesas + '</b> CONTADO en el ciclo, la última el ' + esc(dt.ultimaRemesa) + '. ' +
-      (dt.anotadas >= dt.remesas ? 'Todas con su ganancia anotada en la fila.' : dt.anotadas + ' con la ganancia anotada en la fila; las demás se anotan solas en la próxima hora.') +
+    fila('ok', 'Remesas', dt.remesas ? '<b>' + dt.remesas + '</b> CONTADO en el ciclo, la última el ' + esc(dt.ultimaRemesa) + '.' +
       ' La ganancia de remesas sale de acá: no espera a las órdenes.' : 'Sin remesas CONTADO en el ciclo.');
     // Tasas: con la de ese momento se anota cada remesa.
     if (dt.tasas) fila(dt.tasasHoras > 24 ? 'warn' : 'ok', 'Tasas', 'Última lectura ' + esc(dt.tasas) + '.',
-      dt.tasasHoras > 24 ? 'Las remesas nuevas se anotan con esa tasa. En el editor de la planilla corré <code>registrarTasaP2P</code> (9_P2P.gs).' : '');
+      dt.tasasHoras > 24 ? 'Las remesas nuevas se calculan con esa tasa. En el editor de la planilla corré <code>registrarTasaP2P</code> (9_P2P.gs).' : '');
     // Órdenes de cada exchange: cuándo llegó la última subida y la última orden.
     var faltan = tomar(function (a) { return a.de === 'faltan'; });
     faltan.forEach(function (a) { fila('bad', 'Faltan órdenes', esc(may(a.texto.replace(/^Faltan órdenes:\s*/, ''))), subir + mientras()); });

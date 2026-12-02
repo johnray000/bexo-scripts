@@ -56,11 +56,8 @@ function dashLeerClientesRemesa_(desde, ahora, moneda) {
       }
       if (!f || f < new Date(desde.getTime() - 2 * 864e5)) return;
       // En las filas en Bs (VES → ARS) 13_CuentasVes.gs anota la Tasa bruta del día: le transferís Bs ÷ Tasa en pesos.
-      // El trato guardado en la fila (25_Tratos.gs): si está, manda sobre lo que se recalcula con la hoja Tasas.
-      var celda = function (n) { return h[n] !== undefined && r[h[n]] !== '' && r[h[n]] !== null ? dashNum_(r[h[n]]) : null; };
       lista.push({ f: f, ars: ars, nombre: String(r[h['Nombre']] || ''), fila: i + 2,
-                   tasa: h['Tasa'] !== undefined ? dashNum_(r[h['Tasa']]) || 0 : 0,
-                   gan: celda('Ganancia USDT'), usdtArs: celda('USDT ARS') || 0 });
+                   tasa: h['Tasa'] !== undefined ? dashNum_(r[h['Tasa']]) || 0 : 0 });
     });
     return lista;
   } catch (e) {
@@ -365,14 +362,10 @@ function dashGanancias_(ok, ahora, zona, desde, esRemesa, tasas, vesCli, arsCli)
   var remesasMov = [];
   (arsCli || []).forEach(function (c) {
     if (c.f < inicio || /john ray/i.test(c.nombre)) return;
-    var usdt, g;
-    if (c.gan != null && c.usdtArs > 0) { usdt = c.ars / c.usdtArs; g = c.gan; }   // el trato ya anotado en la fila
-    else {
-      var tb = dashTasaEn_(tasas, c.f), neta = tasas && tasas.length ? dashNetaEn_(tasas, c.f) : 0;
-      var pa = dashUsdtArsEn_(tasas, c.f) || recompra('ARS', c.f);
-      if (!(tb > 0 && neta > 0 && pa > 0)) { sinTasaN++; sinTasa += c.ars; return; }
-      usdt = c.ars / pa; g = usdt * (1 - neta / tb);
-    }
+    var tb = dashTasaEn_(tasas, c.f), neta = tasas && tasas.length ? dashNetaEn_(tasas, c.f) : 0;
+    var pa = dashUsdtArsEn_(tasas, c.f) || recompra('ARS', c.f);
+    if (!(tb > 0 && neta > 0 && pa > 0)) { sinTasaN++; sinTasa += c.ars; return; }
+    var usdt = c.ars / pa, g = usdt * (1 - neta / tb);
     var dd = d0(c.f); dd.rem += g; dd.n++;
     if (c.f >= desde) { volumen.rem += usdt; remesasMov.push(g); }
   });
@@ -385,8 +378,7 @@ function dashGanancias_(ok, ahora, zona, desde, esRemesa, tasas, vesCli, arsCli)
     if (c.f < inicio || /john ray/i.test(c.nombre)) return;
     var tb = c.tasa || dashTasaEn_(tasas, c.f), neta = tasas && tasas.length ? dashNetaEn_(tasas, c.f) : 0, pa = dashUsdtArsEn_(tasas, c.f) || recompra('ARS', c.f);
     if (!(tb > 0 && neta > 0 && pa > 0)) { sinTasaN++; return; }
-    if (c.gan != null && c.usdtArs > 0) pa = c.usdtArs;   // el trato ya anotado en la fila (25_Tratos.gs)
-    var pesos = c.ars / tb, g = c.gan != null && c.usdtArs > 0 ? c.gan : pesos * (tb / neta - 1) / pa;
+    var pesos = c.ars / tb, g = pesos * (tb / neta - 1) / pa;
     d0(c.f).rem += g;
     if (c.f >= desde) volumen.rem += pesos / pa;
     if (c.f >= desde) { cruzadas.push({ f: Utilities.formatDate(c.f, zona, 'dd/MM'), nombre: c.nombre.replace(/^Bexo\s+/i, ''), bs: Math.round(c.ars),
