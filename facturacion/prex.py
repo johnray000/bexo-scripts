@@ -114,29 +114,53 @@ def guardar_pantalla(nombre):
         fh.write(textos()[1])
 
 
+# Pantalla de ingreso de Prex: "Ingresá tu clave de seguridad Prex" con un teclado 1-9, 0 y el ícono de huella
+# (sin texto) abajo a la izquierda, en la columna del 7 y la fila del 0. Medido en la captura: 25% del ancho, 54.5% del alto.
+PANTALLA_CLAVE = re.compile(r'clave de seguridad', re.I)
+HUELLA_POS = (0.25, 0.545)
+# El cartel de huella de Android ya abierto (no hay que tocar nada, solo poner el dedo).
+CARTEL_HUELLA = re.compile(r'sensor|Cancelar|Usar (PIN|clave|contraseña)|Verific', re.I)
+
+
+def boton_huella(lista):
+    """Dónde tocar para que aparezca el cartel de la huella, o None si no hay que tocar."""
+    if any(CARTEL_HUELLA.search(t) for t, _, _, _ in lista):
+        return None
+    if lista and not any(PANTALLA_CLAVE.search(t) for t, _, _, _ in lista):
+        return None                                  # (sin textos: la pantalla de la clave a veces no se deja leer)
+    for t, x, y, rid in lista:                       # si el botón tiene texto o id, mejor
+        if (BOTON_HUELLA.search(t) or BOTON_HUELLA.search(rid)) and y > 0 and not t.startswith('Poné tu huella'):
+            return x, y
+    pos = {t: (x, y) for t, x, y, _ in lista if t in ('7', '0') and y > 0}
+    if '7' in pos and '0' in pos:
+        return pos['7'][0], pos['0'][1]
+    ancho, alto = tamano_pantalla()
+    return int(ancho * HUELLA_POS[0]), int(alto * HUELLA_POS[1])
+
+
 def esperar_huella():
-    """Espera a que entres a Prex con tu huella. Si el cartel de la huella no aparece solo, toca el botón de huella
-    de la pantalla de ingreso (cada 10 s, por si el primer toque no lo abrió). La huella la ponés siempre vos."""
+    """Espera a que entres a Prex con tu huella. En la pantalla de la clave toca el ícono de huella para que aparezca
+    el cartel (otra vez a los 20 s si el cartel no apareció). La huella la ponés siempre vos: nunca escribe la clave."""
     fin, ultimo_toque, guardada = time.time() + ESPERA_HUELLA_S, 0, False
     while time.time() < fin:
         lista = textos()[0]
         if any(t == 'Movimientos' for t, _, _, _ in lista):
             return True
-        if time.time() - ultimo_toque > 10:
+        if any(t.startswith('Poné tu huella') for t, _, _, _ in lista):   # la cortina tapa Prex
             cerrar_cortina()
-            for t, x, y, rid in lista:
-                if (BOTON_HUELLA.search(t) or BOTON_HUELLA.search(rid)) and y > 0 \
-                        and not t.startswith('Poné tu huella'):   # no nuestro aviso
-                    adb('shell', 'input', 'tap', str(x), str(y))
-                    ultimo_toque = time.time()
-                    print('Toqué "%s" para que aparezca la huella' % t, flush=True)
-                    break
-            else:
-                if not guardada and time.time() > fin - ESPERA_HUELLA_S + 20:
-                    guardar_pantalla('prex_ingreso')   # para ajustar el botón si no lo encontró
-                    adb('shell', 'screencap', '-p', '/sdcard/Download/prex_ingreso.png')
-                    print('No vi el botón de huella. Guardé Descargas/prex_ingreso.xml y .png', flush=True)
-                    guardada = True
+            time.sleep(1)
+            continue
+        donde = boton_huella(lista)
+        if donde and time.time() - ultimo_toque > 20:
+            adb('shell', 'input', 'tap', str(donde[0]), str(donde[1]))
+            ultimo_toque = time.time()
+            print('Toqué el botón de huella en %d,%d' % donde, flush=True)
+        elif not donde and not guardada and lista and not any(t == 'Movimientos' for t, _, _, _ in lista) \
+                and time.time() > fin - ESPERA_HUELLA_S + 30 \
+                and not any(CARTEL_HUELLA.search(t) for t, _, _, _ in lista):
+            guardar_pantalla('prex_ingreso')   # una pantalla que no conozco: para ajustarlo
+            adb('shell', 'screencap', '-p', '/sdcard/Download/prex_ingreso.png')
+            guardada = True
         time.sleep(3)
     return False
 
