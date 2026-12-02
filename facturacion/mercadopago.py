@@ -75,7 +75,11 @@ def cerrar_publicidad(lista):
 def en_inicio(lista):
     if cerrar_publicidad(lista):
         return False                          # la próxima lectura ya ve el inicio sin el cartel
-    return any(s.startswith('Saldo,') or s == 'Ver todos' for s, _, _, _ in lista)
+    return any(s.startswith('Saldo,') or s in ('Ver todos', 'Movimientos de tu dinero') for s, _, _, _ in lista)
+
+
+def en_lista(lista):
+    return any(s == 'Movimientos de tu dinero' for s, _, _, _ in lista)
 
 
 def abrir_movimientos():
@@ -90,6 +94,13 @@ def abrir_movimientos():
         raise SystemExit('Mercado Pago no llegó al inicio en %d s (¿huella?). Pantalla en Descargas/mp_fallo.xml'
                          % ESPERA_INICIO_S)
     time.sleep(2)
+    if en_lista(textos()[0]):                 # MP volvió a donde quedó la última vez (la lista, quizás a la mitad):
+        afuera = lambda l: bool(l) and not en_lista(l) and en_inicio(l)   # noqa: E731
+        tocar('Volver', intentos=3)           # se sale y se entra de nuevo para leerla desde arriba
+        if not esperar(afuera, 15):
+            adb('shell', 'input', 'keyevent', 'KEYCODE_BACK')
+            esperar(afuera, 15)
+        time.sleep(2)
     for _ in range(3):                        # a veces aparece un poco después de entrar
         if not cerrar_publicidad(textos()[0]):
             break
