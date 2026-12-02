@@ -3,10 +3,10 @@
 //
 // Etapa 1 del diseño "Bexo · Diseño del intake de WhatsApp": SOLO calcula, no manda nada.
 //   intencionesIntake_(texto, media)  → ['saludo','tasa','calculo',...] (varias por tanda)
-//   pedidoDeCalculo_(texto)           → {de:'ARS'|'VES'|'USD'|'EUR', monto, base} o null
-//   calcularIntake_(pedido, tasas)    → {texto:'15.600 bs', ars, ves} o null
+//   pedidoDeCalculo_(texto)           → {de:'ARS'|'VES'|'USD'|'EUR', monto, base, tasaCliente?} o null
+//   calcularIntake_(pedido, tasas)    → {texto:'15.600 bs', ars, ves, explica, revisar?} o null
 //   aliasParaCobrar_(ars)             → {alias:[...], mitad:bool}
-//   respuestaIntake_(texto, media, ctx) → {intenciones, mensajes:[...], tipos:[...], manual}
+//   respuestaIntake_(texto, media, ctx) → {intenciones, mensajes:[...], tipos:[...], manual, explica}
 // Las respuestas copian tus frases (sacadas de 5.839 mensajes de WAHA, ago–nov 2026).
 // Pruebas: node pruebas/probar_intake_appscript.js [chats_waha.json.gz]
 // Usa de otros archivos (si están): MAPA_CUENTAS de 4_LeerComprobantes, cuentasParaCobrar_ y
@@ -48,7 +48,7 @@ var REGLAS_INTAKE = [
   ['division',      /((\d.*(a|para) (esta|esa|una).*(el resto|la otra|otra cuenta))|el resto a|divid|la mitad|dos cuentas|\d+ a una y)/],
   ['pide_capture',  /((me (pasas?|envias|mandas)|pasame) (el )?(capture|captur|comprobante)|apenas tengas (el )?captur|captur.* (te lo pasaron|me lo (envias|pasas))|confirmame si|ya (lo )?(enviaste|mandaste|hiciste)\?)/],
   ['incidente',     /(no (ha )?(llego|llegado|me llego|le llego|recib)|rebot|devuelv|devuelven|falta plata|falto plata|nada que|aun no (sabes|llega)|ayer no transferiste|sale (que hay )?error|me dice error|no existe)/],
-  ['otra_ruta',     /(colombia|brasil|brazil|\bpix\b|nequi|neki|peso colombiano|reais|peru|soles|chile|de venezuela (para|a)|desde venezuela|me van a enviar de|tengo (en venezuela)?[ /]*[\d.,]+ ?(mil )?(bs|bolivares)|(bs|bolivares) en (el )?(banco|venezuela|bdv)|en dolares\b|cuantos dolares|zelle|(te )?(podre|puedo|podria) (pasar|mandar|enviar|dar)(te)? (unos |algunos )?(bs|bolivares)|(bs|bolivares).{0,40}(me los|me lo) (pases|des|cambies|transfieras|mandes))/],
+  ['otra_ruta',     /(colombia|brasil|brazil|\bpix\b|nequi|neki|peso colombiano|reais|peru|soles|chile|de venezuela (para|a)|desde venezuela|me van a enviar de|tengo (en venezuela)?[ /]*[\d.,]+ ?(mil )?(bs|bolivares)|(bs|bolivares) en (el )?(banco|venezuela|bdv)|en dolares\b|cuantos dolares|zelle|(te )?(podre|puedo|podria) (pasar|mandar|enviar|dar)(te)? (unos |algunos )?(bs|bolivares)|(bs|bolivares).{0,40}(me los|me lo) (pases|des|cambies|transfieras|mandes)|\b(pasar|cambiar|convertir|vender|pasarte|cambiarte|venderte)\b[^?/]{0,30}\ba pesos\b)/],
   ['difusion',      /(\bgente\b|a todos|mis amigos|familiares y contactos|tomando pedido|rifa|lanzamiento|promo(cion)?\b|sorteo|estaremos)/],
   ['gracias',       /(gracias|graciaz|graciaa|grax|bendicion|dios te)/]
 ];
@@ -81,34 +81,83 @@ function numeroIntake_(s, mil) {
   return mil ? n * 1000 : n;
 }
 
-/** Qué cálculo pide el cliente. de = la moneda del monto que dio; base = BCV o EURO si habla de dólares/euros. */
+// ---------- lector de cotizaciones ----------
+// Cómo piden precio tus clientes, todo con una sola cuenta: [monto] × [tasa] = Bs  →  Bs ÷ tu tasa neta = pesos.
+//   monto en pesos ("30 mil", "$31.000")        → cuántos Bs llegan
+//   monto en Bs ("que lleguen 40.000 bs")       → cuántos pesos manda
+//   monto en dólares/euros ("40$", "50 verdes") → × la tasa que diga el cliente ("a 1000", "a tasa 1000",
+//                                                  "a razón de 1000", "x 1000", "1000 bs el dólar"),
+//                                                  si no dice ninguna: BCV (o euro BCV si nombra el euro)
+// Si la tasa que da el cliente no cierra con el BCV, o habla de tu tasa en pesos ("a 0.60") y no es la tuya,
+// la cuenta sale igual pero el borrador llega con "revisar". El borrador muestra siempre la cuenta que hizo.
+var INTAKE_TASA_CLIENTE_MIN = 0.5;   // × BCV: "40$ a 100" no es una tasa creíble → a mano
+var INTAKE_TASA_CLIENTE_MAX = 2.5;
+
+var NUM_INTAKE = '(\\d[\\d.,]*\\d|\\d)';
+
+/** La tasa que nombra el cliente en el resto del mensaje (sin el monto). {bs: Bs por dólar} o {pesos: 0.58} o {}. */
+function tasaDelCliente_(resto) {
+  var out = {}, m;
+  var unidad = '(?!\\s*(mil|k|lucas?|pesos|ars|\\$|usd|dolar|dolares|verdes|€|euros?|personas?|cuentas?|partes?|veces)\\b)';
+  var res = [
+    // "1000 bs el/por/cada dólar"
+    new RegExp(NUM_INTAKE + '\\s*(bs|bsf|bolivares)?\\s*(el|por|cada|x)\\s*(dolar|\\$|usd|euro)'),
+    // "a tasa (de) 1000", "tasa 1000", "a razón de 1000", "a cambio de 1000", "a 1000", "al 1000", "x 1000", "por 1000"
+    new RegExp('(?:\\ba (?:la |una )?(?:tasa|taza|razon|cambio)(?: de)?|\\b(?:tasa|taza|razon|cambio)(?: de| a)?|\\bal?|\\bx|\\bpor)\\s*' + NUM_INTAKE + '\\s*(bs|bsf|bolivares)?' + unidad)
+  ];
+  for (var i = 0; i < res.length; i++) {
+    var re = new RegExp(res[i].source, 'g');
+    while ((m = re.exec(resto))) {
+      if (/^0?[.,]\d{2,3}$/.test(m[1])) { if (!out.pesos) out.pesos = Number(m[1].replace(',', '.').replace(/^\./, '0.')); continue; }
+      var crudo = m[1].replace(/[.,]/g, '');
+      if (crudo.length >= 7 || /^0\d/.test(crudo)) continue;                  // teléfonos, cédulas, cuentas
+      var v = numeroIntake_(m[1]);
+      if (v >= 10) { out.bs = v; return out; }
+    }
+  }
+  return out;
+}
+
+/**
+ * Qué cotización pide el cliente. null si no hay monto claro. Si no:
+ *   {de: 'ARS'|'VES'|'USD'|'EUR', monto, base: 'BCV'|'EURO'|'CLIENTE' (solo dólares/euros),
+ *    tasaCliente (Bs por dólar que dio el cliente), tasaPesos (si nombró una tasa tipo 0.58)}
+ */
 function pedidoDeCalculo_(texto) {
   var t = normIntake_(texto).replace(/\[mensaje sin texto\]/g, ' ');
-  var base = /euro/.test(t) ? 'EURO' : 'BCV';
-  var NUM = '(\\d[\\d.,]*\\d|\\d)';
-  var m;
+  var NUM = NUM_INTAKE, m, p = null;
   t = t.replace(/(\d+(?:[.,]\d+)?)\s*(millon(es)?|palo)s?\b( de| d)?/g, function (x, n) { return String(Math.round(Number(n.replace(',', '.')) * 1e6)) + ' '; });
+  var base = /euro/.test(t) ? 'EURO' : 'BCV';
+  var dolar = function (monto, desde, hasta) {
+    var resto = t.slice(0, desde) + ' / ' + t.slice(hasta), tc = tasaDelCliente_(resto);
+    var r = { de: base === 'EURO' ? 'EUR' : 'USD', monto: monto, base: tc.bs ? 'CLIENTE' : base };
+    if (tc.bs) r.tasaCliente = tc.bs;
+    if (tc.pesos) r.tasaPesos = tc.pesos;
+    return r;
+  };
   // "¿cuánto es en pesos?" / "¿cuántos pesos?": el monto que dio son bolívares
   var enBs = /(cuanto|cuantos) (es |son |seria |serian |sería )?en pesos|cuantos pesos|cuanto (te )?(tengo|debo) (que |q )?(enviar|transferir|pasar|depositar)/.test(t);
-  // "para que llegue(n) (allá) 15": número chico sin moneda = dólares a tasa BCV (así lo usan tus clientes)
+  // "para que llegue(n) (allá) 15": número chico sin moneda = dólares (así lo usan tus clientes)
   if ((m = t.match(/(llegue|lleguen|llegar|llegaran|lleguen alla|llegue alla)\s+(alla\s+)?(\d{1,3})(?![\d.,]|\s*(mil|k|luca|bs|bolivares|pesos|ars))/))) {
-    return { de: base === 'EURO' ? 'EUR' : 'USD', monto: Number(m[3]), base: base };
+    var ini = m.index + m[0].length - m[3].length;
+    return dolar(Number(m[3]), ini, ini + m[3].length);
   }
   if ((m = t.match(new RegExp(NUM + '\\s*(\\$|usd|dolares|dolar|dolres|verdes)'))) ||
       (m = t.match(new RegExp('\\$\\s*' + NUM + '(?![\\d.,])')))) {
     var v = numeroIntake_(m[1]);
-    if (/^\$/.test(m[0].trim()) && v >= 1000) return { de: 'ARS', monto: v };   // "$31.000" son pesos
-    return { de: base === 'EURO' ? 'EUR' : 'USD', monto: v, base: base };
+    if (/^\$/.test(m[0].trim()) && v >= 1000) p = { de: 'ARS', monto: v };   // "$31.000" son pesos
+    else return dolar(v, m.index, m.index + m[0].length);
   }
-  if ((m = t.match(new RegExp(NUM + '\\s*(mil|k|lucas?)?\\s*(bs|bsf|bolivares|bolos)\\b')))) {
-    return { de: 'VES', monto: numeroIntake_(m[1], !!m[2]) };
+  if (!p && (m = t.match(new RegExp(NUM + '\\s*(mil|k|lucas?)?\\s*(bs|bsf|bolivares|bolos)\\b')))) {
+    p = { de: 'VES', monto: numeroIntake_(m[1], !!m[2]) };
   }
-  if ((m = t.match(new RegExp(NUM + '\\s*(mil|k|lucas?)?\\s*(pesos|ars|mangos)?')))) {
+  if (!p) {
     // el primer número "de plata": salta teléfonos, cédulas y cuentas
     var re = new RegExp(NUM + '\\s*(mil|k|lucas?)?\\s*(pesos|ars|mangos)?', 'g'), x;
     while ((x = re.exec(t))) {
       var crudo = x[1].replace(/[.,]/g, '');
       if ((crudo.length >= 7 && !x[3]) || /^0\d/.test(crudo)) continue;     // 0412..., cédulas, cuentas
+      if (/^0?[.,]\d{2,3}$/.test(x[1])) continue;                           // 0.58 es una tasa, no un monto
       var val = numeroIntake_(x[1], !!x[2]);
       if (!x[2] && !x[3] && val < 1000) {
         if (!/(mandar|enviar|pasar|transferir|depositar|cambiar)\s*$/.test(t.slice(0, x.index).trim() + ' ') &&
@@ -116,26 +165,58 @@ function pedidoDeCalculo_(texto) {
         val *= 1000;                                               // "tengo q mandar 60" = 60 mil
       }
       if (val < 1000) continue;
-      return { de: (enBs && !x[3]) ? 'VES' : 'ARS', monto: val };
+      p = { de: (enBs && !x[3]) ? 'VES' : 'ARS', monto: val };
+      break;
     }
   }
-  return null;
+  if (p) { var tp = tasaDelCliente_(t).pesos; if (tp) p.tasaPesos = tp; }
+  return p;
 }
 
 function redondearIntake_(v, a) { return Math.round(v / a) * a; }
 function milesIntake_(v) { return String(Math.round(v)).replace(/\B(?=(\d{3})+(?!\d))/g, '.'); }
 
-/** tasas = {neta: Bs por peso, usd: Bs por dólar BCV, eur: Bs por euro BCV}. Devuelve lo que contestarías. */
+function tasaTextoIntake_(v) { return v >= 100 ? milesIntake_(v) : String(Math.round(v * 100) / 100); }
+
+/**
+ * tasas = {neta: Bs por peso, usd: Bs por dólar BCV, eur: Bs por euro BCV}. Devuelve lo que contestarías:
+ *   {texto: '69.000 pesos', ars, ves, explica: '40 $ × 1.000 (tasa del cliente) = 40.000 Bs → 69.000 pesos (tasa 0.58)',
+ *    revisar: motivo si conviene que lo mires antes de mandar}  — o null si falta una tasa.
+ * Sin texto (pero con revisar y explica) cuando la tasa del cliente no es creíble.
+ */
 function calcularIntake_(p, tasas) {
   if (!p || !tasas || !(tasas.neta > 0)) return null;
-  var ves, ars;
-  if (p.de === 'ARS') { ars = p.monto; ves = redondearIntake_(ars * tasas.neta, 100); return { ars: ars, ves: ves, texto: milesIntake_(ves) + ' bs' }; }
-  if (p.de === 'VES') { ves = p.monto; ars = redondearIntake_(ves / tasas.neta, 100); return { ars: ars, ves: ves, texto: milesIntake_(ars) + ' pesos' }; }
-  var porUnidad = p.de === 'EUR' ? tasas.eur : tasas.usd;
-  if (!(porUnidad > 0)) return null;                                // sin tasa BCV/euro: a mano
-  ves = p.monto * porUnidad;
-  ars = redondearIntake_(ves / tasas.neta, 100);
-  return { ars: ars, ves: Math.round(ves), texto: milesIntake_(ars) + ' pesos' };
+  var neta = tasas.neta, ves, ars, r;
+  var aTasa = ' (tasa ' + neta + ')';
+  if (p.de === 'ARS') {
+    ars = p.monto; ves = redondearIntake_(ars * neta, 100);
+    r = { ars: ars, ves: ves, texto: milesIntake_(ves) + ' bs', explica: milesIntake_(ars) + ' pesos → ' + milesIntake_(ves) + ' Bs' + aTasa };
+  } else if (p.de === 'VES') {
+    ves = p.monto; ars = redondearIntake_(ves / neta, 100);
+    r = { ars: ars, ves: ves, texto: milesIntake_(ars) + ' pesos', explica: milesIntake_(ves) + ' Bs → ' + milesIntake_(ars) + ' pesos' + aTasa };
+  } else {
+    var sim = p.de === 'EUR' ? '€' : '$', bcv = p.de === 'EUR' ? tasas.eur : tasas.usd, porUnidad, cual;
+    if (p.tasaCliente) {
+      var creible = bcv > 0 ? (p.tasaCliente >= bcv * INTAKE_TASA_CLIENTE_MIN && p.tasaCliente <= bcv * INTAKE_TASA_CLIENTE_MAX)
+                            : p.tasaCliente >= 50;
+      if (!creible) {
+        return { revisar: 'tasa del cliente rara: ' + tasaTextoIntake_(p.tasaCliente) + ' Bs por ' + sim,
+                 explica: p.monto + ' ' + sim + ' × ' + tasaTextoIntake_(p.tasaCliente) + ' (tasa del cliente)' +
+                          (bcv > 0 ? ' · BCV ' + tasaTextoIntake_(bcv) : '') };
+      }
+      porUnidad = p.tasaCliente; cual = 'tasa del cliente';
+    } else {
+      if (!(bcv > 0)) return null;                                  // sin tasa BCV/euro: a mano
+      porUnidad = bcv; cual = p.de === 'EUR' ? 'euro BCV' : 'BCV';
+    }
+    ves = p.monto * porUnidad;
+    ars = redondearIntake_(ves / neta, 100);
+    r = { ars: ars, ves: Math.round(ves), texto: milesIntake_(ars) + ' pesos',
+          explica: p.monto + ' ' + sim + ' × ' + tasaTextoIntake_(porUnidad) + ' (' + cual + ') = ' + milesIntake_(ves) +
+                   ' Bs → ' + milesIntake_(ars) + ' pesos' + aTasa };
+  }
+  if (p.tasaPesos && Math.abs(p.tasaPesos - neta) > 0.004) r.revisar = 'el cliente nombra tasa ' + p.tasaPesos + ' (la tuya: ' + neta + ')';
+  return r;
 }
 
 /**
@@ -240,7 +321,7 @@ function saludoIntake_(hora) {
 function respuestaIntake_(texto, media, ctx) {
   ctx = ctx || {};
   var it = intencionesIntake_(texto, media), tiene = function (k) { return it.indexOf(k) !== -1; };
-  var r = { intenciones: it, mensajes: [], tipos: [], manual: false, motivo: '' };
+  var r = { intenciones: it, mensajes: [], tipos: [], manual: false, motivo: '', explica: '', pedido: null };
   var a_mano = function (m) { r.manual = true; r.motivo = r.motivo || m; };
   if (tiene('difusion') && !tiene('comprobante')) { a_mano('difusión'); return r; }
   if (tiene('saludo') && !ctx.yaSaludo) { r.mensajes.push(saludoIntake_(ctx.hora == null ? 12 : ctx.hora)); r.tipos.push('saludo'); }
@@ -255,14 +336,24 @@ function respuestaIntake_(texto, media, ctx) {
     return r;
   }
   var tasas = ctx.tasas || {}, calc = null, pedido = pedidoDeCalculo_(texto);
-  if (tiene('disponibilidad') || (tiene('quiere_enviar') && !tiene('calculo') && !tiene('pide_alias')) ||
-      (tiene('monto') && !tiene('calculo') && !tiene('pide_alias') && !tiene('datos_cuenta') &&
+  r.pedido = pedido;
+  // Pide precio si pregunta ("cuánto", "que lleguen") o si da el monto en Bs, dólares o euros: para transferirte
+  // necesita saber cuántos pesos son, aunque no lo pregunte ("Tendrás para enviar 40$ a 1000bs?").
+  // Bs sueltos ("Acá pana 8.000bs") suelen ser una indicación para la operación en curso, no un pedido de precio.
+  var cotiza = tiene('calculo') || (!!pedido && !ctx.enProceso && !ctx.fotoPendiente &&
+    (pedido.de === 'USD' || pedido.de === 'EUR' ||
+     !!pedido.tasaPesos || (pedido.de === 'VES' && (tiene('quiere_enviar') || tiene('disponibilidad')))));
+  if (tiene('disponibilidad') || (tiene('quiere_enviar') && !cotiza && !tiene('pide_alias')) ||
+      (tiene('monto') && !cotiza && !tiene('pide_alias') && !tiene('datos_cuenta') &&
        (pedido || {}).de !== 'VES')) {
     r.mensajes.push(FRASES_JOHN.disponible); r.tipos.push('disponible');
   }
-  if (tiene('calculo')) {
+  if (cotiza) {
     calc = calcularIntake_(pedido, tasas);
-    if (calc) { r.mensajes.push(calc.texto); r.tipos.push('calculo'); }
+    if (calc && calc.explica) r.explica = calc.explica;
+    if (calc && calc.revisar) a_mano(calc.revisar);
+    if (calc && calc.texto) { r.mensajes.push(calc.texto); r.tipos.push('calculo'); }
+    else if (calc) calc = null;
     else if (pedido) a_mano(pedido.de === 'USD' || pedido.de === 'EUR' ? 'sin tasa BCV/euro' : 'cálculo sin tasa');
     else if (!tiene('tasa')) a_mano('cálculo sin monto claro');
   }

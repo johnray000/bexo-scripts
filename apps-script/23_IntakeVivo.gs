@@ -8,6 +8,8 @@
 // - Todo queda en la hoja Intake (cliente y vos), para comparar lo sugerido con lo que contestaste.
 // - Si la sugerencia trae tasa, cálculo, alias o disponibilidad, llega a ntfy como borrador con "📤 Enviar".
 //   Nada sale sin tu toque. La foto no genera borrador: la tarjeta del comprobante trae "💬 Ok fino".
+// - Columna Cuenta: cómo entendió la cotización ("40 $ × 1.000 (tasa del cliente) = 40.000 Bs → 69.000 pesos").
+// - Lunes 9 h: resumenIntake manda a ntfy los aciertos y los cálculos que no coincidieron con los tuyos.
 // - Propiedad INTAKE_MODO: 'borrador' (por defecto), 'registro' (solo la hoja) o 'apagado'.
 // Usa: respuestaIntake_, tasasIntake_, FRASES_JOHN (22), sendWhatsAppMessage_ (3), avisarNtfy_, nombreTarjeta_ (21),
 //      claveNext_ (9), filaPorId_, hojaMovimientos_, C (4), DIR_SHEET (1).
@@ -15,7 +17,7 @@
 // ==========================================
 
 var INTAKE_HOJA = 'Intake';
-var INTAKE_ENCABEZADOS = ['Fecha', 'Teléfono', 'Nombre', 'Quién', 'Texto', 'Foto', 'Intenciones', 'Sugerido', 'Tipos', 'A mano'];
+var INTAKE_ENCABEZADOS = ['Fecha', 'Teléfono', 'Nombre', 'Quién', 'Texto', 'Foto', 'Intenciones', 'Sugerido', 'Tipos', 'A mano', 'Cuenta'];
 var INTAKE_SUGERENCIA_SEG = 6 * 3600;            // el botón "Enviar" sirve 6 h
 var INTAKE_TIPOS_BORRADOR = ['tasa', 'calculo', 'alias', 'disponible'];
 var INTAKE_BORRADOR_MAX_MIN = 10;   // una tanda más vieja (p. ej. el Buffer atrasado) se registra pero no genera borrador
@@ -31,6 +33,8 @@ function hojaIntake_() {
     sh.appendRow(INTAKE_ENCABEZADOS);
     sh.getRange(1, 1, 1, INTAKE_ENCABEZADOS.length).setFontWeight('bold');
     sh.setFrozenRows(1);
+  } else if (sh.getLastColumn() < INTAKE_ENCABEZADOS.length) {          // hoja vieja: suma la columna Cuenta
+    try { sh.getRange(1, INTAKE_ENCABEZADOS.length).setValue(INTAKE_ENCABEZADOS[INTAKE_ENCABEZADOS.length - 1]).setFontWeight('bold'); } catch (e) {}
   }
   return sh;
 }
@@ -185,6 +189,7 @@ function intakePorMensaje() {
     catch (e) { logError_('INTAKE_TANDA', e.message || e); }
   }
   if (abierta) agendarIntake_(Math.ceil(abierta) + 15);
+  try { asegurarResumenSemanalIntake_(); } catch (e) { logError_('INTAKE_SEMANAL', e.message || e); }
 }
 
 /** Una tanda del cliente que se cerró (la llama intakePorMensaje). */
@@ -202,11 +207,13 @@ function registrarTandaIntake_(tel, nombre, texto, media, esCliente, fecha) {
   var r = respuestaIntake_(texto, media, ctx);
   if (media && !ctx.enProceso) { est.foto = ahora; guardarEstadoChat_(tel, est); }
   hojaIntake_().appendRow([fecha || new Date(), tel, nombre, 'cliente', texto, !!media, r.intenciones.join(' '),
-                           r.mensajes.join(' | '), r.tipos.join(' '), r.manual ? (r.motivo || 'sí') : '']);
+                           r.mensajes.join(' | '), r.tipos.join(' '), r.manual ? (r.motivo || 'sí') : '', r.explica || '']);
   // ¿ya contestaste vos (algo más que un saludo) mientras la tanda esperaba? entonces no hace falta borrador
   var yaContestaste = (est.ultRespuesta || 0) > new Date(fecha || 0).getTime();
   var vieja = fecha && ahora - new Date(fecha).getTime() > INTAKE_BORRADOR_MAX_MIN * 60e3;
-  if (modo === 'borrador' && !yaContestaste && !vieja && r.tipos.some(function (t) { return INTAKE_TIPOS_BORRADOR.indexOf(t) !== -1; })) {
+  // también avisa una cotización que quedó para revisar (tasa rara del cliente), aunque no haya nada para mandar
+  var util = r.tipos.some(function (t) { return INTAKE_TIPOS_BORRADOR.indexOf(t) !== -1; }) || (r.pedido && r.explica);
+  if (modo === 'borrador' && !yaContestaste && !vieja && util) {
     avisarBorradorIntake_(tel, nombre, texto, r);
   }
   return r;
@@ -228,10 +235,13 @@ function avisarBorradorIntake_(tel, nombre, texto, r) {
   var id = 'IK' + Date.now().toString(36) + Math.floor(Math.random() * 1e4).toString(36);
   CacheService.getScriptCache().put('iksug_' + id, JSON.stringify({ tel: tel, nombre: nombre, mensajes: r.mensajes, tipos: r.tipos }),
                                     INTAKE_SUGERENCIA_SEG);
-  return avisarNtfy_(nombreTarjeta_(nombre) + (r.manual ? ' · revisar' : ''),
-                     textoCortoIntake_(texto) + '\n→ ' + r.mensajes.join('\n→ '),
+  // la cuenta que hizo ("40 $ × 1.000 (tasa del cliente) = 40.000 Bs → 69.000 pesos") va a la vista, no al cliente
+  var cuerpo = textoCortoIntake_(texto) + (r.explica ? '\n🧮 ' + r.explica : '') +
+               (r.manual && r.motivo ? '\n⚠️ ' + r.motivo : '') +
+               (r.mensajes.length ? '\n→ ' + r.mensajes.join('\n→ ') : '');
+  return avisarNtfy_(nombreTarjeta_(nombre) + (r.manual ? ' · revisar' : ''), cuerpo,
                      { prioridad: 3, tags: ['speech_balloon'],
-                       acciones: [{ action: 'http', label: '📤 Enviar', url: urlIntake_('enviar', id), method: 'GET', clear: true }] });
+                       acciones: r.mensajes.length ? [{ action: 'http', label: '📤 Enviar', url: urlIntake_('enviar', id), method: 'GET', clear: true }] : [] });
 }
 
 /** Botón "📤 Enviar": manda los mensajes sugeridos por WhatsApp. Un solo uso. */
@@ -293,7 +303,7 @@ var INTAKE_TIPOS_MEDIDOS = ['saludo', 'disponible', 'tasa', 'calculo', 'alias', 
  */
 function medirIntake_(filas, dias, ahora) {
   ahora = ahora || Date.now();
-  var desde = ahora - dias * 86400e3, r = { tandas: 0, vos: 0, aMano: {}, sinRespuesta: 0, tipos: {} };
+  var desde = ahora - dias * 86400e3, r = { tandas: 0, vos: 0, aMano: {}, sinRespuesta: 0, tipos: {}, calculos: [] };
   INTAKE_TIPOS_MEDIDOS.forEach(function (t) { r.tipos[t] = { ok: 0, falto: 0, sobro: 0 }; });
   var fecha = function (v) { return v instanceof Date ? v.getTime() : fechaIntake_(v); };
   var datos = filas.slice(1).filter(function (f) { return fecha(f[0]) >= desde; });
@@ -302,13 +312,13 @@ function medirIntake_(filas, dias, ahora) {
     if (f[3] !== 'cliente') return;
     r.tandas++;
     if (f[9]) r.aMano[f[9]] = (r.aMano[f[9]] || 0) + 1;
-    var t0 = fecha(f[0]), tuyos = {}, hubo = false;
+    var t0 = fecha(f[0]), tuyos = {}, hubo = false, tuCalculo = '';
     for (var j = i + 1; j < datos.length; j++) {
       var g = datos[j];
       if (String(g[1]) !== String(f[1])) continue;
       if (fecha(g[0]) - t0 > 30 * 60e3) break;
       if (g[3] === 'cliente') break;                 // el cliente volvió a escribir: lo que sigue es otra tanda
-      if (g[3] === 'vos') { hubo = true; tuyos[g[8]] = true; }
+      if (g[3] === 'vos') { hubo = true; tuyos[g[8]] = true; if (g[8] === 'calculo' && !tuCalculo) tuCalculo = String(g[4]); }
     }
     if (!hubo) { r.sinRespuesta++; return; }        // sin tu respuesta registrada no se puede comparar
     var sug = String(f[8] || '').split(' ');
@@ -316,8 +326,23 @@ function medirIntake_(filas, dias, ahora) {
       var s = sug.indexOf(t) !== -1, v = !!tuyos[t];
       if (s && v) r.tipos[t].ok++; else if (v) r.tipos[t].falto++; else if (s) r.tipos[t].sobro++;
     });
+    // cálculos: los que hiciste vos y el bot no, o con otro número (±3 %). Cada uno es un caso para las pruebas.
+    if (tuCalculo) {
+      var sugerido = String(f[7] || '').split(' | ').filter(function (m) { return /^[\d.,]+ ?(pesos|bs)/i.test(m); })[0] || '';
+      if (!sugerido || !mismoCalculoIntake_(sugerido, tuCalculo)) {
+        r.calculos.push({ fecha: f[0], nombre: String(f[2] || ''), texto: String(f[4] || ''), bot: sugerido, vos: tuCalculo, cuenta: String(f[10] || '') });
+      }
+    }
   });
   return r;
+}
+
+/** "69.000 pesos" y "69.200 pesos argentinos": misma moneda y a menos de 3 %. */
+function mismoCalculoIntake_(a, b) {
+  var n = function (s) { return Number((String(s).match(/\d[\d.]*(,\d+)?/) || ['0'])[0].replace(/\./g, '').replace(',', '.')); };
+  var u = function (s) { return /^[\d.,\s]+(mil )?(bs|bolivares)/i.test(String(s).trim()) ? 'bs' : 'pesos'; };
+  var x = n(a), y = n(b);
+  return u(a) === u(b) && y > 0 && Math.abs(x - y) / y <= 0.03;
 }
 
 /** "26/11/2026 14:39:03" (como lo muestra la hoja) → ms. */
@@ -340,10 +365,26 @@ function textoMedicionIntake_(r, dias) {
   }
   var m = Object.keys(r.aMano);
   if (m.length) l.push('A mano: ' + m.map(function (k) { return k + ' ' + r.aMano[k]; }).join(' · '));
+  if (r.calculos && r.calculos.length) {
+    l.push('', '🧮 Cálculos que el bot no hizo o hizo distinto (' + r.calculos.length + '). Pasale esta lista a Claude para sumarlos a las pruebas:');
+    r.calculos.slice(0, 8).forEach(function (c) {
+      l.push('• "' + textoCortoIntake_(c.texto) + '" → bot: ' + (c.bot || 'nada') + ' · vos: ' + c.vos);
+    });
+    if (r.calculos.length > 8) l.push('… y ' + (r.calculos.length - 8) + ' más (hoja Intake)');
+  } else if (r.vos) l.push('🧮 Todos los cálculos coincidieron con los tuyos.');
   return l.join('\n');
 }
 
-/** Para el editor (o un activador semanal): manda a ntfy cómo viene el intake en los últimos 7 días. */
+/** Activador semanal (lunes 9 h) de resumenIntake. Se instala solo la primera vez que corre el intake. */
+function asegurarResumenSemanalIntake_() {
+  var props = PropertiesService.getScriptProperties();
+  if (props.getProperty('IK_RESUMEN_SEMANAL')) return;
+  var hay = ScriptApp.getProjectTriggers().some(function (t) { return t.getHandlerFunction() === 'resumenIntake'; });
+  if (!hay) ScriptApp.newTrigger('resumenIntake').timeBased().onWeekDay(ScriptApp.WeekDay.MONDAY).atHour(9).create();
+  props.setProperty('IK_RESUMEN_SEMANAL', '1');
+}
+
+/** Lunes 9 h (activador) o desde el editor: manda a ntfy cómo viene el intake en los últimos 7 días. */
 function resumenIntake() {
   var dias = 7, r = medirIntake_(hojaIntake_().getDataRange().getValues(), dias);
   var texto = textoMedicionIntake_(r, dias);
