@@ -100,23 +100,33 @@ Diseño completo y números de tus chats: documento "Bexo · Diseño del intake 
 
 Lo del teléfono (`binance_orden.py`, `bexo_ntfy.py`) toma efecto con el `pull`: cada orden corre el código de nuevo.
 
-## 5b. Dividir un comprobante en varios pagos (reparto)
+## 5b. Qué cuenta va con cada comprobante (y cuándo se divide)
 
-Cuando el cliente manda **varias cuentas con su monto** ("Son 50 mil para este pago móvil … / Son 100 para este …",
-"60.000 a esta … / 20.000 a esta …", "mitad y mitad", "el resto a …"), aunque venga en varios mensajes de la misma
-hora, `24_Reparto.gs` lo lee contra el total del comprobante ("100" con un total de 150 mil son 100 mil) y guarda
-todas las cuentas en la Agenda. La tarjeta sale **dividida**:
+`24_Reparto.gs` lee la **conversación** de la operación (hoja Intake: lo del cliente y lo tuyo, con dónde va cada
+foto), no un mensaje suelto. Se recalcula con cada tanda nueva y, si cambia, la tarjeta llega de nuevo. Casos del
+historial:
 
-    Alida · 150.000 ARS ÷ 2 → 88.500 Bs
-    1) 50.000 ARS = 29.500 Bs → PM Provincial …1723
-    2) 100.000 ARS = 59.000 Bs → PM Venezuela …5151
-    [📲 Pago 1]  [📲 Pago 2]  [💬 Ok fino]      (✅ Bin 1 / ✅ Bin 2 si es transferencia)
+| Lo que pasa en el chat | Qué hace |
+|---|---|
+| foto + cuenta A … tu capture … foto + cuenta B (El Panita, Dayana) | cada comprobante con la suya |
+| dos fotos seguidas y una cuenta | las dos con esa cuenta |
+| la cuenta antes de la foto | es de ese comprobante |
+| "Mejor para esta cuenta pana disculpa" + otra cuenta (Alex) | gana la nueva ("Disculpa la hora" no cuenta) |
+| vos: "Está bloqueada, que mande otra" | avisa "Pediste otra cuenta y todavía no llegó"; cuando llega, es esa |
+| "16mil para esa… / Los otros 80 mil para esta" (Gustavo), "60.000 a esta…" (Riki) | divide con el monto de antes de cada cuenta |
+| "…vas a pasar 9 mil / Lo demás a este último" (El Panita) | monto después de la cuenta; "lo demás" se lleva el resto |
+| "A esa 20$ … Y a esta los 10$" (Silvany) | en dólares: en proporción (2/3 y 1/3) |
+| "Son 50 mil… / Son 100 pesos…" con 150 mil de total (Alida) | "100" = 100 mil |
+| "mitad y mitad" + dos cuentas | mitad y mitad |
+| dos cuentas sin ningún monto (Nathaly) | tarjeta normal con "Mandó 2 cuentas sin montos: … Elegí en la página" |
+| montos que no cierran con el comprobante | tarjeta normal con el porqué |
 
-Cada botón paga esa parte por Mercantil (o la arma en Binance). El "pago hecho" del primero dice "Falta el pago 2"
-y no trae FIN; el del último sí. En la página (tocando la notificación) está cada pago con **📲 Mercantil N** y
-**✅ Binance N**, y **✖ No dividir**. Si no lo leyó solo, pegá el mensaje entero en "Otra cuenta: pegá los datos" y
-se divide. Si los montos no cierran con el comprobante, la tarjeta sale normal con el aviso de por qué.
-FIN / Confirmar: Destino queda con las dos cuentas.
+Dividida, la tarjeta trae **📲 Pago 1 / 📲 Pago 2** (Mercantil; "✅ Bin N" si es transferencia) y Ok fino. El
+"pago hecho" del primero dice "Falta el pago 2" sin FIN; el del último trae FIN. En la página: cada pago con
+**📲 Mercantil N / ✅ Binance N**, y **✖ No dividir** (no se vuelve a dividir solo). Si no lo leyó bien, pegá el
+reparto en "Otra cuenta: pegá los datos". Confirmar/FIN: Destino con todas las cuentas.
+
+Para revisarlo contra el historial: `node pruebas/probar_reparto_appscript.js` (casos armados con datos inventados).
 
 ## 6. Pago móvil por Mercantil
 
