@@ -404,7 +404,7 @@ function paginaPreOrden_(p) {
   var usado = String(d[colEncabezado_(sh, COL_DESTINO) - 1] || '');
   var pend = [htmlCuentasPend_(cliente, movId)];
   var reparto = '';
-  try { reparto = htmlReparto_(movId, cliente, Number(d[C.MONTO - 1])); } catch (e) { logError_('REPARTO_PAG', e.message || e); }   // 24_Reparto.gs
+  try { reparto = htmlReparto_(movId); } catch (e) { logError_('REPARTO_PAG', e.message || e); }   // 24_Reparto.gs
   var conf = usado ? '<div class="dt">' + '<div style="flex:1;min-width:0">' + bloqueDatos_(lineasDeCampos_(usado.split(' · '))) + '</div></div>'
                    : '<p class="s">Confirmada sin datos de pago.</p>';
 
@@ -636,7 +636,7 @@ function confirmarPreOrdenWeb(k, id, monto, clave, texto) {
     if (!r) throw new Error('No encontré ese comprobante');
     if (String(r.datos[col - 1]).indexOf(PRE_APROBADA) === 0) throw new Error('Ya estaba confirmada');
     var nombre = String(r.datos[C.NOMBRE - 1] || r.datos[C.TELEFONO - 1]);
-    var rep = texto ? null : repartoDe_(id, nombre, Number(r.datos[C.MONTO - 1]));   // 24_Reparto.gs
+    var rep = texto ? null : repartoDe_(id);   // 24_Reparto.gs
     var cuenta, destino;
     if (rep && rep.partes) {
       rep.partes.forEach(function (p) { guardarCuenta_(nombre, p.cuenta, 'uso'); });
@@ -658,8 +658,7 @@ function confirmarPreOrdenWeb(k, id, monto, clave, texto) {
     SpreadsheetApp.flush();
     var props = PropertiesService.getScriptProperties();
     props.deleteProperty('CTA_ELEGIDA_' + id);   // ya quedó en Destino
-    props.deleteProperty('REPARTO_' + id);
-    props.deleteProperty('REPARTO_TXT_' + nombre);   // la próxima operación del cliente arranca de cero
+    borrarOp_(id);   // 24_Reparto.gs
     return {
       msg: 'Confirmada.' + (cuenta && cuenta.avisoCedula ? ' ⚠️ ' + cuenta.avisoCedula : ''),
       estado: E_CONT + ' · ' + marca,
@@ -692,8 +691,7 @@ function deshacerPreOrdenWeb(k, id) {
     SpreadsheetApp.flush();
     var props = PropertiesService.getScriptProperties();
     props.deleteProperty('CTA_ELEGIDA_' + id);   // ya quedó en Destino
-    props.deleteProperty('REPARTO_' + id);
-    props.deleteProperty('REPARTO_TXT_' + nombre);   // la próxima operación del cliente arranca de cero
+    borrarOp_(id);   // 24_Reparto.gs
     return { msg: 'Deshecha: corregí monto o datos y confirmá de nuevo.', estado: E_LEID + ' · ' + marca };
   } finally {
     lock.releaseLock();
@@ -737,12 +735,11 @@ function elegirCuentaWeb(k, id, clave, texto, accion) {
   var cuenta = null, nueva = false;
   if (texto && String(texto).trim()) {
     // 24_Reparto.gs: si pegaste un mensaje con varias cuentas y sus montos, la operación se divide
-    var partes = leerReparto_(texto);
-    if (partes) {
-      partes.forEach(function (x) { guardarCuenta_(cliente, x.cuenta, 'mensaje'); });
-      var rep = JSON.parse(guardarRepartoDe_(id, partes, Number(r.datos[C.MONTO - 1])));
-      if (rep.error) return { ok: false, msg: 'Vi ' + partes.length + ' cuentas pero no pude dividir: ' + rep.error + '.' };
-      return { ok: true, msg: 'Dividido en ' + partes.length + ' pagos. Recargá la página para ver los botones de cada uno.' };
+    var rp = repartoPegado_(id, texto, Number(r.datos[C.MONTO - 1]));
+    if (rp) {
+      guardarCuentasDe_(cliente, rp);
+      if (rp.tipo === 'error') return { ok: false, msg: 'No pude dividir: ' + rp.error + '.' };
+      return { ok: true, msg: 'Dividido en ' + rp.partes.length + ' pagos. Recargá la página para ver los botones de cada uno.' };
     }
     var p = leerDatosPago_(texto);
     if (!p) return { ok: false, msg: 'No entendí los datos pegados: falta teléfono o cuenta, cédula o banco.' };

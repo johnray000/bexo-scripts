@@ -1,15 +1,15 @@
-// Prueba sin Google el reparto: un comprobante para dos pagos móviles (24_Reparto.gs). Datos inventados.
-//   node pruebas/probar_reparto_appscript.js   (desde la raíz del repo)
+// Prueba sin Google qué cuenta va con cada comprobante y cuándo se divide (24_Reparto.gs), con conversaciones como
+// las del historial (datos inventados).   node pruebas/probar_reparto_appscript.js   (desde la raíz del repo)
 const fs = require('fs'), vm = require('vm');
 let bien = 0, n = 0;
 function ver(nombre, ok, detalle) { n++; bien += ok ? 1 : 0; console.log((ok ? 'BIEN ' : 'MAL  ') + nombre + (detalle ? ' · ' + detalle : '')); }
 
-// El mensaje de Alida (03/12) con datos inventados: "100 pesos" son 100 mil (el comprobante es de 150 mil)
-const ALIDA = 'Son 50 mil pesos para este pago móvil \n\nProvincial: 0108\nTeléfono: 04141112233\nCI: 11222333\n' +
-              'Son 100 pesos para este pago móvil:\n\n0102\n04249998877\n14555666';
+const TEL = '5492230000001';
+const A = '0102 04141112233 11222333', B = '0134 04249998877 14555666', Cta = '0105 04161234567 9876543';
+const FOTO = '[Mensaje sin texto]';
 
-function cargar(opc) {
-  opc = opc || {};
+// conv: [[minutos desde ahora (negativo), 'cl'|'vos', texto, foto?]]; comps: [[id, minutos, monto, estado?]]
+function cargar(conv, comps) {
   const props = { NTFY_TOPIC: 'bexo-prueba', P2P_CLAVE: 'clave123', WEBAPP_URL: 'https://script.google.com/macros/s/X/exec', ORDENES_TOKEN: 'tok' };
   const cache = {}, pedidos = [], agenda = [], celdas = {};
   const ctx = { console, Logger: { log: () => {} }, Session: { getScriptTimeZone: () => 'America/Montevideo' },
@@ -17,7 +17,7 @@ function cargar(opc) {
     PropertiesService: { getScriptProperties: () => ({ getProperties: () => props, getProperty: k => props[k] || null,
                                                        setProperty: (k, v) => { props[k] = v; }, deleteProperty: k => { delete props[k]; } }) },
     LockService: { getScriptLock: () => ({ tryLock: () => true, releaseLock: () => {} }) },
-    CacheService: { getScriptCache: () => ({ get: k => cache[k] || null, put: (k, v) => { cache[k] = v; } }) },
+    CacheService: { getScriptCache: () => ({ get: k => cache[k] || null, put: (k, v) => { cache[k] = v; }, remove: k => { delete cache[k]; } }) },
     UrlFetchApp: { fetch: (url, o) => { pedidos.push({ url, o }); return { getResponseCode: () => 200, getContentText: () => '' }; } },
     SpreadsheetApp: { flush: () => {} },
     ContentService: { MimeType: { JSON: 'j' }, createTextOutput: t => ({ setMimeType: () => JSON.parse(t) }) },
@@ -25,116 +25,163 @@ function cargar(opc) {
   vm.createContext(ctx);
   for (const f of ['0_Config', '4_LeerComprobantes', '9_P2P', '10_AgendaCuentas', '11_PreOrden', '21_Ntfy', '23_IntakeVivo', '24_Reparto'])
     vm.runInContext(fs.readFileSync('apps-script/' + f + '.gs', 'utf8'), ctx);
-  const FechaGs = vm.runInContext('Date', ctx);
-  ctx.tasaNetaActual_ = () => 0.59;
+  const F = vm.runInContext('Date', ctx), ahora = Date.now();
+  ctx.tasaNetaActual_ = () => 0.565;
   ctx.leerAgenda_ = () => agenda.map(c => Object.assign({}, c));
   ctx.guardarCuenta_ = (cli, p, cuando) => {
     let c = agenda.filter(x => x.clave === p.clave)[0];
     if (!c) { c = Object.assign({ clientes: [], veces: 0 }, p); agenda.push(c); }
     if (c.clientes.indexOf(cli) === -1) c.clientes.push(cli);
-    if (cuando === 'uso') c.veces++; else { c.msj = new FechaGs(); c.de = cli; }
+    if (cuando === 'uso') c.veces++; else { c.msj = new F(); c.de = cli; }
     return Object.assign({}, c);
   };
-  // Movimientos: el comprobante de Alida (LEIDO, 150.000 ARS)
-  const fila = [];
-  fila[ctx.C.ESTADO - 1] = opc.estado || ctx.E_LEID; fila[ctx.C.RECIBIDO - 1] = new FechaGs(Date.now() - 2 * 60000);
-  fila[ctx.C.NOMBRE - 1] = 'Bexo Alida'; fila[ctx.C.MONTO - 1] = 150000; fila[ctx.C.MONEDA - 1] = 'ARS';
-  fila[ctx.C.ID - 1] = 'MOV-A'; fila[ctx.C.INSTITUCION - 1] = 'BNA+'; fila[ctx.C.DRIVE_ID - 1] = 'D1';
-  const hoja = { getDataRange: () => ({ getValues: () => opc.sinComprobante ? [[]] : [[], fila] }),
-                 getRange: (r, c) => ({ setValue: v => { celdas[r + ',' + c] = v; } }) };
-  ctx.hojaMovimientos_ = () => hoja;
-  ctx.filaPorId_ = (sh, i) => i === 'MOV-A' ? { fila: 2, datos: fila } : null;
+  const intake = [];
+  const agregar = (min, quien, texto, foto) => intake.push([new F(ahora + min * 60000), TEL, 'Bexo Cliente', quien === 'vos' ? 'vos' : 'cliente', texto, !!foto]);
+  conv.forEach(c => agregar(c[0], c[1], c[2], c[3]));
+  ctx.hojaIntake_ = () => ({ getLastRow: () => intake.length + 1, getRange: () => ({ getValues: () => intake.slice() }) });
+  const filas = comps.map(c => {
+    const f = [];
+    f[ctx.C.ESTADO - 1] = c[3] || ctx.E_LEID; f[ctx.C.RECIBIDO - 1] = new F(ahora + c[1] * 60000);
+    f[ctx.C.NOMBRE - 1] = 'Bexo Cliente'; f[ctx.C.TELEFONO - 1] = TEL; f[ctx.C.MONTO - 1] = c[2]; f[ctx.C.MONEDA - 1] = 'ARS';
+    f[ctx.C.ID - 1] = c[0]; f[ctx.C.INSTITUCION - 1] = 'BNA+';
+    return f;
+  });
+  ctx.hojaMovimientos_ = () => ({ getDataRange: () => ({ getValues: () => [[]].concat(filas) }),
+                                  getRange: (r, c) => ({ setValue: v => { celdas[r + ',' + c] = v; } }) });
+  ctx.filaPorId_ = (sh, i) => { const k = filas.findIndex(f => f[ctx.C.ID - 1] === i); return k < 0 ? null : { fila: k + 2, datos: filas[k] }; };
   ctx.colOrden_ = () => 30; ctx.colEncabezado_ = () => 31;
   const cuerpos = () => pedidos.map(p => JSON.parse(p.o.payload));
-  return { ctx, props, cuerpos, agenda, celdas, cmds: () => cuerpos().filter(c => /-cmd$/.test(c.topic)).map(c => c.message),
-           tarjetas: () => cuerpos().filter(c => /ARS/.test(c.title || '') && c.tags[0] === 'moneybag') };
+  return { ctx, props, cache, agenda, celdas, agregar, cuerpos,
+           cmds: () => cuerpos().filter(c => /-cmd$/.test(c.topic)).map(c => c.message),
+           tarjetas: () => cuerpos().filter(c => / ARS /.test(c.title || '') && c.tags && c.tags[0] === 'moneybag'),
+           res: () => ctx.analizarTelefono_(TEL) };
 }
+const corta = c => c ? c.banco + '…' + c.numero.slice(-4) : '-';
+const desc = x => !x ? 'nada' : x.tipo === 'una' ? 'una ' + corta(x.cuenta) : x.tipo === 'reparto' ? x.partes.map(p => p.ars + '→' + corta(p.cuenta)).join(' + ')
+               : x.tipo + ' ' + (x.cuentas || []).map(corta).join(' | ') + (x.error ? ' (' + x.error + ')' : '');
 
-{ // el lector
-  const { ctx } = cargar();
-  const p = ctx.leerReparto_(ALIDA), a = ctx.ajustarReparto_(p, 150000);
-  ver('Alida: dos pagos móviles, 50 mil y "100 pesos" = 100 mil', JSON.stringify(a.partes.map(x => [x.ars, x.cuenta.banco, x.cuenta.numero])) ===
-      '[[50000,"0108","04141112233"],[100000,"0102","04249998877"]]', JSON.stringify(a));
-  const g = ctx.leerReparto_('16mil para esa cuenta mi brother\nCi: 11222333\nTelf: 04141112233\nBanco: Provincial 0108\n\n' +
-                             'Los otros 80 mil para esta cuenta\nRómulo\n0134-04249998877\nCI : 14555666\nPago móvil');
-  ver('Gustavo (historial): 16 mil + 80 mil', JSON.stringify(ctx.ajustarReparto_(g, 96000).partes.map(x => [x.ars, x.cuenta.banco])) ===
-      '[[16000,"0108"],[80000,"0134"]]');
-  const r = ctx.leerReparto_('60.000 a esta\n0102 04141112233 11222333\n20.000 a esta\n0102 04249998877 14555666\n20.000 a esta\n0134 04161234567 9876543');
-  ver('Riki (historial): tres pagos', JSON.stringify(ctx.ajustarReparto_(r, 100000).partes.map(x => x.ars)) === '[60000,20000,20000]');
-  const m = ctx.leerReparto_('Puedes pasar mitad y mitad a dos cuentas diferentes?\n\n0102 04141112233 11222333\n\n0134 04249998877 14555666');
-  ver('mitad y mitad', JSON.stringify(ctx.ajustarReparto_(m, 100001).partes.map(x => x.ars)) === '[50001,50000]');
-  const e = ctx.leerReparto_('30.000 para Maria 0102 04141112233 11222333\nel resto para 0105 04161234567 9876543');
-  ver('"el resto": se lleva lo que falta', JSON.stringify(ctx.ajustarReparto_(e, 100000).partes.map(x => x.ars)) === '[30000,70000]');
-  ver('montos que no cierran: error claro', /suman 50.000 \+ 80.000 y el comprobante es de 150.000/.test(
-      ctx.ajustarReparto_(ctx.leerReparto_('Son 50 mil para 0102 04141112233 11222333\nSon 80 mil para 0134 04249998877 14555666'), 150000).error));
-  ver('una sola cuenta: no reparte', ctx.leerReparto_('Te mando 50 mil\n0102 04141112233 11222333') === null);
-  ver('cambia de cuenta ("mejor a esta"): no reparte',
-      ctx.leerReparto_('Te mando 50 mil\n\n0102 04141112233 11222333\n\nmejor a esta\n0134 04249998877 14555666') === null);
-  ver('teléfonos, cédulas y bancos no son montos', ctx.montoDeLinea_('0102 04141112233 11222333') === null &&
-      ctx.montoDeLinea_('Son 100 pesos para este pago móvil:') === 100 && ctx.montoDeLinea_('Son 50 mil pesos') === 50000);
-}
-{ // llega el mensaje con el comprobante ya leído: la tarjeta sale de nuevo, dividida
-  const R = cargar();
-  R.ctx.anotarReparto_('Bexo Alida', 'Necesito enviar 150 mil pesos a Venezuela\nEs para enviar a dos personas');
-  ver('el primer mensaje (total y "dos personas") solo se junta', R.tarjetas().length === 0 && /dos personas/.test(R.props['REPARTO_TXT_Bexo Alida']));
-  R.ctx.anotarReparto_('Bexo Alida', ALIDA);
-  const t = R.tarjetas();
-  ver('tarjeta dividida', t.length === 1 && t[0].title === 'Alida · 150.000 ARS ÷ 2 → 88.500 Bs', t[0] && t[0].title);
-  ver('una línea por pago', t[0] && /1\) 50\.000 ARS = 29\.500 Bs → PM Provincial …2233/.test(t[0].message) &&
-      /2\) 100\.000 ARS = 59\.000 Bs → PM Venezuela …8877/.test(t[0].message), t[0] && t[0].message);
-  ver('botones: 📲 Pago 1, 📲 Pago 2 y Ok fino', t[0] && JSON.stringify(t[0].actions.map(a => a.label)) === '["📲 Pago 1","📲 Pago 2","💬 Ok fino"]' &&
-      /p2p=pm&id=MOV-A&parte=2&k=clave123/.test(t[0].actions[1].url) && /p2p=pre&mov=MOV-A/.test(t[0].click));
-  ver('sin datos completos del cliente en ntfy', !/04141112233|04249998877|11222333|14555666/.test(JSON.stringify(R.cuerpos())));
-  ver('las dos cuentas quedan en la Agenda de Alida', R.agenda.length === 2 && R.agenda.every(c => c.clientes[0] === 'Bexo Alida'));
-  R.ctx.anotarReparto_('Bexo Alida', 'Gracias 0102 04249998877 14555666');
-  ver('un mensaje más que no cambia el reparto: no reenvía la tarjeta', R.tarjetas().length === 1);
-
-  ver('📲 Pago 2: le manda al teléfono "mercantil MOV-A#2"', R.ctx.pagarPmDesdeNtfy_('MOV-A', '2') === 'ok' &&
-      R.cmds().join() === 'mercantil MOV-A#2', R.cmds().join());
-  const av = R.cuerpos().filter(c => /^Mercantil/.test(c.title || ''))[0];
-  ver('aviso: pago 2 de 2 con sus Bs', av && av.title === 'Mercantil pago 2 de 2 · Alida · 59.000 Bs', av && av.title);
-  ver('Pago 1 y Pago 2 tienen bloqueos separados', R.ctx.pagarPmDesdeNtfy_('MOV-A', '1') === 'ok' &&
-      R.ctx.pagarPmDesdeNtfy_('MOV-A', '2') === 'ya estaba');
-  const d = R.ctx.datosPagoMovil_({ pagoMovil: 'MOV-A#2', token: 'tok' });
-  ver('datos del pago 2 para el teléfono', d.ok && d.telefono === '04249998877' && d.cedula === '14555666' && d.banco === '0102' &&
-      d.monto === 59000 && d.partes === 2 && /p2p=fin&id=MOV-A&/.test(d.fin), JSON.stringify(d));
-  const d1 = R.ctx.datosPagoMovil_({ pagoMovil: 'MOV-A#1', token: 'tok' });
-  ver('datos del pago 1', d1.telefono === '04141112233' && d1.banco === '0108' && d1.monto === 29500, JSON.stringify(d1));
-  ver('pago 3 (no existe): error', /No encontré el pago 3/.test(R.ctx.datosPagoMovil_({ pagoMovil: 'MOV-A#3', token: 'tok' }).error));
-
-  const html = R.ctx.htmlReparto_('MOV-A', 'Bexo Alida', 150000);
-  ver('página: bloque dividido con botones por pago', /DIVIDIDO EN 2 PAGOS/.test(html) && /parte\(this,1,'mercantil'\)/.test(html) &&
-      /parte\(this,2,'binance'\)/.test(html) && /No dividir/.test(html));
-
-  R.ctx.confirmarPreOrdenWeb('clave123', 'MOV-A', 150000, '', '');
-  const destino = R.celdas['2,31'];
-  ver('FIN/Confirmar: Destino con las dos cuentas', /^50\.000 ARS → .*0108.* \| 100\.000 ARS → .*0102/.test(destino), destino);
-  ver('cada cuenta suma un uso y se borra el reparto', R.agenda.every(c => c.veces === 1) && !R.props['REPARTO_MOV-A'] &&
-      !R.props['REPARTO_TXT_Bexo Alida']);
-}
-{ // primero el mensaje y después el comprobante: la tarjeta sale dividida de entrada
-  const R = cargar({ sinComprobante: true });
-  R.ctx.anotarReparto_('Bexo Alida', ALIDA);
-  ver('sin comprobante todavía: no manda tarjeta', R.tarjetas().length === 0);
-  R.ctx.avisarComprobanteNtfy_({ id: 'MOV-A', nombre: 'Bexo Alida', monto: 150000, hora: '10:40' }, 0.59);
-  ver('al llegar el comprobante: dividida', R.tarjetas().length === 1 && /÷ 2/.test(R.tarjetas()[0].title));
-  R.ctx.quitarRepartoWeb('clave123', 'MOV-A');
-  R.ctx.avisarComprobanteNtfy_({ id: 'MOV-A', nombre: 'Bexo Alida', monto: 150000, hora: '10:40' }, 0.59);
-  ver('✖ No dividir: vuelve a la tarjeta de una sola cuenta', !/÷/.test(R.tarjetas()[1].title), R.tarjetas()[1].title);
-}
-{ // montos que no cierran: tarjeta normal con aviso
-  const R = cargar();
-  R.ctx.anotarReparto_('Bexo Alida', 'Son 50 mil para 0102 04141112233 11222333\nSon 80 mil para 0134 04249998877 14555666');
+{ // Alida (03/12): el total antes de la foto y, después de la foto, un mensaje con dos pagos móviles
+  const R = cargar([[-30, 'cl', 'Buen día John\nNecesito enviar 150 mil pesos a Venezuela\nEs para enviar a dos personas'],
+                    [-20, 'vos', 'John.ray.astro'], [-14, 'cl', FOTO, true],
+                    [-12, 'cl', 'Son 50 mil pesos para este pago móvil \n\nProvincial: 0108\nTeléfono: 04141112233\nCI: 11222333\n' +
+                                'Son 100 pesos para este pago móvil:\n\n0102\n04249998877\n14555666']],
+                   [['MOV-A', -13.5, 150000]]);
+  ver('Alida: dividido 50 mil + 100 mil ("100 pesos" con un total de 150 mil)', desc(R.res()['MOV-A']) === '50000→0108…2233 + 100000→0102…8877',
+      desc(R.res()['MOV-A']));
+  ver('con cada tanda: reenvía la tarjeta dividida', R.ctx.revisarOperacionesDe_(TEL) === 1 && R.tarjetas().length === 1 &&
+      R.tarjetas()[0].title === 'Cliente · 150.000 ARS ÷ 2 → 84.750 Bs', R.tarjetas()[0] && R.tarjetas()[0].title);
   const t = R.tarjetas()[0];
-  ver('no cierra: tarjeta de una cuenta con el aviso', t && !/÷/.test(t.title) && /no pude dividir: Las partes suman 50\.000 \+ 80\.000/.test(t.message),
+  ver('una línea por pago con la tasa del día', /1\) 50\.000 ARS = 28\.250 Bs → PM Provincial …2233/.test(t.message) &&
+      /2\) 100\.000 ARS = 56\.500 Bs → PM Venezuela …8877/.test(t.message), t.message);
+  ver('botones 📲 Pago 1, 📲 Pago 2 y Ok fino', JSON.stringify(t.actions.map(a => a.label)) === '["📲 Pago 1","📲 Pago 2","💬 Ok fino"]' &&
+      /p2p=pm&id=MOV-A&parte=2&k=clave123/.test(t.actions[1].url));
+  ver('nada completo del cliente en ntfy', !/04141112233|04249998877|11222333|14555666/.test(JSON.stringify(R.cuerpos())));
+  ver('otra tanda que no cambia nada: no reenvía', R.ctx.revisarOperacionesDe_(TEL) === 0 && R.tarjetas().length === 1);
+  ver('las dos cuentas quedan en la Agenda', R.agenda.length === 2);
+  ver('📲 Pago 2 → "mercantil MOV-A#2"', R.ctx.pagarPmDesdeNtfy_('MOV-A', '2') === 'ok' && R.cmds().join() === 'mercantil MOV-A#2');
+  const d = R.ctx.datosPagoMovil_({ pagoMovil: 'MOV-A#2', token: 'tok' });
+  ver('datos del pago 2', d.ok && d.telefono === '04249998877' && d.cedula === '14555666' && d.banco === '0102' && d.monto === 56500 &&
+      d.partes === 2, JSON.stringify(d));
+  ver('página: bloque dividido', /DIVIDIDO EN 2 PAGOS/.test(R.ctx.htmlReparto_('MOV-A')));
+  R.ctx.confirmarPreOrdenWeb('clave123', 'MOV-A', 150000, '', '');
+  ver('Confirmar: Destino con las dos cuentas y se borra', /^50\.000 ARS → .*0108.* \| 100\.000 ARS → .*0102/.test(R.celdas['2,31'] || '') &&
+      !R.cache['REPARTO_MOV-A'] && R.agenda.every(c => c.veces === 1), R.celdas['2,31']);
+}
+{ // El Panita: foto + cuenta, tu capture, foto + otra cuenta → cada comprobante con la suya
+  const R = cargar([[-60, 'cl', FOTO, true], [-59, 'cl', A], [-50, 'vos', '[foto]', true], [-40, 'cl', FOTO, true], [-39, 'cl', B]],
+                   [['MOV-1', -60, 50000, 'CONTADO'], ['MOV-2', -40, 30000]]);
+  const r = R.res();
+  ver('operaciones seguidas: cada una con su cuenta', desc(r['MOV-1']) === 'una 0102…2233' && desc(r['MOV-2']) === 'una 0134…8877',
+      desc(r['MOV-1']) + ' / ' + desc(r['MOV-2']));
+  R.ctx.revisarOperacionesDe_(TEL);
+  ver('la tarjeta del segundo va a su cuenta', R.ctx.lineaDestino_(R.ctx.destinoDelCliente_('Bexo Cliente', 'MOV-2')) === '→ PM Banesco …8877 · mandó ahora',
+      R.ctx.lineaDestino_(R.ctx.destinoDelCliente_('Bexo Cliente', 'MOV-2')));
+}
+{ // Dayana: dos fotos seguidas y una cuenta → las dos con esa cuenta
+  const R = cargar([[-30, 'cl', FOTO + '\n' + FOTO, true], [-29, 'cl', A]], [['MOV-1', -30, 20000], ['MOV-2', -30, 20000]]);
+  const r = R.res();
+  ver('dos fotos seguidas: la misma cuenta', desc(r['MOV-1']) === 'una 0102…2233' && desc(r['MOV-2']) === 'una 0102…2233');
+}
+{ // la cuenta antes de la foto
+  const R = cargar([[-20, 'cl', 'Hola\n' + A], [-18, 'cl', FOTO, true]], [['MOV-1', -18, 20000]]);
+  ver('cuenta mandada antes de la foto', desc(R.res()['MOV-1']) === 'una 0102…2233');
+}
+{ // Alex: corrección del cliente
+  const R = cargar([[-20, 'cl', FOTO + '\nHola pana para mandar esto\n' + A, true], [-15, 'cl', 'Mejor para esta cuenta pana disculpa\n' + B]],
+                   [['MOV-1', -20, 20000]]);
+  ver('"Mejor para esta cuenta": gana la nueva', desc(R.res()['MOV-1']) === 'una 0134…8877');
+}
+{ // un "disculpa" que no corrige
+  const R = cargar([[-20, 'cl', FOTO, true], [-19, 'cl', A], [-18, 'cl', 'Disculpa la hora']], [['MOV-1', -20, 20000]]);
+  ver('"Disculpa la hora" no es corrección', desc(R.res()['MOV-1']) === 'una 0102…2233');
+}
+{ // vos: "está bloqueada, que mande otra"
+  const R = cargar([[-20, 'cl', FOTO, true], [-19, 'cl', A], [-10, 'vos', 'Está cuenta está bloqueada'], [-10, 'vos', 'Que mande otra']],
+                   [['MOV-1', -20, 20000]]);
+  R.ctx.revisarOperacionesDe_(TEL);
+  ver('pediste otra cuenta: queda en duda (avisa)', R.res()['MOV-1'].tipo === 'dudosa' && /Pediste otra cuenta/.test(R.tarjetas().slice(-1)[0].message),
+      R.tarjetas().slice(-1)[0] && R.tarjetas().slice(-1)[0].message);
+  R.agregar(-5, 'cl', B);
+  R.ctx.revisarOperacionesDe_(TEL);
+  ver('llega la nueva: es esa', desc(R.res()['MOV-1']) === 'una 0134…8877' && /PM Banesco …8877/.test(R.tarjetas().slice(-1)[0].message));
+}
+{ // Gustavo: monto antes de cada cuenta, en mensajes separados
+  const R = cargar([[-20, 'cl', FOTO, true], [-19, 'cl', '16mil para esa cuenta mi brot'], [-19, 'cl', 'Ci:11222333\nTelf:04141112233\nBanco: Provincial 0108'],
+                    [-18, 'cl', 'Los otros 80 mil para esta cue ta'], [-18, 'cl', 'Rómulo Olivo\n0134-04249998877\nCI : 14555666\nPago móvil']],
+                   [['MOV-1', -20, 96000]]);
+  ver('Gustavo: 16 mil + 80 mil', desc(R.res()['MOV-1']) === '16000→0108…2233 + 80000→0134…8877', desc(R.res()['MOV-1']));
+}
+{ // Riki: tres pagos
+  const R = cargar([[-20, 'cl', 'Mano tengo q mandar 100'], [-19, 'cl', FOTO, true], [-18, 'cl', 'Ya te paso donde lo van enviar'],
+                    [-18, 'cl', '60.000 a esta'], [-18, 'cl', A], [-17, 'cl', '20.000 a esta'], [-17, 'cl', B], [-16, 'cl', '20.000 a esta'], [-16, 'cl', Cta]],
+                   [['MOV-1', -19, 100000]]);
+  ver('Riki: 60 + 20 + 20 mil', desc(R.res()['MOV-1']) === '60000→0102…2233 + 20000→0134…8877 + 20000→0105…4567', desc(R.res()['MOV-1']));
+}
+{ // El Panita: monto después de la cuenta y "lo demás"
+  const R = cargar([[-20, 'cl', FOTO, true], [-19, 'cl', A], [-19, 'cl', 'A este pago móvil vas a pasar 9 mil bro'], [-18, 'cl', B],
+                    [-18, 'cl', 'Lo demás a este último']], [['MOV-1', -20, 50000]]);
+  ver('El Panita: 9 mil + lo demás', desc(R.res()['MOV-1']) === '9000→0102…2233 + 41000→0134…8877', desc(R.res()['MOV-1']));
+}
+{ // Silvany: en dólares → en proporción
+  const R = cargar([[-20, 'cl', FOTO, true], [-19, 'vos', 'Confírmame a qué cuenta'], [-18, 'cl', A], [-18, 'cl', 'A esa puedes pasar 20$'],
+                    [-17, 'cl', B], [-17, 'cl', 'Y a esta los 10$']], [['MOV-1', -20, 90000]]);
+  ver('Silvany: 20$ y 10$ → 2/3 y 1/3 del total', desc(R.res()['MOV-1']) === '60000→0102…2233 + 30000→0134…8877', desc(R.res()['MOV-1']));
+}
+{ // mitad y mitad
+  const R = cargar([[-25, 'cl', '¿Puedes pasar mitad y mitad a dos cuentas diferentes?'], [-20, 'cl', FOTO, true], [-19, 'cl', A + '\n\n' + B]],
+                   [['MOV-1', -20, 100000]]);
+  const R2 = cargar([[-20, 'cl', FOTO, true], [-19, 'cl', 'mitad y mitad'], [-19, 'cl', A], [-18, 'cl', B]], [['MOV-1', -20, 100000]]);
+  ver('"mitad y mitad" después de la foto', desc(R2.res()['MOV-1']) === '50000→0102…2233 + 50000→0134…8877', desc(R2.res()['MOV-1']));
+  ver('"mitad" antes de la foto: dos cuentas sin montos = en duda', R.res()['MOV-1'].tipo === 'dudosa', desc(R.res()['MOV-1']));
+}
+{ // Nathaly: dos cuentas, ningún monto → en duda, la tarjeta avisa
+  const R = cargar([[-20, 'cl', FOTO, true], [-19, 'cl', 'A esa cuenta'], [-19, 'cl', A], [-18, 'cl', B]], [['MOV-1', -20, 30000]]);
+  R.ctx.revisarOperacionesDe_(TEL);
+  const t = R.tarjetas().slice(-1)[0];
+  ver('dos cuentas sin montos: tarjeta normal con aviso', t && !/÷/.test(t.title) && /Mandó 2 cuentas sin montos: PM Venezuela …2233 \/ PM Banesco …8877/.test(t.message),
       t && t.message);
 }
-{ // el mensaje pegado en la página ("Otra cuenta: pegá los datos")
-  const R = cargar();
-  const x = R.ctx.elegirCuentaWeb('clave123', 'MOV-A', '', ALIDA, '');
-  ver('pegar el mensaje con dos cuentas divide la operación', x.ok && /Dividido en 2 pagos/.test(x.msg) &&
-      JSON.parse(R.props['REPARTO_MOV-A']).partes.map(p => p.ars).join() === '50000,100000', x.msg);
-  const y = cargar().ctx.elegirCuentaWeb('clave123', 'MOV-A', '', 'Son 50 mil para 0102 04141112233 11222333\nSon 80 mil para 0134 04249998877 14555666', '');
-  ver('pegado que no cierra: lo dice y no divide', !y.ok && /no pude dividir: Las partes suman/.test(y.msg), y.msg);
+{ // montos que no cierran
+  const R = cargar([[-20, 'cl', FOTO, true], [-19, 'cl', 'Son 50 mil para ' + A + '\nSon 80 mil para ' + B]], [['MOV-1', -20, 150000]]);
+  ver('no cierran: lo dice', R.res()['MOV-1'].tipo === 'error' && /50\.000 \+ 80\.000 y el comprobante es de 150\.000/.test(R.res()['MOV-1'].error),
+      desc(R.res()['MOV-1']));
+}
+{ // ✖ No dividir y pegar en la página
+  const R = cargar([[-20, 'cl', FOTO, true], [-19, 'cl', '60.000 a esta\n' + A + '\n40.000 a esta\n' + B]], [['MOV-1', -20, 100000]]);
+  R.ctx.revisarOperacionesDe_(TEL);
+  R.ctx.quitarRepartoWeb('clave123', 'MOV-1');
+  R.agregar(-5, 'cl', 'gracias');
+  ver('✖ No dividir: no se vuelve a dividir solo', R.ctx.revisarOperacionesDe_(TEL) === 0 && R.ctx.repartoDe_('MOV-1') === null);
+  const P = cargar([[-20, 'cl', FOTO, true]], [['MOV-1', -20, 150000]]);
+  const x = P.ctx.elegirCuentaWeb('clave123', 'MOV-1', '', 'Son 50 mil para este\n' + A + '\nSon 100 para este\n' + B, '');
+  ver('pegar el reparto en la página divide', x.ok && /Dividido en 2/.test(x.msg) && P.ctx.repartoDe_('MOV-1').partes.map(p => p.ars).join() === '50000,100000', x.msg);
+  ver('y no lo pisa el cálculo', P.ctx.revisarOperacionesDe_(TEL) === 0 && P.ctx.repartoDe_('MOV-1').partes.length === 2);
+}
+{ // los montos: lo que no es monto
+  const { ctx } = cargar([], []);
+  ver('teléfono, cédula y banco no son montos', ctx.montoDeLinea_(A) === null && ctx.montoDeLinea_('0102') === null);
+  ver('montos y unidades', JSON.stringify([ctx.montoDeLinea_('Son 100 pesos'), ctx.montoDeLinea_('16mil para esa'), ctx.montoDeLinea_('A esa puedes pasar 20$'),
+      ctx.montoDeLinea_('Es 7881 bss'), ctx.montoDeLinea_('Lo demás a este último')]) ===
+      '[{"valor":100,"unidad":"ars"},{"valor":16000,"unidad":"ars"},{"valor":20,"unidad":"usd"},{"valor":7881,"unidad":"bs"},{"resto":true}]');
 }
 console.log(bien + ' de ' + n + ' bien');

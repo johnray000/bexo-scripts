@@ -143,6 +143,8 @@ function registrarMensajeTuyo_(payload) {
   if (tipo === 'falta') est.ultFalta = ahora;
   guardarEstadoChat_(tel, est);
   hojaIntake_().appendRow([new Date(), tel, nombre, 'vos', texto || (media ? '[foto]' : ''), media, '', '', tipo, '']);
+  // "bloqueada, que mande otra" cambia la cuenta del comprobante (24_Reparto.gs)
+  if (!media) { try { revisarOperacionesDe_(tel); } catch (e) { logError_('REPARTO', e.message || e); } }
 }
 
 var INTAKE_ESPERA_SEG = 75;   // la tanda se cierra a los 60 s (WINDOW_SEC) sin mensajes nuevos
@@ -208,6 +210,8 @@ function registrarTandaIntake_(tel, nombre, texto, media, esCliente, fecha) {
   if (media && !ctx.enProceso) { est.foto = ahora; guardarEstadoChat_(tel, est); }
   hojaIntake_().appendRow([fecha || new Date(), tel, nombre, 'cliente', texto, !!media, r.intenciones.join(' '),
                            r.mensajes.join(' | '), r.tipos.join(' '), r.manual ? (r.motivo || 'sí') : '', r.explica || '']);
+  // 24_Reparto.gs: qué cuenta va con cada comprobante (una, corrección o reparto); reenvía la tarjeta si cambió
+  try { revisarOperacionesDe_(tel); } catch (e) { logError_('REPARTO', e.message || e); }
   // ¿ya contestaste vos (algo más que un saludo) mientras la tanda esperaba? entonces no hace falta borrador
   var yaContestaste = (est.ultRespuesta || 0) > new Date(fecha || 0).getTime();
   var vieja = fecha && ahora - new Date(fecha).getTime() > INTAKE_BORRADOR_MAX_MIN * 60e3;

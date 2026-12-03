@@ -126,7 +126,9 @@ function destinoDelCliente_(nombre, id) {
   var agenda = leerAgenda_();
   var ctas = cuentasDelCliente_(nombre, agenda);
   var elegida = cuentaElegida_(id, agenda);   // 11_PreOrden.gs: la que marcaste en la página ("Usar esta")
-  var sug = elegida ? { cuenta: elegida, motivo: 'elegida' } : cuentaSugerida_(nombre, ctas);
+  var deEste = elegida ? null : cuentaDelComprobante_(id);   // 24_Reparto.gs: la que mandó para ESTE comprobante
+  var sug = elegida ? { cuenta: elegida, motivo: 'elegida' } : deEste ? { cuenta: deEste, motivo: 'reciente' }
+          : cuentaSugerida_(nombre, ctas);
   var todas = (ctas.reciente ? [ctas.reciente] : []).concat(ctas.otras);
   sug.otras = todas.filter(function (c) { return !sug.cuenta || c.clave !== sug.cuenta.clave; }).length;
   return sug;
@@ -203,7 +205,7 @@ function avisarComprobanteNtfy_(n, tasa, prueba) {
                 .filter(String).join(' · ');
   var sinCuenta = false, pm = false, rep = null;
   try {
-    rep = repartoDe_(n.id, n.nombre, n.monto);                  // 24_Reparto.gs: el cliente mandó varias cuentas
+    rep = repartoDe_(n.id);                                     // 24_Reparto.gs: lo que dice la conversación
   } catch (e) {
     logError_('NTFY_REPARTO', e.message || e);
   }
@@ -227,7 +229,10 @@ function avisarComprobanteNtfy_(n, tasa, prueba) {
   } catch (e) {
     logError_('NTFY_DESTINO', e.message || e);
   }
-  if (rep && rep.error) detalle += '\n⚠️ Mandó varias cuentas pero no pude dividir: ' + rep.error;
+  if (rep && rep.error) detalle += '\n⚠️ No pude dividir: ' + rep.error;
+  if (rep && rep.dudosa) detalle += rep.cambio ? '\n⚠️ Pediste otra cuenta y todavía no llegó'
+                                               : '\n⚠️ Mandó ' + rep.dudosa.length + ' cuentas sin montos: ' +
+                                                 rep.dudosa.map(cortaCuenta_).join(' / ') + '. Elegí en la página';
   // clear: false → el botón queda y sirve para volver a armar (con 90 s de bloqueo contra el doble toque).
   // ntfy muestra hasta 3 botones: con Pago Móvil van "✅ Binance" y "📲 Mercantil" (cortos, entran los dos).
   // Tocar la notificación abre la página de la pre-orden: comprobante, cambiar o pegar la cuenta, y los mismos botones.
@@ -340,7 +345,7 @@ function armarDesdeNtfy_(id, parte) {
     }
     var sug = destinoDelCliente_(nombre, id);                 // la cuenta del cliente (o la que elegiste en la página)
     if (parte) {
-      var pa = parteReparto_(id, nombre, monto, parte);
+      var pa = parteReparto_(id, parte);
       if (!pa) {
         avisarNtfy_('No encontré el pago ' + parte + ' · ' + nombreTarjeta_(nombre), 'Mirá la página de la pre-orden',
                     { prioridad: 4, tags: ['warning'] });
@@ -399,7 +404,7 @@ function pagoMovilDe_(id, parte) {
   }
   var sug = destinoDelCliente_(nombre, id), partes = 0;
   if (parte) {                                                 // 24_Reparto.gs
-    var r = repartoDe_(id, nombre, monto);
+    var r = repartoDe_(id);
     var pa = r && r.partes && r.partes[parte - 1];
     if (!pa) return { error: 'No encontré el pago ' + parte + ' del reparto', nombre: nombre };
     sug = { cuenta: pa.cuenta, motivo: 'reparto' };
