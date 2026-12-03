@@ -136,21 +136,21 @@ function destinoDelCliente_(nombre, id) {
 function lineaDestino_(sug) {
   var c = sug && sug.cuenta;
   if (!c) return '⚠️ Sin datos de cuenta: busca con todos los métodos';
-  var motivo = { reciente: 'mandó ahora', siempre: 'la de siempre', elegida: 'elegida por vos',
+  var motivo = { reciente: 'mandó ahora', siempre: 'la de siempre', elegida: 'elegida por vos', reparto: 'parte del reparto',
                  nombre: 'pidió a ' + String(c.titular || '').split(/\s+/)[0] }[sug.motivo] || '';
   var otras = sug.otras > 0 ? ' · +' + sug.otras + ' cuenta' + (sug.otras === 1 ? '' : 's') : '';
   return '→ ' + (c.tipo === 'PM' ? 'PM' : 'Transf') + ' ' + (BANCOS_VE[c.banco] || c.banco || '') + ' …' +
          String(c.numero || '').slice(-4) + (motivo ? ' · ' + motivo : '') + otras;
 }
 
-function urlArmar_(id) {
+function urlArmar_(id, parte) {
   var base = PropertiesService.getScriptProperties().getProperty('WEBAPP_URL') || ScriptApp.getService().getUrl();
-  return base + '?p2p=armar&id=' + encodeURIComponent(id) + '&k=' + claveNext_();
+  return base + '?p2p=armar&id=' + encodeURIComponent(id) + (parte ? '&parte=' + parte : '') + '&k=' + claveNext_();
 }
 
-function urlPagarPm_(id) {
+function urlPagarPm_(id, parte) {
   var base = PropertiesService.getScriptProperties().getProperty('WEBAPP_URL') || ScriptApp.getService().getUrl();
-  return base + '?p2p=pm&id=' + encodeURIComponent(id) + '&k=' + claveNext_();
+  return base + '?p2p=pm&id=' + encodeURIComponent(id) + (parte ? '&parte=' + parte : '') + '&k=' + claveNext_();
 }
 
 function urlFin_(id) {
@@ -178,7 +178,8 @@ function finDesdeNtfy_(id) {
       throw e;
     }
     try { cerrarOperacionIntake_(f.datos[C.TELEFONO - 1]); } catch (e) { logError_('NTFY_FIN_INTAKE', e.message || e); }   // 23_IntakeVivo.gs
-    avisarNtfy_('Contado · ' + nombreTarjeta_(nombre) + ' · ' + fmtEntero_(monto) + ' ARS', lineaDestino_(sug),
+    avisarNtfy_('Contado · ' + nombreTarjeta_(nombre) + ' · ' + fmtEntero_(monto) + ' ARS',
+                ultimoDestino_ || lineaDestino_(sug),
                 { prioridad: 2, tags: ['white_check_mark'] });
     return 'contado';
   } catch (e) {
@@ -200,7 +201,24 @@ function avisarComprobanteNtfy_(n, tasa, prueba) {
   var detalle = [n.institucion, n.hora, finReferencia_(n.ref) && 'ref ' + finReferencia_(n.ref),
                  conf > 0 ? 'lectura ' + Math.round(conf <= 1 ? conf * 100 : conf) + ' %' : '']
                 .filter(String).join(' · ');
-  var sinCuenta = false, pm = false;
+  var sinCuenta = false, pm = false, rep = null;
+  try {
+    rep = repartoDe_(n.id, n.nombre, n.monto);                  // 24_Reparto.gs: el cliente mandó varias cuentas
+  } catch (e) {
+    logError_('NTFY_REPARTO', e.message || e);
+  }
+  if (rep && rep.partes) {
+    // dividida: un botón por pago (hasta 2; con más, desde la página) y Ok fino
+    var acc = rep.partes.slice(0, 2).map(function (p) {
+      return p.cuenta.tipo === 'PM' ? { action: 'http', label: '📲 Pago ' + p.n, url: urlPagarPm_(n.id, p.n), method: 'GET', clear: false }
+                                    : { action: 'http', label: '✅ Bin ' + p.n, url: urlArmar_(n.id, p.n), method: 'GET', clear: false };
+    });
+    acc.push({ action: 'http', label: '💬 Ok fino', url: urlIntake_('okfino', n.id), method: 'GET', clear: false });
+    detalle = (detalle ? detalle + '\n' : '') + 'Dividido en ' + rep.partes.length + ':\n' +
+              rep.partes.map(lineaParte_).join('\n') + (rep.partes.length > 2 ? '\nLos pagos 3 en adelante, desde la página.' : '');
+    return avisarNtfy_(titulo.replace(' → ', ' ÷ ' + rep.partes.length + ' → '), detalle,
+                       { prioridad: 4, tags: [prueba ? 'test_tube' : 'moneybag'], acciones: acc, click: linkPreOrden_(n.id) });
+  }
   try {
     var sug = destinoDelCliente_(n.nombre, n.id);
     sinCuenta = !sug.cuenta;
@@ -209,6 +227,7 @@ function avisarComprobanteNtfy_(n, tasa, prueba) {
   } catch (e) {
     logError_('NTFY_DESTINO', e.message || e);
   }
+  if (rep && rep.error) detalle += '\n⚠️ Mandó varias cuentas pero no pude dividir: ' + rep.error;
   // clear: false → el botón queda y sirve para volver a armar (con 90 s de bloqueo contra el doble toque).
   // ntfy muestra hasta 3 botones: con Pago Móvil van "✅ Binance" y "📲 Mercantil" (cortos, entran los dos).
   // Tocar la notificación abre la página de la pre-orden: comprobante, cambiar o pegar la cuenta, y los mismos botones.
@@ -302,10 +321,11 @@ function mandarAlTelefono_(link) {
  * El botón "✅ Armar en Binance" (doGet ?p2p=armar&id=…&k=…): busca el comprobante, elige el anuncio ahora (misma
  * lógica que la pre-orden: textoAnuncio_ → prepararOrdenP2P_) y manda el link al teléfono. Avisa en ntfy qué eligió.
  */
-function armarDesdeNtfy_(id) {
+function armarDesdeNtfy_(id, parte) {
+  parte = Number(parte) || 0;                                 // 24_Reparto.gs: solo esa parte del reparto
   var cache = CacheService.getScriptCache();
-  if (cache.get('ARMAR_' + id)) return 'ya estaba armando';
-  cache.put('ARMAR_' + id, '1', ARMAR_BLOQUEO_S);
+  if (cache.get('ARMAR_' + id + (parte ? '_' + parte : ''))) return 'ya estaba armando';
+  cache.put('ARMAR_' + id + (parte ? '_' + parte : ''), '1', ARMAR_BLOQUEO_S);
   try {
     var f = filaPorId_(hojaMovimientos_(), id);
     if (!f) {
@@ -319,6 +339,16 @@ function armarDesdeNtfy_(id) {
       return 'no ARS';
     }
     var sug = destinoDelCliente_(nombre, id);                 // la cuenta del cliente (o la que elegiste en la página)
+    if (parte) {
+      var pa = parteReparto_(id, nombre, monto, parte);
+      if (!pa) {
+        avisarNtfy_('No encontré el pago ' + parte + ' · ' + nombreTarjeta_(nombre), 'Mirá la página de la pre-orden',
+                    { prioridad: 4, tags: ['warning'] });
+        return 'sin parte';
+      }
+      sug = { cuenta: pa.cuenta, motivo: 'reparto' };
+      monto = pa.ars;
+    }
     var texto = textoAnuncio_(monto, nombre, sug.cuenta, false);
     var link = linkAnuncioDe_(texto);
     if (!link) {
@@ -333,7 +363,7 @@ function armarDesdeNtfy_(id) {
     }
     var u = JSON.parse(PropertiesService.getScriptProperties().getProperty('P2P_ULTIMA') || '{}');
     var reservas = String(texto).split('\n').filter(function (l) { return l.indexOf('🔁') === 0; })[0] || 'Sin reservas';
-    avisarNtfy_('Armando · ' + (u.apodo || '?') + ' · ' + parametroLink_(link, 'monto') + ' Bs',
+    avisarNtfy_('Armando' + (parte ? ' pago ' + parte : '') + ' · ' + (u.apodo || '?') + ' · ' + parametroLink_(link, 'monto') + ' Bs',
                 'Precio ' + (u.precio || '?') + ' · ' + parametroLink_(link, 'pago') + '\n' + lineaDestino_(sug) + '\n' + reservas,
                 { prioridad: 2, tags: ['hourglass'] });
     return 'ok';
@@ -360,42 +390,51 @@ function montoBsPm_(montoArs) {
 }
 
 /** El comprobante en ARS y su Pago Móvil, o { error } con el motivo. */
-function pagoMovilDe_(id) {
+function pagoMovilDe_(id, parte) {
   var f = filaPorId_(hojaMovimientos_(), id);
   if (!f) return { error: 'No encontré el comprobante ' + id };
   var d = f.datos, nombre = String(d[C.NOMBRE - 1] || d[C.TELEFONO - 1]), monto = Number(d[C.MONTO - 1]) || 0;
   if (String(d[C.MONEDA - 1]).trim().toUpperCase() !== 'ARS' || !(monto > 0)) {
     return { error: 'No es un comprobante en ARS', nombre: nombre };
   }
-  var sug = destinoDelCliente_(nombre, id);
+  var sug = destinoDelCliente_(nombre, id), partes = 0;
+  if (parte) {                                                 // 24_Reparto.gs
+    var r = repartoDe_(id, nombre, monto);
+    var pa = r && r.partes && r.partes[parte - 1];
+    if (!pa) return { error: 'No encontré el pago ' + parte + ' del reparto', nombre: nombre };
+    sug = { cuenta: pa.cuenta, motivo: 'reparto' };
+    monto = pa.ars;
+    partes = r.partes.length;
+  }
   if (!esPagoMovil_(sug)) return { error: 'La cuenta del cliente no es un Pago Móvil', nombre: nombre, sug: sug };
-  return { nombre: nombre, montoArs: monto, bs: montoBsPm_(monto), sug: sug };
+  return { nombre: nombre, montoArs: monto, bs: montoBsPm_(monto), sug: sug, partes: partes };
 }
 
 /**
  * El botón "📲 Mercantil" (doGet ?p2p=pm&id=…&k=…): le manda al teléfono "mercantil <id>" (sin datos del cliente:
  * ntfy.sh es público) y avisa qué va a pagar. El teléfono pide los datos con datosPagoMovil_.
  */
-function pagarPmDesdeNtfy_(id) {
-  var cache = CacheService.getScriptCache();
-  if (cache.get('PAGARPM_' + id)) {
+function pagarPmDesdeNtfy_(id, parte) {
+  parte = Number(parte) || 0;
+  var cache = CacheService.getScriptCache(), llave = 'PAGARPM_' + id + (parte ? '_' + parte : '');
+  if (cache.get(llave)) {
     avisarNtfy_('Mercantil: ya lo mandé al teléfono', 'Hace menos de 10 min. Si se frenó, usá "🔁 Reintentar" de su aviso.',
                 { prioridad: 3, tags: ['hourglass'] });
     return 'ya estaba';
   }
   try {
-    var p = pagoMovilDe_(id);
+    var p = pagoMovilDe_(id, parte);
     if (p.error) {
       avisarNtfy_('Mercantil: no lo armo · ' + nombreTarjeta_(p.nombre || id), p.error + (p.sug ? '\n' + lineaDestino_(p.sug) : ''),
                   { prioridad: 4, tags: ['warning'] });
       return 'no';
     }
-    if (!mandarAlTelefono_('mercantil ' + id)) {
+    if (!mandarAlTelefono_('mercantil ' + id + (parte ? '#' + parte : ''))) {
       avisarNtfy_('No pude avisarle al teléfono', 'ntfy no aceptó el comando', { prioridad: 4, tags: ['warning'] });
       return 'ntfy falló';
     }
-    cache.put('PAGARPM_' + id, '1', PM_BLOQUEO_S);
-    avisarNtfy_('Mercantil · ' + nombreTarjeta_(p.nombre) + ' · ' + fmtEntero_(p.bs) + ' Bs',
+    cache.put(llave, '1', PM_BLOQUEO_S);
+    avisarNtfy_('Mercantil' + (parte ? ' pago ' + parte + ' de ' + p.partes : '') + ' · ' + nombreTarjeta_(p.nombre) + ' · ' + fmtEntero_(p.bs) + ' Bs',
                 fmtEntero_(p.montoArs) + ' ARS · ' + lineaDestino_(p.sug) + '\nEl teléfono arma el pago: la plata sale con tu huella.',
                 { prioridad: 2, tags: ['hourglass'] });
     return 'ok';
@@ -417,10 +456,11 @@ function datosPagoMovil_(data) {
   var token = PropertiesService.getScriptProperties().getProperty('ORDENES_TOKEN');
   if (!token || data.token !== token) return salida({ error: 'no autorizado' });
   try {
-    var id = String(data.pagoMovil), p = pagoMovilDe_(id);
+    var pedido = String(data.pagoMovil).split('#'), id = pedido[0], parte = Number(pedido[1]) || 0;   // "MOV-…#2"
+    var p = pagoMovilDe_(id, parte);
     if (p.error) return salida({ error: p.error });
     var c = p.sug.cuenta;
-    return salida({ ok: true, id: id, nombre: nombreTarjeta_(p.nombre), telefono: c.numero,
+    return salida({ ok: true, id: id, nombre: nombreTarjeta_(p.nombre), telefono: c.numero, partes: p.partes,
                     cedula: String(c.cedula).replace(/\D/g, ''), banco: c.banco, monto: p.bs, fin: urlFin_(id) });
   } catch (e) {
     logError_('PM_DATOS', e.message || e);

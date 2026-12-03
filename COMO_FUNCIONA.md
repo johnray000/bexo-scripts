@@ -100,6 +100,24 @@ Diseño completo y números de tus chats: documento "Bexo · Diseño del intake 
 
 Lo del teléfono (`binance_orden.py`, `bexo_ntfy.py`) toma efecto con el `pull`: cada orden corre el código de nuevo.
 
+## 5b. Dividir un comprobante en varios pagos (reparto)
+
+Cuando el cliente manda **varias cuentas con su monto** ("Son 50 mil para este pago móvil … / Son 100 para este …",
+"60.000 a esta … / 20.000 a esta …", "mitad y mitad", "el resto a …"), aunque venga en varios mensajes de la misma
+hora, `24_Reparto.gs` lo lee contra el total del comprobante ("100" con un total de 150 mil son 100 mil) y guarda
+todas las cuentas en la Agenda. La tarjeta sale **dividida**:
+
+    Alida · 150.000 ARS ÷ 2 → 88.500 Bs
+    1) 50.000 ARS = 29.500 Bs → PM Provincial …1723
+    2) 100.000 ARS = 59.000 Bs → PM Venezuela …5151
+    [📲 Pago 1]  [📲 Pago 2]  [💬 Ok fino]      (✅ Bin 1 / ✅ Bin 2 si es transferencia)
+
+Cada botón paga esa parte por Mercantil (o la arma en Binance). El "pago hecho" del primero dice "Falta el pago 2"
+y no trae FIN; el del último sí. En la página (tocando la notificación) está cada pago con **📲 Mercantil N** y
+**✅ Binance N**, y **✖ No dividir**. Si no lo leyó solo, pegá el mensaje entero en "Otra cuenta: pegá los datos" y
+se divide. Si los montos no cierran con el comprobante, la tarjeta sale normal con el aviso de por qué.
+FIN / Confirmar: Destino queda con las dos cuentas.
+
 ## 6. Pago móvil por Mercantil
 
 Desde la tarjeta: **📲 Mercantil**. El Apps Script le manda al teléfono solo `mercantil <id>` (por ntfy no viaja

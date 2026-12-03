@@ -12,7 +12,7 @@ function cargar() {
     UrlFetchApp: { fetch: (url, o) => { pedidos.push({ url, o }); return { getResponseCode: () => 200, getContentText: () => '' }; } },
     logError_: (a, b) => console.log('logError_', a, b) };
   vm.createContext(ctx);
-  for (const f of ['0_Config', '4_LeerComprobantes', '9_P2P', '10_AgendaCuentas', '11_PreOrden', '21_Ntfy', '23_IntakeVivo'])
+  for (const f of ['0_Config', '4_LeerComprobantes', '9_P2P', '10_AgendaCuentas', '11_PreOrden', '21_Ntfy', '23_IntakeVivo', '24_Reparto'])
     vm.runInContext(fs.readFileSync('apps-script/' + f + '.gs', 'utf8'), ctx);
   ctx.textoChatCliente_ = () => '';
   // las fechas se crean dentro del contexto del Apps Script (si no, instanceof Date da false)
