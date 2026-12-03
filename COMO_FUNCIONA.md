@@ -82,6 +82,15 @@ Lo que nunca hace solo: tocar **Realizar Orden** ni liberar (eso pide tu huella)
 
 Diseño completo y números de tus chats: documento "Bexo · Diseño del intake de WhatsApp" (Claude Docs).
 
+### Foto con datos de pago
+
+Hay clientes que, junto con la transferencia en pesos, mandan la foto de un Pago Móvil viejo con "a esta" para
+decirte a dónde va la plata. Esa foto no es un pago a vos. `completarVes_` (13_CuentasVes.gs) la reconoce cuando
+los Bs fueron a una cuenta que no es tuya y además la fecha del comprobante es de otro día, o el mismo cliente
+mandó un comprobante en pesos 3 h antes o después. Entonces los datos (teléfono, cédula, banco) van a la Agenda
+como si los hubiera escrito, la pre-orden los propone, la fila queda DESCARTADO y te llega un aviso a ntfy.
+Si no se leen completos, queda como antes: Cuenta TERCERO en REVISAR.
+
 ## 4. Si algo falla
 
 | Pasa | Qué hacer |
