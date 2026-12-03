@@ -126,5 +126,13 @@ ver('reenviar tarjeta: pide con el token y muestra el resultado', r == '✅ Tarj
 ver('reenviar sin pendientes: lo dice', rt.reenviar(CFG, abrir_falso({'ok': False, 'msg': 'No hay comprobantes en ARS sin confirmar.'})).startswith('⚠️ No hay'))
 ver('reenviar sin ~/.subir-ordenes.env: motivo claro', 'subir-ordenes.env' in rt.reenviar({}))
 
+# reparto: "mercantil MOV-5#2" → pide ese pago y pasa --partes
+DATOS['partes'] = 2
+corridas[:] = []
+mercantil_pago.PAGADOS = tempfile.mktemp()
+ver('mercantil <id>#2 → corre el pago 2 con --partes', esc.procesar({'message': 'mercantil MOV-5#2', 'time': ahora}, ahora) == 'mercantil'
+    and corridas and corridas[-1][corridas[-1].index('--mov') + 1] == 'MOV-5#2' and corridas[-1][corridas[-1].index('--partes') + 1] == '2',
+    corridas[-1:] and corridas[-1][-6:])
+
 print('%d de %d bien' % (bien, n))
 sys.exit(0 if bien == n else 1)

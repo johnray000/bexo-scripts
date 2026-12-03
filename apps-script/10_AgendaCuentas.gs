@@ -180,6 +180,7 @@ function guardarCuenta_(cliente, p, cuando) {
 
 /** La llama doPost (2_Recepcion.gs) con cada mensaje de un cliente. Si no trae datos de pago, no hace nada. */
 function registrarDatosPago_(cliente, texto) {
+  try { anotarReparto_(cliente, texto); } catch (e) { logError_('REPARTO', e.message || e); }   // 24_Reparto.gs
   try {
     var p = leerDatosPago_(texto);
     if (!p) return;

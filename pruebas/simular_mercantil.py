@@ -272,10 +272,10 @@ def caso(nombre, esperado, **kw):
     global bien, n
     n += 1
     telefono, monto = kw.pop('telefono', TEL), kw.pop('monto', MONTO)
-    mov, fin = kw.pop('mov', ''), kw.pop('fin', '')
+    mov, fin, partes = kw.pop('mov', ''), kw.pop('fin', ''), kw.pop('partes', 0)
     f = Fake(**kw)
     try:
-        r = m.pagar(telefono, CED, BANCO, monto, tel=f, mov=mov, fin=fin)
+        r = m.pagar(telefono, CED, BANCO, monto, tel=f, mov=mov, fin=fin, partes=partes)
     except m.Frenado as e:
         r = 'frenado: ' + str(e)
     # Aceptar solo si todo coincidió (el pago llega a la huella); nunca otro método de seguridad
@@ -352,5 +352,13 @@ extra('frenado: Reintentar manda "mercantil <id>" al tema de comandos, y FIN',
 extra('tapar: números largos quedan en los últimos 4; montos no',
       m.tapar('El campo teléfono quedó "04141234567" y no 12345678 · Bs 7.500,00') ==
       'El campo teléfono quedó "…4567" y no …5678 · Bs 7.500,00', m.tapar('04141234567 12345678 7.500,00'))
+
+# --- 03/12: reparto (Alida: dos pagos móviles para un comprobante) ---
+f = caso('reparto: pago 1 de 2', 'ok', mov='MOV-20#1', fin=FIN, partes=2)
+extra('pago 1 de 2: sin FIN (falta el 2) y lo dice', f.s['botones'][-1] == [] and 'pago 1 de 2' in f.s['avisos'][-1] and
+      'Falta el pago 2' in f.s['avisos'][-1], f.s['avisos'][-1])
+f = caso('reparto: pago 2 de 2', 'ok', mov='MOV-20#2', fin=FIN, partes=2)
+extra('pago 2 de 2: ahora sí FIN', f.s['botones'][-1] == ['✅ FIN'] and 'Falta' not in f.s['avisos'][-1], f.s['avisos'][-1])
+extra('cada pago queda anotado aparte', m.ya_pagado('MOV-20#1') and m.ya_pagado('MOV-20#2') and not m.ya_pagado('MOV-20'))
 print('%d de %d casos bien' % (bien, n))
 sys.exit(0 if bien == n else 1)

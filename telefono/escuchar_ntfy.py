@@ -31,7 +31,7 @@ RAIZ = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 LOG = os.path.expanduser('~/binance_orden.log')
 MAX_EDAD_S = 120
 LINK_BINANCE = re.compile(r'^https://c2c\.binance\.com/\S*[?&]code=\d+\S*$')
-CMD_MERCANTIL = re.compile(r'^mercantil ([\w.:-]{1,80})$')
+CMD_MERCANTIL = re.compile(r'^mercantil ([\w.:-]{1,80}(?:#\d{1,2})?)$')   # "#2": pago 2 de un reparto
 LOG_MERCANTIL = os.path.expanduser('~/mercantil_pago.log')
 ENV = os.path.expanduser('~/.subir-ordenes.env')
 
@@ -99,7 +99,8 @@ def correr_mercantil(mov, pedir=pedir_datos_pm, correr=subprocess.run):
         log.flush()
         r = correr([sys.executable, os.path.join(RAIZ, 'mercantil_pago.py'), '--telefono', str(d['telefono']),
                     '--cedula', str(d['cedula']), '--banco', str(d['banco']), '--monto', str(d['monto']),
-                    '--mov', mov, '--fin', str(d.get('fin') or '')], stdout=log, stderr=subprocess.STDOUT)
+                    '--mov', mov, '--fin', str(d.get('fin') or ''), '--partes', str(d.get('partes') or 0)],
+                   stdout=log, stderr=subprocess.STDOUT)
     print('%s terminó (código %d); detalle en %s' % (hora(), r.returncode, LOG_MERCANTIL), flush=True)
     return 'mercantil'
 
