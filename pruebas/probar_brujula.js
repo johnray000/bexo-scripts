@@ -370,19 +370,6 @@ caso('02/12: si el radar anda, Bybit usa el listado público: la API dice activo
   igual(r2.anuncios.filter((x) => x.fiat === 'VES').map((x) => [x.ex, x.precio, x.puesto]), [['Bybit', 1040, 2]], 'VES visible en el radar');
 });
 
-caso('07/12: margen punta a punta en VES y ARS: venta = última venta, compra = promedio del ciclo; sin ventas en ARS va null', () => {
-  const filas = base.concat([
-    F('OKX', '10/11/2026 10:00', 'Compra', 'USDT', 50, 'VES', 50500, 1010),
-    F('Bybit', '16/11/2026 20:00', 'Compra', 'USDT', 10, 'VES', 10350, 1035),
-    F('Bybit', '17/11/2026 19:00', 'Venta', 'USDT', 100, 'VES', 111900, 1119),
-    F('Bybit', '17/11/2026 12:00', 'Compra', 'USDT', 68.7, 'ARS', 120000, 1746.72),
-  ]);
-  const r = correr(filas, {});
-  const v = r.puntas.VES, a = r.puntas.ARS;
-  igual([v.compra, v.venta, v.minimo], [Math.round((50500 + 10350) / 60 * 100) / 100, 1119, 5], 'VES');
-  igual([a.compra, a.venta], [1746.72, null], 'ARS');
-});
-
 caso('08/12: Bitget: sus órdenes UYU arman su renglón en "Qué anuncio mover" y aparece en las cargas', () => {
   const filas = base.concat([F('Bitget', '17/11/2026 20:00', 'Venta', 'USDT', 22.7, 'UYU', 1000, 44.05, '', '', '', 'api', '', 'B1')]);
   const r = correr(filas, {});

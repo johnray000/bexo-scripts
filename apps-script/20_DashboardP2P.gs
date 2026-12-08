@@ -554,8 +554,6 @@ function dashboardP2P_(vivos, okxVivos, radarBybit, radarBitget) {
       compra: dashR_(compraHoy), venta: dashR_(ventaHoy), techo: dashR_(techo), piso: dashR_(piso),
       margen: compraHoy ? dashR_((ventaHoy / compraHoy - 1) * 100, 1) : 0, minimo: DASH_MARGEN_MIN * 100
     },
-    // La misma tarjeta para el arbitraje en Bs y en pesos (07/12).
-    puntas: { VES: dashPunta_(ok, 'VES', desde, zona), ARS: dashPunta_(ok, 'ARS', desde, zona) },
     anuncios: anuncios,
     bitget: dashBitget_(zona),
     okxComerciante: dashOkxComerciante_(ords, ahora, zona),
@@ -593,28 +591,6 @@ function dashboardP2P_(vivos, okxVivos, radarBybit, radarBitget) {
     try { salida.revision = revisarBrujula_(ords, salida, desde, ahora, zona); } catch (e) { salida.revision = [{ estado: 'mal', prueba: 'revisión', detalle: String(e.message || e) }]; }
   }
   return salida;
-}
-
-/**
- * Margen punta a punta de una moneda, con la misma cuenta que UYU: venta = tu última venta en esa moneda; compra = el
- * promedio de tus compras del ciclo (o la última si en el ciclo no hubo). techo = hasta dónde podés subir la compra y
- * piso = hasta dónde podés bajar la venta sin quedar debajo del margen mínimo. Una punta sin órdenes va en null
- * (la página la completa con el precio de mercado del radar, si lo hay).
- */
-function dashPunta_(ok, mon, desde, zona) {
-  var l = ok.filter(function (o) { return o.mon === mon && o.cripto === 'USDT' && o.precio > 0; }).sort(function (a, b) { return b.f - a.f; });
-  var ultV = l.filter(function (o) { return o.tipo === 'Venta'; })[0];
-  var comprasCiclo = l.filter(function (o) { return o.tipo === 'Compra' && o.f >= desde; });
-  var ultC = l.filter(function (o) { return o.tipo === 'Compra'; })[0];
-  var compra = comprasCiclo.length ? dashP_(comprasCiclo) : ultC ? ultC.precio : 0;
-  var venta = ultV ? ultV.precio : 0;
-  var f = function (o) { return o ? Utilities.formatDate(o.f, zona, 'dd/MM') : ''; };
-  return {
-    mon: mon, compra: compra ? dashR_(compra, 2) : null, venta: venta ? dashR_(venta, 2) : null,
-    compraDe: comprasCiclo.length ? 'promedio de ' + comprasCiclo.length + ' compras del ciclo' : ultC ? 'última compra, ' + f(ultC) : '',
-    ventaDe: ultV ? 'última venta, ' + f(ultV) : '',
-    minimo: DASH_MARGEN_MIN * 100
-  };
 }
 
 /**
