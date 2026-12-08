@@ -415,7 +415,7 @@ td.n,th.n{text-align:right}
     var lo = a - span * 0.18, hi = b + span * 0.14;
     var pos = function (x) { return Math.max(0, Math.min(100, (x - lo) / (hi - lo) * 100)); };
     var c = pos(p.compra), t = pos(techo), s = pos(piso), v = pos(p.venta);
-    var medio = s > t ? '<span class="z zm" style="left:' + t + '%;width:' + (s - t) + '%">' + (s - t > 14 ? 'margen ' + n(p.minimo) + '%' : '') + '</span>' : '';
+    var medio = s > t ? '<span class="z zm" style="left:' + t + '%;width:' + (s - t) + '%">' + (s - t > 14 && !(c > t && c < s) && !(v > t && v < s) ? 'margen ' + n(p.minimo) + '%' : '') + '</span>' : '';
     // Dos rótulos pegados (techo y piso casi siempre): el de la izquierda termina en su marca y el otro empieza en la suya.
     // Cerca de un borde, el rótulo se corre hacia adentro para no cortarse.
     var lados = function (x1, x2) {
@@ -430,42 +430,47 @@ td.n,th.n{text-align:right}
       ' <em class="mnow"' + (bien ? '' : ' style="background:#3a1418;border-color:#7a2a2a"') + '><small>hoy</small><b' + (bien ? '' : ' style="color:var(--bad)"') + '>' +
       n(margen, 1) + '%</b><small>' + fx(p.compra) + ' → ' + fx(p.venta) + '</small></em></h2>' +
       '<div class="pp">' +
-      rot('pp-top', c, p.compra, 'compra', lt[0]) + rot('pp-top', v, p.venta, 'venta', lt[1]) +
+      rot('pp-top', c, p.compra, esc(p.lblCompra || 'compra'), lt[0]) + rot('pp-top', v, p.venta, esc(p.lblVenta || 'venta'), lt[1]) +
       '<div class="pp-bar">' +
         '<span class="z zb" style="left:0;width:' + Math.min(t, s) + '%">COMPRA</span>' + medio +
         '<span class="z zs" style="left:' + Math.max(s, t) + '%;width:' + (100 - Math.max(s, t)) + '%">VENTA</span>' +
         [c, t, s, v].map(function (x) { return '<span class="mk" style="left:' + x + '%"></span>'; }).join('') +
       '</div>' + rot('pp-bot', t, techo, 'techo compra', lb[0]) + rot('pp-bot', s, piso, 'piso venta', lb[1]) + '</div>' +
-      '<div class="pp-nota">Podés subir la compra hasta ' + fx(techo) + ' y bajar la venta hasta ' + fx(piso) + '.' + (nota ? ' ' + nota : '') + '</div></div>';
+      '<div class="pp-nota">' + (margen >= p.minimo ? 'Con ' + n(p.minimo) + '% de margen mínimo podés subir la compra hasta ' + fx(techo) + ' o bajar la venta hasta ' + fx(piso) + '. ' : '') + (nota || '') + '</div></div>';
   }
+  // VES y ARS (08/12): las puntas son de HOY, nunca de órdenes viejas. Cada punta es tu anuncio activo (lo ve el radar en el
+  // listado público) o, si no tenés, el mercado de ahora como anunciante: un anuncio de compra compite con lo que pagan
+  // los demás anuncios de compra (mercado "venta") y uno de venta con lo que piden los de venta (mercado "compra").
+  var OBJETIVO_ARB = 8;   // % que tiene que dejar el arbitraje en Bs o pesos para ganarle a las remesas (~7,8 %)
   function pintarPuntas(d) {
     var html = [], mer = d.mercado || {};
     if (d.punta && d.punta.venta && d.punta.compra) html.push(punta('UYU', d.punta, ''));
     ['VES', 'ARS'].forEach(function (m) {
-      var p = (d.puntas || {})[m];
-      if (!p) return;
-      var q = { compra: p.compra, venta: p.venta, minimo: p.minimo }, de = [];
-      // Una punta sin órdenes tuyas: precio de mercado del radar, avisado.
-      if (!q.compra && mer[m]) { q.compra = mer[m].compra; de.push('<span class="mer">La compra es el precio de mercado: no tenés compras en ' + m + '.</span>'); }
-      if (!q.venta && mer[m]) { q.venta = mer[m].venta; de.push('<span class="mer">La venta es el precio de mercado: no tenés ventas en ' + m + '.</span>'); }
+      var mios = (d.anuncios || []).filter(function (a) { return a.fiat === m && a.cripto === 'USDT' && a.estado === 'activo' && a.precio > 0; });
+      var mio = function (tipo, peor) {   // si tenés varios, el que deja menos margen (no te hace creer que ganás más)
+        var l = mios.filter(function (a) { return a.tipo === tipo; });
+        return l.length ? l.reduce(function (x, a) { return peor(a.precio, x.precio) ? a : x; }) : null;
+      };
+      var aC = mio('Compra', function (a, b) { return a > b; }), aV = mio('Venta', function (a, b) { return a < b; });
+      var mk = mer[m] || null;
+      var q = { minimo: OBJETIVO_ARB, compra: aC ? aC.precio : mk ? mk.venta : null, venta: aV ? aV.precio : mk ? mk.compra : null };
+      var d0 = function (x) { return n(x, x >= 100 ? 0 : 2); };
       if (!(q.compra && q.venta)) {
         html.push('<div class="card"><h2>' + BANDERA[m] + ' Margen punta a punta ' + m + '</h2><div class="pp-nota">' +
-          (q.compra ? 'Sin ventas tuyas en ' + m + ' y sin precio de mercado del radar.' : 'Sin compras tuyas en ' + m + ' y sin precio de mercado del radar.') + '</div></div>');
+          'Sin datos de hoy: no veo anuncios tuyos en ' + m + ' y el radar no tiene el mercado de las últimas 2 horas. No muestro precios viejos para no confundirte.</div></div>');
         return;
       }
-      // Si una punta es de mercado y no deja margen, no hay arbitraje en esa moneda: una línea y listo (no una barra rara).
-      var mg = (q.venta / q.compra - 1) * 100;
-      if ((!p.compra || !p.venta) && mg < p.minimo) {
-        var d0 = q.venta >= 100 ? 0 : 2;
-        html.push('<div class="card"><h2>' + BANDERA[m] + ' Margen punta a punta ' + m + '</h2><div class="pp-nota">' +
-          (p.compra ? 'Comprás a <b>' + n(p.compra, d0) + '</b> (' + esc(p.compraDe) + '). No vendés USDT en ' + m + ': el mercado paga ' + n(q.venta, d0)
-                    : 'Vendés a <b>' + n(p.venta, d0) + '</b> (' + esc(p.ventaDe) + '). No comprás USDT en ' + m + ': el mercado cobra ' + n(q.compra, d0)) +
-          ', un margen de <b class="' + (mg < 0 ? 'bad' : 'warn') + '">' + n(mg, 1) + '%</b>. Hoy no hay arbitraje en ' + m + (m === 'ARS' ? ': tus pesos van a Bs por las remesas.' : '.') + '</div></div>');
-        return;
-      }
-      if (p.compra) de.unshift('Compra: ' + esc(p.compraDe) + '.');
-      if (p.venta) de.splice(p.compra ? 1 : 0, 0, 'Venta: ' + esc(p.ventaDe) + '.');
-      html.push(punta(m, q, de.join(' ')));
+      q.lblCompra = aC ? 'tu compra · ' + aC.ex : 'mercado compra';
+      q.lblVenta = aV ? 'tu venta · ' + aV.ex : 'mercado venta';
+      var nota = [];
+      nota.push((aC ? 'Compra: tu anuncio de ' + esc(aC.ex) + ' a ' + d0(aC.precio) : 'Compra: no tenés anuncio de compra activo; ' + d0(mk.venta) + ' es lo que pagan hoy los anuncios de compra') +
+        '. ' + (aV ? 'Venta: tu anuncio de ' + esc(aV.ex) + ' a ' + d0(aV.precio) : 'Venta: no tenés anuncio de venta activo; ' + d0(mk.compra) + ' es lo que piden hoy los anuncios de venta') + '.');
+      var piso = q.compra * (1 + OBJETIVO_ARB / 100), techo = q.venta / (1 + OBJETIVO_ARB / 100);
+      if (!aV) nota.push('Para sacar ' + OBJETIVO_ARB + '% comprando a ' + d0(q.compra) + ', tu anuncio de venta tiene que ir a <b>' + d0(piso) + '</b>' +
+        (mk ? ' (' + n((piso / mk.compra - 1) * 100, 1) + '% arriba de lo que piden hoy los demás)' : '') + '.');
+      if (!aC && aV) nota.push('Para sacar ' + OBJETIVO_ARB + '% vendiendo a ' + d0(q.venta) + ', tu anuncio de compra tiene que ir a <b>' + d0(techo) + '</b> o menos.');
+      if (mk) nota.push('<span class="mer">Mercado del radar de hace ' + (mk.hace || 0) + ' min.</span>');
+      html.push(punta(m, q, nota.join(' ')));
     });
     $('puntas').innerHTML = html.join('');
   }
