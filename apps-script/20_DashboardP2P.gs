@@ -40,7 +40,9 @@ function dashboardP2PRespuesta_(p) {
     try { okxVivos = JSON.parse(p.okxVivos || '{}'); } catch (x) { okxVivos = {}; }
     var radarBybit = null;   // null = el radar no anda; {} = anda y no ve ningún anuncio tuyo de Bybit
     if (p.radarBybit) { try { radarBybit = JSON.parse(p.radarBybit); } catch (x) { radarBybit = null; } }
-    return salida(dashboardP2P_(vivos, okxVivos, radarBybit));
+    var radarBitget = null;   // tus anuncios de Bitget según el radar (solo llega si ve alguno)
+    if (p.radarBitget) { try { radarBitget = JSON.parse(p.radarBitget); } catch (x) { radarBitget = null; } }
+    return salida(dashboardP2P_(vivos, okxVivos, radarBybit, radarBitget));
   } catch (e) {
     logError_('dashboardP2P_', e.message || e);
     return salida({ error: String(e.message || e) });
@@ -163,7 +165,7 @@ function dashTxt_(x) { return (Math.round(x * 100) / 100).toFixed(2).replace('.'
  * vivos: precios en vivo de TUS anuncios de Binance, que manda el servidor del VPS (Apps Script no llega a Binance).
  * { "<n° de anuncio>": {tipo:'Compra'|'Venta', cripto, precio, puesto, total, mejor, visible} }
  */
-function dashboardP2P_(vivos, okxVivos, radarBybit) {
+function dashboardP2P_(vivos, okxVivos, radarBybit, radarBitget) {
   vivos = vivos || {};
   var ahora = new Date();
   var zona = Session.getScriptTimeZone();
@@ -281,6 +283,15 @@ function dashboardP2P_(vivos, okxVivos, radarBybit) {
     ['Compra|USDT', 'Venta|USDT', 'Compra|USDC', 'Venta|USDC'].forEach(function (g) { if (!bGrupos[g]) bGrupos[g] = { activo: false }; });
     aplicarEstado('Bybit', bGrupos, bybitHace);
   }
+  // Bitget: lo que ve el radar en el listado público (08/12). Sin dato del radar, sin estado ("no sé").
+  if (radarBitget) {
+    var tGrupos = {};
+    ['Compra|USDT', 'Venta|USDT', 'Compra|USDC', 'Venta|USDC'].forEach(function (g) {
+      var v = radarBitget[g + '|UYU'];
+      tGrupos[g] = v && v.visible ? { activo: true, precio: +v.precio, puesto: v.puesto, total: v.total, mejor: v.mejor } : { activo: false };
+    });
+    aplicarEstado('Bitget', tGrupos, 0, true);
+  }
   var oGrupos = {};
   Object.keys(okxVivos || {}).forEach(function (g) {
     if (g.split('|').length > 2) return;   // "Compra|ETH|ARS": otras monedas, van abajo como anuncio sin sugerencia
@@ -374,6 +385,11 @@ function dashboardP2P_(vivos, okxVivos, radarBybit) {
       otraFila('Bybit', x.tipo, x.cripto, x.fiat, x.precio, bybitHace);
     });
   }
+  Object.keys(radarBitget || {}).forEach(function (g) {
+    var p3 = g.split('|'), v = radarBitget[g] || {};
+    if (p3.length < 3 || !v.visible || (p3[2] === 'UYU' && (p3[1] === 'USDT' || p3[1] === 'USDC'))) return;
+    otraFila('Bitget', p3[0], p3[1], p3[2], v.precio, (+v.haceMin || 0) / 60, { puesto: v.puesto || null, total: v.total || null, mejor: v.mejor || null });
+  });
   Object.keys(okxVivos || {}).forEach(function (g) {
     var p3 = g.split('|'), v = okxVivos[g] || {};
     if (p3.length < 3 || !v.visible) return;
@@ -439,16 +455,18 @@ function dashboardP2P_(vivos, okxVivos, radarBybit) {
     ' con el último precio de OKX (supuesto, no comprobado).' });
   // Las órdenes OKX sin moneda se avisan en "Cómo van tus cuentas" (con la fila de cada una), no acá.
   // Hasta cuándo hay órdenes cargadas de cada exchange: lo que pasó después todavía no entra en las cuentas.
-  var cargadas = ['Binance', 'OKX', 'Bybit'].map(function (ex) {
+  var props = PropertiesService.getScriptProperties();
+  // Bitget entra cuando ya llegó alguna subida de órdenes o hay órdenes suyas (08/12).
+  var conBitget = !!props.getProperty('ORDENES_ULTIMA_BITGET') || ords.some(function (o) { return o.ex === 'Bitget'; });
+  var cargadas = ['Binance', 'OKX', 'Bybit'].concat(conBitget ? ['Bitget'] : []).map(function (ex) {
     var u = ords.filter(function (o) { return o.ex === ex; }).reduce(function (mx, o) { return !mx || o.f > mx ? o.f : mx; }, null);
     var hs = u ? (ahora - u) / 36e5 : null;
     return { ex: ex, hasta: u ? Utilities.formatDate(u, zona, 'dd/MM HH:mm') : '', horas: hs === null ? null : Math.round(hs) };
   });
   // Cuándo llegó la última subida de cada fuente (no la última orden: si no operaste, la orden es vieja pero la
   // subida es reciente). Binance y Bybit las sube el teléfono cada 4 h; OKX la trae el Apps Script cada 4 h.
-  var props = PropertiesService.getScriptProperties();
   var subidas = [['Binance', 'ORDENES_ULTIMA_SUBIDA'], ['Bybit', 'ORDENES_ULTIMA_BYBIT'], ['OKX', 'ORDENES_ULTIMA_OKX'],
-                 ['OKX app', 'ORDENES_ULTIMA_OKX_APP']].map(function (x) {
+                 ['OKX app', 'ORDENES_ULTIMA_OKX_APP']].concat(conBitget ? [['Bitget', 'ORDENES_ULTIMA_BITGET']] : []).map(function (x) {
     var ms = +props.getProperty(x[1]) || 0;
     var hs = ms ? (ahora - ms) / 36e5 : null;
     return { fuente: x[0], hace: hs === null ? null : Math.round(hs * 10) / 10,
@@ -718,7 +736,13 @@ function recibirBitgetHitos_(data) {
       if (f instanceof Date && Utilities.formatDate(f, zona, 'yyyy-MM-dd') === Utilities.formatDate(ahora, zona, 'yyyy-MM-dd')) donde = ult;
     }
     sh.getRange(donde, 1, 1, 6).setValues([fila]);
-    return salida({ ok: true, fila: donde });
+    // Las órdenes de Bitget (08/12) van a Ordenes_P2P como las de Bybit.
+    var r = null;
+    if (Array.isArray(data.ordenesBitget)) {
+      r = agregarBybitOrdenesP2P_(data.ordenesBitget, 'Bitget');
+      PropertiesService.getScriptProperties().setProperty('ORDENES_ULTIMA_BITGET', String(Date.now()));   // lo muestra la Brújula
+    }
+    return salida({ ok: true, fila: donde, ordenes: r });
   } catch (e) {
     logError_('recibirBitgetHitos_', e.message || e);
     return salida({ error: String(e.message || e) });

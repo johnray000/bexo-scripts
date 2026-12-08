@@ -532,7 +532,7 @@ td.n,th.n{text-align:right}
       dt.tasasHoras > 24 ? 'Las remesas nuevas se calculan con esa tasa. En el editor de la planilla corré <code>registrarTasaP2P</code> (9_P2P.gs).' : '');
     // Órdenes de cada exchange: cuándo llegó la última subida y la última orden.
     var sub = d.subidas || [], carg = d.cargadas || [];
-    ['Binance', 'Bybit', 'OKX'].forEach(function (ex) {
+    ['Binance', 'Bybit', 'OKX'].concat(carg.some(function (x) { return x.ex === 'Bitget'; }) ? ['Bitget'] : []).forEach(function (ex) {
       var s1 = sub.filter(function (x) { return x.fuente === ex; })[0], app = sub.filter(function (x) { return x.fuente === ex + ' app'; })[0];
       var c1 = carg.filter(function (x) { return x.ex === ex; })[0];
       var l = tomar(function (a) { return (a.de === 'subida' || a.de === 'orden') && a.ex === ex; });

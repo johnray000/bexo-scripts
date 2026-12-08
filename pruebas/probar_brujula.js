@@ -383,6 +383,24 @@ caso('07/12: margen punta a punta en VES y ARS: venta = última venta, compra = 
   igual([a.compra, a.venta], [1746.72, null], 'ARS');
 });
 
+caso('08/12: Bitget: sus órdenes UYU arman su renglón en "Qué anuncio mover" y aparece en las cargas', () => {
+  const filas = base.concat([F('Bitget', '17/11/2026 20:00', 'Venta', 'USDT', 22.7, 'UYU', 1000, 44.05, '', '', '', 'api', '', 'B1')]);
+  const r = correr(filas, {});
+  const v = fila(r, 'Bitget', 'Venta');
+  igual([v.length, v[0] && v[0].precio], [1, 44.05], 'renglón Bitget desde la orden');
+  igual(r.cargadas.some((c) => c.ex === 'Bitget'), true, 'Bitget en las cargas');
+});
+
+caso('08/12: Bitget desde el radar: el anuncio UYU visible toma precio y puesto, y uno en VES sale abajo', () => {
+  const filas = base.concat([F('Bitget', '17/11/2026 20:00', 'Venta', 'USDT', 22.7, 'UYU', 1000, 44.05, '', '', '', 'api', '', 'B1')]);
+  const radar = { 'Venta|USDT|UYU': { visible: true, precio: 44.2, puesto: 3, total: 20, mejor: 44.9 },
+    'Compra|USDT|VES': { visible: true, precio: 1030, puesto: 1, total: 8, mejor: 1030, haceMin: 2 } };
+  const r = correr(filas, {}, {}, '\nvar __t = ' + JSON.stringify(radar) + ';\nvar __d = dashboardP2P_; dashboardP2P_ = function (a, b) { return __d(a, b, null, __t); };');
+  const v = fila(r, 'Bitget', 'Venta', 'USDT').filter((x) => !x.fiat)[0];
+  igual([v.estado, v.precio, v.puesto], ['activo', 44.2, 3], 'UYU Bitget');
+  igual(r.anuncios.filter((x) => x.ex === 'Bitget' && x.fiat === 'VES').map((x) => x.precio), [1030], 'VES Bitget');
+});
+
 let bien = 0;
 casos.forEach(([nombre, f]) => {
   try { f(); bien++; console.log('BIEN', nombre); } catch (e) { console.log('MAL ', nombre, '\n     ', e.message); }

@@ -337,6 +337,11 @@ def actualizar(okx=False):
         bybit_radar = anuncios_desde_radar('bybitp2p', con_uyu=True)
         if bybit_radar is not None:
             url += '&radarBybit=' + urllib.parse.quote(json.dumps(bybit_radar, separators=(',', ':')))
+        # Bitget (08/12): tus anuncios según el radar. Solo si ve alguno: si en el radar no está cargado tu apodo de
+        # Bitget daría {} y apagaría anuncios que sí están; sin dato quedan "no sé".
+        bitget_radar = anuncios_desde_radar('bitgetp2p', con_uyu=True)
+        if bitget_radar:
+            url += '&radarBitget=' + urllib.parse.quote(json.dumps(bitget_radar, separators=(',', ':')))
         okx_vivos = anuncios_okx_vivos()
         if okx_vivos:
             url += '&okxVivos=' + urllib.parse.quote(json.dumps(okx_vivos, separators=(',', ':')))
