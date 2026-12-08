@@ -81,11 +81,12 @@ function recibirOrdenesBybit_(data) {
  * estado: "COMPLETED"|"CANCELLED"|"IN_APPEAL"|..., hora (ms), comision}.
  * Si ya está (del export o de una subida anterior) solo se actualiza el estado; si no, se agrega.
  */
-function agregarBybitOrdenesP2P_(lista) {
+function agregarBybitOrdenesP2P_(lista, ex) {   // ex: 'Bybit' (por defecto) o 'Bitget' (bitget_hitos.py, misma forma)
+  ex = ex || 'Bybit';
   var sh = hojaOrdenesP2P_();
   var filas = leerOrdenesP2P_(sh);
   var porNum = {};
-  filas.forEach(function (f) { if (f[0] === 'Bybit' && f[C_['Orden']]) porNum[String(f[C_['Orden']])] = f; });
+  filas.forEach(function (f) { if (f[0] === ex && f[C_['Orden']]) porNum[String(f[C_['Orden']])] = f; });
   var nuevas = 0, yaEstaban = 0;
   lista.forEach(function (o) {
     var num = String(o.numero || '').trim();
@@ -97,7 +98,7 @@ function agregarBybitOrdenesP2P_(lista) {
       return;
     }
     f = filaVacia_();
-    f[0] = 'Bybit'; f[C_['Orden']] = num; f[C_['Creada']] = new Date(Number(o.hora));
+    f[0] = ex; f[C_['Orden']] = num; f[C_['Creada']] = new Date(Number(o.hora));
     f[C_['Tipo']] = o.tipo === 'BUY' ? 'Compra' : 'Venta';
     f[C_['Cripto']] = o.activo; f[C_['Cantidad']] = Number(o.cantidad); f[C_['Moneda']] = o.fiat;
     f[C_['Monto']] = Number(o.total); f[C_['Precio']] = Number(o.precio); f[C_['Contraparte']] = o.contraparte;

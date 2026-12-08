@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Lee de la API de Bitget tu progreso para publicar anuncios P2P y lo manda a la planilla (hoja Bitget_Hitos),
-que es lo que muestra la tarjeta "Habilitar anuncios en Bitget" de la Brújula.
+que es lo que muestra la tarjeta "Habilitar anuncios en Bitget" de la Brújula. En el mismo envío van tus órdenes
+P2P de Bitget a Ordenes_P2P (Exchange = Bitget), para que sumen a ganancias y caja como las de Bybit (08/12).
 
   python bitget_hitos.py --probar   # muestra lo que contesta Bitget y los números, sin mandar nada
   python bitget_hitos.py            # lee y manda (lo corre telefono/subir.sh cada 4 horas)
@@ -122,8 +123,50 @@ def calcular(perfil, lista, ahora):
     }
 
 
-def subir(cfg, hitos):
-    cuerpo = json.dumps({'bitgetHitos': hitos, 'token': cfg['ORDENES_TOKEN']}).encode()
+# Estados de Bitget → los nombres que entiende estadoP2P_ del Apps Script. El resto queda "En curso".
+ESTADOS = {'completed': 'COMPLETED', 'cancelled': 'CANCELLED', 'canceled': 'CANCELLED', 'appeal': 'IN_APPEAL'}
+
+
+def _num(o, *claves):
+    for k in claves:
+        try:
+            v = float(o.get(k) or 0)
+        except (TypeError, ValueError):
+            continue
+        if v:
+            return v
+    return 0.0
+
+
+def para_planilla(lista):
+    """Tus órdenes de Bitget con la misma forma que las de Bybit (16_Bybit.gs las agrega por número de orden)."""
+    salida = []
+    for o in lista:
+        numero = str(o.get('orderNo') or o.get('orderId') or '').strip()
+        if not numero:
+            continue
+        cant, total = _num(o, 'count', 'quantity'), _num(o, 'amount', 'totalAmount')
+        salida.append({
+            'numero': numero,
+            'tipo': 'BUY' if str(o.get('side', '')).lower() == 'buy' else 'SELL',
+            'activo': str(o.get('coin') or '').upper(),
+            'fiat': str(o.get('fiat') or '').upper(),
+            'total': total,
+            'precio': _num(o, 'price') or (total / cant if cant else 0),
+            'cantidad': cant,
+            'contraparte': contraparte(o),
+            'estado': ESTADOS.get(str(o.get('status', '')).lower(), 'EN_CURSO'),
+            'hora': creada(o),
+            'comision': _num(o, 'fee'),
+        })
+    return salida
+
+
+def subir(cfg, hitos, lista=None):
+    datos = {'bitgetHitos': hitos, 'token': cfg['ORDENES_TOKEN']}
+    if lista is not None:
+        datos['ordenesBitget'] = para_planilla(lista)
+    cuerpo = json.dumps(datos).encode()
     req = urllib.request.Request(cfg['WEBAPP_URL'], data=cuerpo, headers={'Content-Type': 'application/json'})
     with urllib.request.urlopen(req, timeout=120) as r:    # Apps Script responde con un 302; urllib lo sigue
         return r.read().decode('utf-8', 'replace')
@@ -162,6 +205,10 @@ if __name__ == '__main__':
             print('%s  %-4s %8s %s  %s  con: %s' % (
                 datetime.datetime.fromtimestamp(creada(o) / 1000).strftime('%d/%m/%Y'),
                 o.get('side'), o.get('count'), o.get('coin'), o.get('status'), contraparte(o) or '?'))
+        print('\n=== Así irían a Ordenes_P2P (las 5 últimas) ===')
+        for o in sorted(para_planilla(lista), key=lambda x: -x['hora'])[:5]:
+            print('  %s %s %s %s = %s %s @ %s  %s' % (time.strftime('%d/%m %H:%M', time.localtime(o['hora'] / 1000)),
+                  o['tipo'], o['cantidad'], o['activo'], o['total'], o['fiat'], o['precio'], o['estado']))
         print('\n=== Anuncios de otros en Bitget: comprar USDT con ARS ===')
         probar_anuncios(cfg, ahora)
         print('\n=== Números para la tarjeta ===')
@@ -173,4 +220,4 @@ if __name__ == '__main__':
             print('Alta de la cuenta: %s' % datetime.datetime.fromtimestamp(hitos['alta'] / 1000).strftime('%d/%m/%Y'))
         print('\nMandale todo esto a Claude.')
     else:
-        print(time.strftime('%Y-%m-%d %H:%M'), 'Bitget', json.dumps(hitos), '->', subir(cfg, hitos)[:200], flush=True)
+        print(time.strftime('%Y-%m-%d %H:%M'), 'Bitget', json.dumps(hitos), '+ %d órdenes ->' % len(lista), subir(cfg, hitos, lista)[:200], flush=True)
