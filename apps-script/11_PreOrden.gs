@@ -165,6 +165,7 @@ function enviarPreOrdenes(siempre) {
                 // para la tarjeta de ntfy (21_Ntfy.gs): solo lo que se muestra recortado
                 institucion: String(d[C.INSTITUCION - 1] || ''), ref: d[C.REFERENCIA - 1], confianza: d[C.CONFIANZA - 1],
                 driveId: String(d[C.DRIVE_ID - 1] || ''),
+                supuesta: (function () { try { return JSON.parse(d[C.RAW - 1] || '{}').cuenta_supuesta || ''; } catch (e) { return ''; } })(),
                 hora: d[C.RECIBIDO - 1] instanceof Date ?
                       Utilities.formatDate(d[C.RECIBIDO - 1], Session.getScriptTimeZone(), 'HH:mm') : '' };
       if (ves) {

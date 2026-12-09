@@ -203,6 +203,8 @@ function avisarComprobanteNtfy_(n, tasa, prueba) {
   var detalle = [n.institucion, n.hora, finReferencia_(n.ref) && 'ref ' + finReferencia_(n.ref),
                  conf > 0 ? 'lectura ' + Math.round(conf <= 1 ? conf * 100 : conf) + ' %' : '']
                 .filter(String).join(' · ');
+  // el comprobante no mostraba a qué cuenta fue: se dedujo (4_LeerComprobantes.gs, cuentaSupuesta_)
+  if (n.supuesta) detalle += (detalle ? '\n' : '') + '⚠️ No dice a qué cuenta: supuse ' + n.cuenta + ' (' + n.supuesta + ')';
   var sinCuenta = false, pm = false, rep = null;
   try {
     rep = repartoDe_(n.id);                                     // 24_Reparto.gs: lo que dice la conversación
