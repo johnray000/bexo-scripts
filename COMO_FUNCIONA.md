@@ -82,6 +82,13 @@ Lo que nunca hace solo: tocar **Realizar Orden** ni liberar (eso pide tu huella)
 
 Diseño completo y números de tus chats: documento "Bexo · Diseño del intake de WhatsApp" (Claude Docs).
 
+### Comprobante a tu nombre sin CBU
+
+Algunos comprobantes (Cuenta DNI, por ejemplo) muestran "John Ray Angulo" pero no el CBU, el CVU ni el alias. Antes
+quedaban en REVISAR y no salía la pre-orden. Ahora `cuentaSupuesta_` (4_LeerComprobantes.gs) deduce la cuenta: primero
+el alias que le pasaste a ese cliente por WhatsApp en las últimas 12 h, y si no hay, la cuenta de su último envío
+CONTADO (hasta 120 días). La tarjeta de ntfy avisa "⚠️ No dice a qué cuenta: supuse CDJ (la de su último envío)".
+
 ### Foto con datos de pago
 
 Hay clientes que, junto con la transferencia en pesos, mandan la foto de un Pago Móvil viejo con "a esta" para
