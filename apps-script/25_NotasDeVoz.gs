@@ -100,15 +100,15 @@ function pedirTranscripcion_(data) {
 function agendarAudios_() {
   try {
     var mios = ScriptApp.getProjectTriggers().filter(function (t) { return t.getHandlerFunction() === 'procesarAudiosPedidos'; });
-    var props = PropertiesService.getScriptProperties();
-    var agendado = Number(props.getProperty('AUDIOS_AGENDADO')) || 0;
+    var cache = CacheService.getScriptCache();   // en caché y no en Propiedades, para no sumar otra
+    var agendado = Number(cache.get('AUDIOS_AGENDADO')) || 0;
     if (mios.length && Date.now() - agendado > 5 * 60e3) {   // colgado (ver agendarIntake_): se agenda de nuevo
       mios.forEach(function (t) { ScriptApp.deleteTrigger(t); });
       mios = [];
     }
     if (mios.length) return;
     ScriptApp.newTrigger('procesarAudiosPedidos').timeBased().after(AUDIOS_ESPERA_SEG * 1000).create();
-    props.setProperty('AUDIOS_AGENDADO', String(Date.now()));
+    cache.put('AUDIOS_AGENDADO', String(Date.now()), 3600);
   } catch (e) {
     logError_('AUDIO_AGENDAR', e.message || e);
   }
