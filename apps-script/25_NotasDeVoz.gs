@@ -16,8 +16,10 @@ var AUDIOS_CARPETA = 'Audios WhatsApp';
 var AUDIOS_EMOJIS = ['✍', '📝'];          // ✍️ llega con o sin el "variation selector": se compara sin él
 var AUDIOS_DIAS_GUARDADOS = 30;            // los audios que nunca pediste se borran de Drive después de esto
 var AUDIOS_ESPERA_SEG = 10;
-var GROQ_URL = 'https://api.groq.com/openai/v1/audio/transcriptions';
-var GROQ_MODELO = 'whisper-large-v3-turbo';
+// Groq por defecto (gratis: hasta 8 h de audio por día). Si algún día Groq cambia, se pasa a otro servicio con la
+// misma forma (OpenAI, por ejemplo) cargando las propiedades TRANSCRIBIR_URL y TRANSCRIBIR_MODELO, sin tocar el código.
+var GROQ_URL = CONFIG.TRANSCRIBIR_URL || 'https://api.groq.com/openai/v1/audio/transcriptions';
+var GROQ_MODELO = CONFIG.TRANSCRIBIR_MODELO || 'whisper-large-v3-turbo';
 var AUDIOS_COLS = ['Fecha', 'Teléfono', 'Nombre', 'Segundos', 'Msg_ID', 'Drive_ID', 'Estado', 'Resumen', 'Transcripción'];
 // columnas (1 = A)
 var AU_FECHA = 1, AU_TEL = 2, AU_NOMBRE = 3, AU_SEG = 4, AU_MSG = 5, AU_DRIVE = 6, AU_ESTADO = 7, AU_RESUMEN = 8, AU_TEXTO = 9;
