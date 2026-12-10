@@ -56,6 +56,7 @@ function estadoChat_(tel) {
 }
 function guardarEstadoChat_(tel, est) {
   PropertiesService.getScriptProperties().setProperty('IK_' + tel, JSON.stringify(est));
+  limpiarPropiedadesSiToca_();   // 6_Mantenimiento.gs: borra los IK_ de chats quietos hace 2 días
 }
 
 // Tus despedidas: un mensaje tuyo que EMPIEZA con una de estas cierra la operación, aunque siga ("Listo, un abrazo!

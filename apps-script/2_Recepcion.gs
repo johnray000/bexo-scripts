@@ -39,6 +39,10 @@ function doPost(e) {
     if (e.postData.contents.includes("status@broadcast") || rawFrom.includes('@g.us') || altFrom.includes('@g.us')) {
     return ContentService.createTextOutput(JSON.stringify({status: "ignorado"})).setMimeType(ContentService.MimeType.JSON);
     }
+    // Reacción: ✍️ tuya a un audio = transcribirlo (25_NotasDeVoz.gs). Las demás reacciones no entran al Buffer.
+    if (esReaccion_(data)) {
+      return ContentService.createTextOutput(JSON.stringify({status: pedirTranscripcion_(data)})).setMimeType(ContentService.MimeType.JSON);
+    }
     // Un mismo mensaje no se procesa dos veces (con "message" y "message.any" a la vez WAHA lo mandaría repetido)
     if (payload.id) {
       const vistos = CacheService.getScriptCache(), idMsg = 'msg_' + String(payload.id).slice(0, 200);
@@ -107,6 +111,9 @@ function doPost(e) {
         }
       }
     }
+
+    // Audios de cualquiera: se guardan callados, se transcriben solo si les reaccionás con ✍️ (25_NotasDeVoz.gs)
+    if (hasMedia && esAudio_(payload)) guardarAudio_(payload, phone, name);
 
     // Solo clientes del Directorio. Si no lo es, la imagen se va a la papelera.
     if (driveId && isClient) { encolarMovimiento_(phone, name, driveId); agendarLecturaRapida_(); }

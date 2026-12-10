@@ -172,6 +172,18 @@ Para grabar pantallas de cualquier app: `python ~/bexo-scripts/telefono/grabar_a
 - `vps/exportar_chats_waha.py`: baja los chats de clientes de WAHA (para las pruebas del intake; el archivo tiene
   datos de clientes y nunca va al repo).
 
+## 6c. Notas de voz (solo las que elegís)
+
+- Todo audio que llega (cliente o contacto común, por ejemplo Marcos) se guarda callado en Drive, carpeta
+  **Audios WhatsApp**, y en la hoja **Audios** como `GUARDADO`. No avisa ni gasta nada.
+- Para pasarlo a texto: desde tu WhatsApp le reaccionás al audio con ✍️ (o 📝). A los ~10 s llega a ntfy
+  "🎙️ Nombre · 1:42" con un resumen (si es largo, con 👉 lo que tenés que hacer) y el texto completo, más
+  **🎧 Escuchar**. El texto queda en la hoja Audios (`LISTO`). Las otras reacciones no hacen nada.
+- Transcribe Whisper en Groq (propiedad `GROQ_KEY`); resume DeepSeek. Código: `25_NotasDeVoz.gs`.
+- WAHA tiene que mandar las reacciones: `ssh <vps> python3 - aplicar < ~/bexo-scripts/vps/webhook_reacciones.py`.
+- Los audios que nunca pediste se borran de Drive a los 30 días (la fila queda como `BORRADO`).
+- Probar sin WhatsApp: `probarUltimoAudio` (25_NotasDeVoz.gs) transcribe el último audio guardado.
+
 ## 7. Pruebas (antes de pedir una prueba en el teléfono)
 
 ```
