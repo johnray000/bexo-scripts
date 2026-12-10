@@ -39,3 +39,18 @@ function revisarConfiguracion() {
                            : '✅ Están todas las propiedades (' + Object.keys(CONFIG_CLAVES).length + ').');
   return faltan;
 }
+
+/**
+ * Cargar o cambiar una propiedad sin el editor (que con más de 50 queda en solo lectura).
+ * 1. En la planilla, creá una hoja llamada CargarClave. 2. En A1 el nombre (por ejemplo GROQ_KEY), en B1 el valor.
+ * 3. Ejecutá cargarClaveDesdeHoja. Guarda la propiedad y BORRA la hoja, para que la clave no quede a la vista.
+ */
+function cargarClaveDesdeHoja() {
+  var ss = SpreadsheetApp.getActiveSpreadsheet(), sh = ss.getSheetByName('CargarClave');
+  if (!sh) { Logger.log('❌ No hay una hoja llamada CargarClave. Creala con el nombre en A1 y el valor en B1.'); return; }
+  var nombre = String(sh.getRange('A1').getValue()).trim().toUpperCase(), valor = String(sh.getRange('B1').getValue()).trim();
+  if (!/^[A-Z0-9_]+$/.test(nombre) || !valor) { Logger.log('❌ En A1 va el nombre (letras, números y _) y en B1 el valor. No guardé nada.'); return; }
+  PropertiesService.getScriptProperties().setProperty(nombre, valor);
+  ss.deleteSheet(sh);
+  Logger.log('✅ Guardada ' + nombre + ' (termina en …' + valor.slice(-4) + '). Borré la hoja CargarClave.');
+}
