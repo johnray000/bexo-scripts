@@ -33,7 +33,7 @@ function dashboardP2PRespuesta_(p) {
     try { vivos = JSON.parse(p.vivos || '{}'); } catch (x) { vivos = {}; }
     // Botón "Actualizar ahora": antes de calcular, trae las órdenes de OKX de su API (si no se trajeron hace < 2 min).
     if (p.okx === '1' && typeof traerMovimientosOKX === 'function') {
-      var ultOkx = +PropertiesService.getScriptProperties().getProperty('ORDENES_ULTIMA_OKX') || 0;
+      var ultOkx = +propsBot_().getProperty('ORDENES_ULTIMA_OKX') || 0;
       if (Date.now() - ultOkx > 120000) { try { traerMovimientosOKX(); } catch (e) { logError_('dashboard okx', e.message || e); } }
     }
     var okxVivos = {};
@@ -54,7 +54,7 @@ function dashboardP2PRespuesta_(p) {
  * la dirección completa que hay que pegar en el VPS cuando la pide dashboard_instalar.sh.
  */
 function configurarTableroP2P() {
-  var props = PropertiesService.getScriptProperties();
+  var props = propsBot_();
   var token = props.getProperty('DASH_TOKEN');
   if (!token) {
     token = Utilities.getUuid().replace(/-/g, '');
@@ -258,7 +258,7 @@ function dashboardP2P_(vivos, okxVivos, radarBybit, radarBitget) {
     });
   };
   var bybitAds = null;
-  try { bybitAds = JSON.parse(PropertiesService.getScriptProperties().getProperty('BYBIT_ANUNCIOS') || 'null'); } catch (e) { bybitAds = null; }
+  try { bybitAds = JSON.parse(propsBot_().getProperty('BYBIT_ANUNCIOS') || 'null'); } catch (e) { bybitAds = null; }
   var bybitHace = bybitAds && bybitAds.cuando ? (ahora.getTime() - bybitAds.cuando) / 36e5 : null;
   // El estado de tus anuncios de Bybit llega cada 10 min (el VPS se lo pide al teléfono). Más de 1 h viejo no se usa:
   // un anuncio que apagaste seguiría saliendo como activo (01/12, el de EUR).
@@ -455,7 +455,7 @@ function dashboardP2P_(vivos, okxVivos, radarBybit, radarBitget) {
     ' con el último precio de OKX (supuesto, no comprobado).' });
   // Las órdenes OKX sin moneda se avisan en "Cómo van tus cuentas" (con la fila de cada una), no acá.
   // Hasta cuándo hay órdenes cargadas de cada exchange: lo que pasó después todavía no entra en las cuentas.
-  var props = PropertiesService.getScriptProperties();
+  var props = propsBot_();
   // Bitget entra cuando ya llegó alguna subida de órdenes o hay órdenes suyas (08/12).
   var conBitget = !!props.getProperty('ORDENES_ULTIMA_BITGET') || ords.some(function (o) { return o.ex === 'Bitget'; });
   var cargadas = ['Binance', 'OKX', 'Bybit'].concat(conBitget ? ['Bitget'] : []).map(function (ex) {
@@ -690,7 +690,7 @@ function recibirBitgetHitos_(data) {
   var salida = function (obj) {
     return ContentService.createTextOutput(JSON.stringify(obj)).setMimeType(ContentService.MimeType.JSON);
   };
-  var token = PropertiesService.getScriptProperties().getProperty('ORDENES_TOKEN');
+  var token = propsBot_().getProperty('ORDENES_TOKEN');
   if (!token || data.token !== token) return salida({ error: 'no autorizado' });
   var h = data.bitgetHitos || {};
   var lock = LockService.getScriptLock();
@@ -716,7 +716,7 @@ function recibirBitgetHitos_(data) {
     var r = null;
     if (Array.isArray(data.ordenesBitget)) {
       r = agregarBybitOrdenesP2P_(data.ordenesBitget, 'Bitget');
-      PropertiesService.getScriptProperties().setProperty('ORDENES_ULTIMA_BITGET', String(Date.now()));   // lo muestra la Brújula
+      propsBot_().setProperty('ORDENES_ULTIMA_BITGET', String(Date.now()));   // lo muestra la Brújula
     }
     return salida({ ok: true, fila: donde, ordenes: r });
   } catch (e) {

@@ -38,6 +38,7 @@ function correr(filas, vivos, props, extra, okxVivos) {
         getDataRange: () => ({ getValues: () => [H].concat(filas) }) }),
       insertSheet: () => ({ clearContents: () => {}, getRange: () => ({ setValues: (v) => { GUARDADO.push(v); } }) }) }) },
     PropertiesService: { getScriptProperties: () => ({ getProperty: (k) => (props || {})[k] || null }) },
+    propsBot_: () => ({ getProperty: (k) => (props || {})[k] || null }),
     HOJA_ORDENES_P2P: 'Ordenes_P2P', CONFIG: { DASH_CICLO_DESDE: '03/11/2026' }, logError_: () => {},
     Date: class extends RealDate { constructor(...a) { super(...(a.length ? a : [AHORA.getTime()])); } static now() { return AHORA.getTime(); } }
   };
@@ -256,7 +257,7 @@ function clientesBexo(movs) {
   const ctx = { SpreadsheetApp: { getActiveSpreadsheet: () => ({ getSheetByName: () => ({ getLastRow: () => movs.length + 1,
       getDataRange: () => ({ getValues: () => [MH].concat(movs) }) }) }) },
     Utilities: { formatDate: (d) => String(d.getDate()).padStart(2, '0') + '/' + String(d.getMonth() + 1).padStart(2, '0') },
-    logError_: () => {}, PropertiesService: {}, HOJA_ORDENES_P2P: '', CONFIG: {} };
+    logError_: () => {}, PropertiesService: {}, propsBot_: () => ({}), HOJA_ORDENES_P2P: '', CONFIG: {} };
   return new Function(...Object.keys(ctx), GS + '\nreturn dashClientesBexo_;')(...Object.values(ctx))(AHORA, 'x');
 }
 

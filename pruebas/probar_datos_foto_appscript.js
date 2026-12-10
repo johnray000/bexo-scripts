@@ -47,6 +47,7 @@ function cargar() {
     MAX_LECTURAS_VES: 3
   };
   vm.createContext(ctx);
+  ctx.propsBot_ = () => ctx.PropertiesService.getScriptProperties();   // 26_EstadoBot.gs: en las pruebas, el estado va a las mismas Propiedades falsas
   const leer = f => fs.readFileSync('apps-script/' + f, 'utf8');
   vm.runInContext(leer('4_LeerComprobantes.gs').match(/var E_PEND[\s\S]*?var E_NOIM[^\n]*\n/)[0], ctx);
   vm.runInContext('var C = {}; ' + JSON.stringify(ENC) + '.forEach(function (h, i) { C[{"Estado":"ESTADO","Recibido":"RECIBIDO","Nombre":"NOMBRE","Monto":"MONTO","Cuenta":"CUENTA","Moneda":"MONEDA","Imagen":"IMAGEN","Institucion":"INSTITUCION","Titular_Origen":"TITULAR","Fecha_Op":"FECHA_OP","Referencia":"REFERENCIA","Confianza":"CONFIANZA","Telefono":"TELEFONO","Intentos":"INTENTOS","Drive_ID":"DRIVE_ID","ID":"ID","Raw_JSON":"RAW"}[h] || h] = i + 1; });', ctx);

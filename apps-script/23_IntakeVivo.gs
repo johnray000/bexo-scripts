@@ -23,7 +23,7 @@ var INTAKE_TIPOS_BORRADOR = ['tasa', 'calculo', 'alias', 'disponible'];
 var INTAKE_BORRADOR_MAX_MIN = 10;   // una tanda más vieja (p. ej. el Buffer atrasado) se registra pero no genera borrador
 
 function modoIntake_() {
-  return String(PropertiesService.getScriptProperties().getProperty('INTAKE_MODO') || 'borrador').toLowerCase();
+  return String(propsBot_().getProperty('INTAKE_MODO') || 'borrador').toLowerCase();
 }
 
 function hojaIntake_() {
@@ -44,7 +44,7 @@ var INTAKE_CIERRE_CAPTURA_MIN = 60;   // tu capture + 1 h sin otro capture ni "F
 
 function estadoChat_(tel) {
   var est;
-  try { est = JSON.parse(PropertiesService.getScriptProperties().getProperty('IK_' + tel) || '{}'); } catch (e) { est = {}; }
+  try { est = JSON.parse(propsBot_().getProperty('IK_' + tel) || '{}'); } catch (e) { est = {}; }
   // Cierre por silencio: tu último capture es de esta operación (posterior a su inicio), pasó 1 h y no hubo un
   // "Falta…" tuyo después. En tus chats, 9 de cada 10 captures que siguen a otro llegan dentro de los 45 min.
   var inicio = Math.max(est.enProceso || 0, est.foto || 0);
@@ -55,8 +55,8 @@ function estadoChat_(tel) {
   return est;
 }
 function guardarEstadoChat_(tel, est) {
-  PropertiesService.getScriptProperties().setProperty('IK_' + tel, JSON.stringify(est));
-  limpiarPropiedadesSiToca_();   // 6_Mantenimiento.gs: borra los IK_ de chats quietos hace 2 días
+  propsBot_().setProperty('IK_' + tel, JSON.stringify(est));
+  limpiarPropiedadesSiToca_();   // 6_Mantenimiento.gs: borra de Estado_Bot los IK_ de chats quietos hace 2 días
 }
 
 // Tus despedidas: un mensaje tuyo que EMPIEZA con una de estas cierra la operación, aunque siga ("Listo, un abrazo!
@@ -154,7 +154,7 @@ var INTAKE_ESPERA_SEG = 75;   // la tanda se cierra a los 60 s (WINDOW_SEC) sin 
 function agendarIntake_(segundos) {
   try {
     if (modoIntake_() === 'apagado') return;
-    var props = PropertiesService.getScriptProperties();
+    var props = propsBot_();
     var mios = ScriptApp.getProjectTriggers().filter(function (t) { return t.getHandlerFunction() === 'intakePorMensaje'; });
     // 26/11: un activador que disparó contra una versión sin esta función quedó colgado y bloqueó el intake
     // 3 horas. Uno con más de 5 min ya debió correr: se borra y se agenda de nuevo.
@@ -232,7 +232,7 @@ function textoCortoIntake_(t) {
 }
 
 function urlIntake_(accion, id) {
-  var base = PropertiesService.getScriptProperties().getProperty('WEBAPP_URL') || ScriptApp.getService().getUrl();
+  var base = propsBot_().getProperty('WEBAPP_URL') || ScriptApp.getService().getUrl();
   return base + '?intake=' + accion + '&id=' + encodeURIComponent(id) + '&k=' + claveNext_();
 }
 
@@ -383,7 +383,7 @@ function textoMedicionIntake_(r, dias) {
 
 /** Activador semanal (lunes 9 h) de resumenIntake. Se instala solo la primera vez que corre el intake. */
 function asegurarResumenSemanalIntake_() {
-  var props = PropertiesService.getScriptProperties();
+  var props = propsBot_();
   if (props.getProperty('IK_RESUMEN_SEMANAL')) return;
   var hay = ScriptApp.getProjectTriggers().some(function (t) { return t.getHandlerFunction() === 'resumenIntake'; });
   if (!hay) ScriptApp.newTrigger('resumenIntake').timeBased().onWeekDay(ScriptApp.WeekDay.MONDAY).atHour(9).create();

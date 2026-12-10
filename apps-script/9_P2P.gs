@@ -68,7 +68,7 @@ function listarMetodosVES() {
 
 /** Trae hasta 20 anuncios USDT/<fiat>. tipo 'SELL' = vos vendés USDT (te pagan en fiat). */
 function leerAnunciosP2P_(fiat, tipo, pago, monto) {
-  var token = PropertiesService.getScriptProperties().getProperty('RELAY_TOKEN');
+  var token = propsBot_().getProperty('RELAY_TOKEN');
   var url = RELAY_URL + '/anuncios?token=' + encodeURIComponent(token) +
             '&fiat=' + fiat + '&tipo=' + tipo + '&filas=20' +
             (pago ? '&pago=' + encodeURIComponent(pago) : '') +
@@ -605,7 +605,7 @@ var DIAS_MEMORIA = 30;
 var MAX_MEMORIA = 60;   // la memoria vive en una propiedad del script (máx. ~9 KB)
 
 function leerMemoriaDescartes_() {
-  var m = JSON.parse(PropertiesService.getScriptProperties().getProperty('P2P_MEMORIA') || '{}');
+  var m = JSON.parse(propsBot_().getProperty('P2P_MEMORIA') || '{}');
   var limite = Date.now() - DIAS_MEMORIA * 86400000;
   Object.keys(m).forEach(function (k) { if (m[k].fecha < limite) delete m[k]; });
   return m;
@@ -615,7 +615,7 @@ function guardarMemoriaDescartes_(m) {
   var claves = Object.keys(m).sort(function (a, b) { return m[b].fecha - m[a].fecha; });
   var r = {};
   claves.slice(0, MAX_MEMORIA).forEach(function (k) { r[k] = m[k]; });
-  PropertiesService.getScriptProperties().setProperty('P2P_MEMORIA', JSON.stringify(r));
+  propsBot_().setProperty('P2P_MEMORIA', JSON.stringify(r));
 }
 
 function olvidarTrader_(apodo) {
@@ -626,13 +626,13 @@ function olvidarTrader_(apodo) {
 
 /** Borra toda la memoria (por ejemplo después de cambiar muchas frases). */
 function borrarMemoriaDescartes() {
-  PropertiesService.getScriptProperties().deleteProperty('P2P_MEMORIA');
+  propsBot_().deleteProperty('P2P_MEMORIA');
   Logger.log('Memoria de anuncios descartados borrada');
 }
 
 /** Descripción (condiciones) de un anuncio, vía el relay. '' si no tiene. */
 function leerDescripcion_(adNo) {
-  var token = PropertiesService.getScriptProperties().getProperty('RELAY_TOKEN');
+  var token = propsBot_().getProperty('RELAY_TOKEN');
   var res = UrlFetchApp.fetch(RELAY_URL + '/descripcion?token=' + encodeURIComponent(token) +
                               '&adNo=' + encodeURIComponent(adNo), { muteHttpExceptions: true });
   if (res.getResponseCode() !== 200) {
@@ -651,8 +651,8 @@ function prepararOrdenP2P_(montoArs, nombre, saltados, forzar, metodos) {
   var montoVes = Math.round(montoArs * tasa * 100) / 100;
   var r = elegirAnuncioVes_(montoVes, leerTradersVes_(), leerFrasesAlerta_(), saltados, forzar, metodos);
   var a = r.anuncio;
-  PropertiesService.getScriptProperties().setProperty('P2P_DESCARTADOS', JSON.stringify(r.descartados).slice(0, 8500));
-  PropertiesService.getScriptProperties().setProperty('P2P_ULTIMA', JSON.stringify({
+  propsBot_().setProperty('P2P_DESCARTADOS', JSON.stringify(r.descartados).slice(0, 8500));
+  propsBot_().setProperty('P2P_ULTIMA', JSON.stringify({
     montoArs: montoArs, nombre: nombre || '', saltados: saltados, metodos: metodos || null, apodo: a ? a.apodo : '',
     precio: a ? a.precio : 0   // lo usa la pre-orden para mostrar la diferencia al saltar un trader
   }));
@@ -744,7 +744,7 @@ function guardarFrase_(frase, apodo, tipo) {
  */
 function manejarNextP2P_(texto, accion) {
   try {
-    var u = JSON.parse(PropertiesService.getScriptProperties().getProperty('P2P_ULTIMA') || 'null');
+    var u = JSON.parse(propsBot_().getProperty('P2P_ULTIMA') || 'null');
     if (!u) { sendWhatsAppMessage_(MI_TELEFONO, 'No hay una orden P2P reciente para rehacer.'); return; }
     var frase = String(texto || '').replace(/^\s*next\b[\s:,-]*/i, '').trim();
     var saltados = u.saltados, aviso;
@@ -787,7 +787,7 @@ function enviarOrdenPruebaP2P() {
 
 /** Clave secreta para que solo tus links puedan saltar órdenes. Se crea sola la primera vez. */
 function claveNext_() {
-  var props = PropertiesService.getScriptProperties();
+  var props = propsBot_();
   var k = props.getProperty('P2P_CLAVE');
   if (!k) { k = Utilities.getUuid().replace(/-/g, ''); props.setProperty('P2P_CLAVE', k); }
   return k;
@@ -795,7 +795,7 @@ function claveNext_() {
 
 function linkNext_() {
   // WEBAPP_URL: la URL /exec que usa WAHA (propiedad del script). Si falta, la que da Google.
-  var base = PropertiesService.getScriptProperties().getProperty('WEBAPP_URL') || ScriptApp.getService().getUrl();
+  var base = propsBot_().getProperty('WEBAPP_URL') || ScriptApp.getService().getUrl();
   return base + '?p2p=next&k=' + claveNext_();
 }
 
@@ -813,7 +813,7 @@ function doGet(e) {
   if (p.p2p !== 'next' || p.k !== claveNext_()) {
     return HtmlService.createHtmlOutput('No autorizado');
   }
-  var props = PropertiesService.getScriptProperties();
+  var props = propsBot_();
   var u = JSON.parse(props.getProperty('P2P_ULTIMA') || '{}');
   var desc = JSON.parse(props.getProperty('P2P_DESCARTADOS') || '[]');
   var esc = function (t) { return String(t || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); };

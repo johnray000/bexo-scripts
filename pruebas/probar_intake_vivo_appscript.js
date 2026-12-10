@@ -37,8 +37,10 @@ function cargar(modo) {
     logError_: (a, b) => console.log('logError_', a, b)
   };
   vm.createContext(ctx);
+  ctx.propsBot_ = () => ctx.PropertiesService.getScriptProperties();   // 26_EstadoBot.gs: en las pruebas, el estado va a las mismas Propiedades falsas
   for (const f of ['0_Config', '1_Identidad', '4_LeerComprobantes', '9_P2P', '11_PreOrden', '21_Ntfy', '22_Intake', '23_IntakeVivo'])
     vm.runInContext(fs.readFileSync('apps-script/' + f + '.gs', 'utf8'), ctx);
+  ctx.limpiarPropiedadesSiToca_ = () => {};   // 6_Mantenimiento.gs
   ctx.revisarOperacionesDe_ = () => 0;   // 24_Reparto.gs: se prueba en probar_reparto_appscript.js
   // sendWhatsAppMessage_ de 3_Operativa (el archivo entero necesita más de Google)
   const op = fs.readFileSync('apps-script/3_Operativa.gs', 'utf8');
