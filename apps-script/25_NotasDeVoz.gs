@@ -79,9 +79,14 @@ function esReaccion_(data) {
 function pedirTranscripcion_(data) {
   var p = data.payload || {};
   var r = p.reaction || {};
-  var emoji = String(r.text || '').replace(/️/g, '');
+  // sin el "variation selector" ni el color de piel: ✍️ ✍🏻 ✍🏽 ✍🏿 cuentan todos igual
+  var emoji = String(r.text || '').replace(/\uFE0F|\uD83C[\uDFFB-\uDFFF]/g, '');
   var deMi = p.fromMe === true || ((p._data || {}).key || {}).fromMe === true;
-  if (!deMi || AUDIOS_EMOJIS.indexOf(emoji) === -1 || !r.messageId) return 'reaccion_ignorada';
+  if (AUDIOS_EMOJIS.indexOf(emoji) === -1) return 'reaccion_ignorada';
+  if (!deMi || !r.messageId) {   // ✍️ que no se pudo usar: queda anotado para ver qué mandó WAHA
+    logError_('AUDIO_REACCION', (deMi ? 'sin messageId' : 'no figura como tuya') + ' | ' + JSON.stringify(p).slice(0, 1500));
+    return 'reaccion_ignorada';
+  }
   var buscado = idCorto_(r.messageId);
   var sh = hojaAudios_(), filas = sh.getDataRange().getValues();
   for (var i = filas.length - 1; i > 0; i--) {
