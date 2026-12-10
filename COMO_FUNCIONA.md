@@ -3,6 +3,13 @@
 Guía corta para retomar. El teléfono y el VPS usan siempre `main` (ver CLAUDE.md). El detalle técnico del recorrido
 está en `BINANCE_ORDEN.md`; esto es lo que hay que saber para usarlo.
 
+## 0. Últimos cambios (lo más nuevo arriba)
+
+- **10/12/2026 · Estado_Bot (PR 141):** lo que el bot recuerda (hasta dónde subió cada exchange y cuenta UY, estados
+  de WhatsApp, memoria del intake, cuenta elegida en una pre-orden) está en la hoja oculta **Estado_Bot**. En
+  Propiedades del script quedan solo claves y configuración. Clave nueva sin el editor: `cargarClaveDesdeHoja` (0_Config.gs).
+- **10/12/2026 · Notas de voz (PR 139):** reaccioná con ✍️ a un audio y te llega transcripto a ntfy (sección 6c).
+
 ## 1. Un comprobante, de punta a punta
 
 ```

@@ -4,6 +4,8 @@
 // El código vive en un repo PÚBLICO de GitHub, así que acá no va ningún dato privado.
 // Los valores están en: editor → ⚙️ Configuración del proyecto → Propiedades de la secuencia de comandos.
 // Para revisar que estén todos: ejecutá revisarConfiguracion() y mirá el registro.
+// Acá van SOLO claves y configuración. Lo que el bot va recordando (marcas, memoria de chats) va en la hoja oculta
+// Estado_Bot (26_EstadoBot.gs): en el código se usa propsBot_() y la clave decide adónde va.
 //
 // Este archivo tiene que ir PRIMERO (lo asegura filePushOrder en .clasp.json): los demás usan CONFIG al cargar.
 

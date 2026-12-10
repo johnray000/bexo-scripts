@@ -13,6 +13,7 @@ function cargar() {
     CONFIG: {}
   };
   vm.createContext(ctx);
+  ctx.propsBot_ = () => ctx.PropertiesService.getScriptProperties();   // 26_EstadoBot.gs: en las pruebas, el estado va a las mismas Propiedades falsas
   const leer = f => fs.readFileSync(path.join(AS, f), 'utf8');
   // MAPA_CUENTAS (alias) y las listas del dashboard, sin el resto de esos archivos
   const lc = leer('4_LeerComprobantes.gs');

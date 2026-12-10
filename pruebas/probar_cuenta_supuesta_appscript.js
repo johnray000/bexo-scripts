@@ -11,6 +11,7 @@ function cargar(intake) {
       getLastRow: () => intake.length,
       getRange: (r, c, nr) => ({ getValues: () => intake.slice(r - 1, r - 1 + nr) }) } : null }) } };
   vm.createContext(ctx);
+  ctx.propsBot_ = () => ctx.PropertiesService.getScriptProperties();   // 26_EstadoBot.gs: en las pruebas, el estado va a las mismas Propiedades falsas
   const src = fs.readFileSync('apps-script/4_LeerComprobantes.gs', 'utf8');
   vm.runInContext(src.match(/var E_PEND[\s\S]*?var E_NOIM[^\n]*\n/)[0], ctx);
   vm.runInContext("var C = {ESTADO:1, RECIBIDO:2, NOMBRE:3, MONTO:4, CUENTA:5, TELEFONO:6};", ctx);

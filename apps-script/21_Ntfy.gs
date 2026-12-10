@@ -18,7 +18,7 @@ var NTFY_URL = 'https://ntfy.sh';
 function publicarNtfy_(cuerpo) {
   var payload = JSON.stringify(cuerpo), r;
   try {
-    var token = PropertiesService.getScriptProperties().getProperty('RELAY_TOKEN');
+    var token = propsBot_().getProperty('RELAY_TOKEN');
     r = UrlFetchApp.fetch(RELAY_URL + '/ntfy?token=' + encodeURIComponent(token),
                           { method: 'post', contentType: 'application/json', payload: payload, muteHttpExceptions: true });
     if (r.getResponseCode() === 200) return true;
@@ -146,17 +146,17 @@ function lineaDestino_(sug) {
 }
 
 function urlArmar_(id, parte) {
-  var base = PropertiesService.getScriptProperties().getProperty('WEBAPP_URL') || ScriptApp.getService().getUrl();
+  var base = propsBot_().getProperty('WEBAPP_URL') || ScriptApp.getService().getUrl();
   return base + '?p2p=armar&id=' + encodeURIComponent(id) + (parte ? '&parte=' + parte : '') + '&k=' + claveNext_();
 }
 
 function urlPagarPm_(id, parte) {
-  var base = PropertiesService.getScriptProperties().getProperty('WEBAPP_URL') || ScriptApp.getService().getUrl();
+  var base = propsBot_().getProperty('WEBAPP_URL') || ScriptApp.getService().getUrl();
   return base + '?p2p=pm&id=' + encodeURIComponent(id) + (parte ? '&parte=' + parte : '') + '&k=' + claveNext_();
 }
 
 function urlFin_(id) {
-  var base = PropertiesService.getScriptProperties().getProperty('WEBAPP_URL') || ScriptApp.getService().getUrl();
+  var base = propsBot_().getProperty('WEBAPP_URL') || ScriptApp.getService().getUrl();
   return base + '?p2p=fin&id=' + encodeURIComponent(id) + '&k=' + claveNext_();
 }
 
@@ -305,7 +305,7 @@ function reenviarTarjetaWeb_(data) {
   var salida = function (obj) {
     return ContentService.createTextOutput(JSON.stringify(obj)).setMimeType(ContentService.MimeType.JSON);
   };
-  var token = PropertiesService.getScriptProperties().getProperty('ORDENES_TOKEN');
+  var token = propsBot_().getProperty('ORDENES_TOKEN');
   if (!token || data.token !== token) return salida({ error: 'no autorizado' });
   try {
     var n = ultimoComprobanteArs_(true);
@@ -368,7 +368,7 @@ function armarDesdeNtfy_(id, parte) {
       avisarNtfy_('No pude avisarle al teléfono', 'ntfy no aceptó el comando', { prioridad: 4, tags: ['warning'] });
       return 'ntfy falló';
     }
-    var u = JSON.parse(PropertiesService.getScriptProperties().getProperty('P2P_ULTIMA') || '{}');
+    var u = JSON.parse(propsBot_().getProperty('P2P_ULTIMA') || '{}');
     var reservas = String(texto).split('\n').filter(function (l) { return l.indexOf('🔁') === 0; })[0] || 'Sin reservas';
     avisarNtfy_('Armando' + (parte ? ' pago ' + parte : '') + ' · ' + (u.apodo || '?') + ' · ' + parametroLink_(link, 'monto') + ' Bs',
                 'Precio ' + (u.precio || '?') + ' · ' + parametroLink_(link, 'pago') + '\n' + lineaDestino_(sug) + '\n' + reservas,
@@ -460,7 +460,7 @@ function datosPagoMovil_(data) {
   var salida = function (obj) {
     return ContentService.createTextOutput(JSON.stringify(obj)).setMimeType(ContentService.MimeType.JSON);
   };
-  var token = PropertiesService.getScriptProperties().getProperty('ORDENES_TOKEN');
+  var token = propsBot_().getProperty('ORDENES_TOKEN');
   if (!token || data.token !== token) return salida({ error: 'no autorizado' });
   try {
     var pedido = String(data.pagoMovil).split('#'), id = pedido[0], parte = Number(pedido[1]) || 0;   // "MOV-…#2"

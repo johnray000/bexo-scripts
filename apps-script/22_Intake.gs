@@ -297,7 +297,7 @@ function tasasIntake_() {
   var cache = CacheService.getScriptCache(), c = cache.get('intake_tasas_bcv');
   if (c) { var o = JSON.parse(c); t.usd = o.usd; t.eur = o.eur; t.fuente = o.fuente; return t; }
 
-  var props = PropertiesService.getScriptProperties();
+  var props = propsBot_();
   var ultima = JSON.parse(props.getProperty('INTAKE_ULTIMA_BCV') || '{}');
   var yadio = null;
   ['usd', 'eur'].forEach(function (k) {

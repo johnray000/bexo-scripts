@@ -9,6 +9,7 @@ const ctx = {
   SpreadsheetApp: {}, UrlFetchApp: {}, logError_: () => {},
 };
 vm.createContext(ctx);
+ctx.propsBot_ = () => ctx.PropertiesService.getScriptProperties();   // 26_EstadoBot.gs: en las pruebas, el estado va a las mismas Propiedades falsas
 vm.runInContext(fs.readFileSync(process.argv[2], 'utf8'), ctx);
 const desc = { A2: 'NO acepto pagos de terceros', A3: 'Hola, atiendo rápido. Pago móvil.', A4: 'Recibo de terceros sin problema',
                A5: 'Solo titulares', A6: 'todo bien' };

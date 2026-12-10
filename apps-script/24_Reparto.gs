@@ -268,23 +268,23 @@ function analizarEventos_(eventos, fotos, montos, tasa) {
 // reparto pegado en la página) va a Propiedades, para que no lo pise el cálculo. Confirmar o Deshacer borra las dos.
 
 function leerOp_(id) {
-  var g = PropertiesService.getScriptProperties().getProperty('REPARTO_' + id) ||
+  var g = propsBot_().getProperty('REPARTO_' + id) ||
           CacheService.getScriptCache().get('REPARTO_' + id);
   return g ? JSON.parse(g) : null;
 }
 
 function guardarOp_(id, x, tuyo) {
-  if (tuyo) PropertiesService.getScriptProperties().setProperty('REPARTO_' + id, JSON.stringify(x));
+  if (tuyo) propsBot_().setProperty('REPARTO_' + id, JSON.stringify(x));
   else CacheService.getScriptCache().put('REPARTO_' + id, JSON.stringify(x), 21600);
 }
 
 function borrarOp_(id) {
-  PropertiesService.getScriptProperties().deleteProperty('REPARTO_' + id);
+  propsBot_().deleteProperty('REPARTO_' + id);
   try { CacheService.getScriptCache().remove('REPARTO_' + id); } catch (e) { /* caché sin remove en pruebas */ }
 }
 
 function esTuya_(id) {
-  return !!PropertiesService.getScriptProperties().getProperty('REPARTO_' + id);
+  return !!propsBot_().getProperty('REPARTO_' + id);
 }
 
 // ---------- con la planilla ----------
@@ -347,7 +347,7 @@ function analizarTelefono_(tel) {
 function revisarOperacionesDe_(tel) {
   var comps = comprobantesDe_(tel).filter(function (c) { return c.estado === E_LEID; });
   if (!comps.length) return 0;
-  var res = analizarTelefono_(tel), props = PropertiesService.getScriptProperties(), reenviadas = 0;
+  var res = analizarTelefono_(tel), props = propsBot_(), reenviadas = 0;
   comps.forEach(function (c) {
     if (esTuya_(c.id)) return;                                 // "No dividir" o reparto pegado: decidiste vos
     var x = res[c.id];
