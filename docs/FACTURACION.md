@@ -21,11 +21,12 @@ y se corrigió el 11/12/2026.
 | Tope anual | C1 | Un número fijo dentro de la fórmula (la suma de las facturas 2026 de la hoja vieja `Facturas UY`, del 15/01 al 12/10) más todo lo anotado en FACTURAS EMITIDAS con mes 2026, contra el tope anual del Literal E. |
 | Facturas emitidas | A:D | Lo cargás vos. En `mes` va el mes que cubre la factura, no el día que la emitís. |
 | Mes a facturar | G1 | Cambiás el mes y todo se recalcula. |
-| Resumen | H1 | Cobrado de clientes en el mes, ya facturado (sin Delivery Hero) y lo que falta. |
-| Propuesta | F:H desde la fila 3 | Una factura por cliente: lo que te pagó en el mes × PARTE QUE SE FACTURA (AA1), menos lo que ya le facturaste ese mes. Si no falta nada dice "✓ Mes ya facturado". |
+| Resumen | H1 | Total a facturar, ya facturado (sin Delivery Hero), lo que falta y lo cobrado de clientes. Avisa si el total pasa lo cobrado. |
+| Propuesta | F:H desde la fila 3 | El total del mes (AA1) menos lo ya facturado, repartido entre los clientes que más pagaron en el mes, en proporción a lo que pagó cada uno y redondeado a cientos. Ninguna factura pasa lo que ese cliente pagó. Si los primeros no alcanzan, la última va a "Consumidor final" por lo que pagaron los demás. Si no falta nada dice "✓ Mes ya facturado". |
 | Quién pagó en el mes | L:N | Suma por persona de todas las cuentas, con cantidad de movimientos. |
 | Por mes y app | P:X | Lo cobrado por cuenta y por mes, Delivery Hero aparte, y lo facturado. Acá no se filtra nada más. |
-| Parte que se factura | AA1 | 100% = se factura todo lo cobrado. Si la contadora dice que en las remesas solo se factura la comisión, va ese porcentaje. |
+| Total a facturar | AA1 | Por defecto, lo facturado a clientes el mes anterior (fórmula); se puede escribir encima. Es el estimado acordado con la contadora: e-tickets a consumidor final, sin cédula ni RUT. |
+| Facturas a clientes por mes | AA2 | 7 por defecto: con la de Delivery Hero son 8, dentro de las gratis de Zureo Lite. |
 | No son clientes | Z4:Z | Si el nombre o el detalle contiene alguno de estos textos, el movimiento no entra en la propuesta (sí en los totales): depósitos y cargas de RedPagos y Abitab, recargas, conversiones de moneda, reintegros de Uber, Buquebus, SUBE, devoluciones, transferencias propias y Delivery Hero. |
 | Mismo cliente, otro nombre | AC:AD | Une a una persona que aparece escrita distinto según la cuenta (por ejemplo "APELLIDO APELLIDO, NOMBRE" en una cuenta y "Nombre Apellido" en otra). |
 
@@ -37,28 +38,30 @@ Delivery Hero se factura aparte, una vez por mes, como siempre.
   y dejaba afuera casi todo lo reciente. Ahora lee las columnas enteras.
 - La propuesta vieja repartía lo cobrado entre los 7 clientes que más pagaron, con un máximo de 17.000 por factura,
   y el sobrante se amontonaba en los últimos: le proponía facturas enormes a clientes que habían pagado poco.
-  Ahora cada cliente se factura por lo que pagó.
+  Ahora el total del mes es un número que elegís (AA1) y se reparte en pocas facturas entre los que más pagaron,
+  sin pasar lo que pagó cada uno.
 - Los depósitos sin nombre (los "DEPOSITO RPAGOS…"), las cargas y las transferencias propias ya no entran en la
   propuesta.
 
 ### Pendiente de confirmar con la contadora
 
-- Si en las remesas se factura todo lo cobrado o solo la comisión (celda AA1).
-- Si los pagos chicos de consumidores finales pueden ir en e-tickets sin identificar al cliente.
+- Ya consultado: el total es un estimado en e-tickets a consumidor final, sin cédula ni RUT, totalizado en 8 a 10
+  comprobantes por mes.
 - Qué hacer si el año va a pasar el tope del Literal E (cambio de régimen), mirando C1 cada mes.
 
 ## Automatizar la emisión en Zureo (por hacer)
 
-Zureo no publica una API para emitir comprobantes. Tiene la web (Zureo GO / Lite) y la app de Android
-(`zureo.com.zappcontainer`). El plan es un recorrido como los de los bancos y Binance:
+Se usa Zureo Lite desde la web. Zureo no publica una API para emitir comprobantes, así que el plan es un recorrido
+en el VPS con Playwright, como `midinero.py`:
 
 1. Leer la propuesta de `Facturar UY` (columnas F:H del mes elegido).
 2. Abrir Zureo, ir a nueva venta / e-ticket, cargar cliente, concepto y monto.
 3. Llegar hasta la pantalla de confirmación y avisar. **Nunca emite solo: el último toque es tuyo.**
 4. Después de emitir, anotar la factura en FACTURAS EMITIDAS (fecha, monto, nombre, mes).
 
-Antes de escribir código hay que grabar el camino a mano con `telefono/grabar_app.py` (app) o con una exploración
-tipo `midinero.py --explorar` (web). Preguntas que responde la grabación: ¿qué versión de Zureo usás? ¿la app deja
-leer la pantalla? ¿cómo se elige consumidor final o un cliente con documento? ¿qué pide al confirmar?
+Paso 1, ya hecho: `facturacion/zureo.py --explorar` (lo instala y corre `vps/zureo_instalar.sh`). Entra con tu
+usuario, guarda cada pantalla y abre las secciones de ventas o facturas sin tocar nada que emita. Con esas pantallas
+se arma el recorrido. Preguntas que responde: ¿cómo se elige consumidor final? ¿qué campos tiene el e-ticket?
+¿qué pide al confirmar? ¿cuántos comprobantes gratis quedan en el mes?
 Antes de nada, preguntarle a Zureo (comercial@zureo.com) si tienen API o importación masiva de ventas: si la
 tienen, el recorrido sobra.
