@@ -19,6 +19,11 @@ Log en el teléfono: `tail -5 ~/subir.log`
   uno más al máximo y nada más) y venta pagada (escalera de notas: "Te pagaron 1500 por Prex. Revisá y liberá",
   mismo esquema); revisa Binance y Bybit (si está BYBIT_KEY) cada 2 min. `telefono/alerta.sh` la arranca si no está corriendo (Termux lo corre cada 15 min).
   Log: `tail -5 ~/alerta.log`
+- `bybit_contraparte.py`: con cada orden nueva de Bybit la alarma deja además una tarjeta (sin voz) con la ficha de la
+  contraparte: semáforo 🔴🟡🟢 y negativos en el título; positivos, antigüedad, últimos 30 días y cuántas veces operó
+  con vos abajo (si le subieron los negativos desde la última vez, lo dice). Botón 👎 VER NEGATIVOS abre su perfil en la web.
+  Se acuerda de todos en `~/.bybit_contrapartes.json`: `python bybit_contraparte.py` los lista, `--buscar apodo` busca,
+  `--probar` muestra la ficha de tu última contraparte. La API de Bybit da cuántos negativos, no el texto.
 - `facturacion/prex.py`: lee las entradas de plata de Prex (lista de Movimientos + detalle de cada una) por ADB.
   La huella la ponés vos; solo lee. `--probar` las muestra y las guarda en Descargas/prex_entradas.csv.
   `--pantalla NOMBRE` guarda la pantalla de cualquier app en Descargas y vibra al terminar.

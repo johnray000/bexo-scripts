@@ -112,6 +112,11 @@ def _buscar(obj, clave):
 _detalles = {}
 
 
+def detalle(n):
+    """Detalle (/v5/p2p/order/info) de una orden pendiente que ya pidió pendientes(), o {} si no lo tiene."""
+    return _detalles.get(str(n)) or {}
+
+
 def pendientes(cfg):
     """Órdenes P2P de Bybit sin terminar, con la forma de las de Binance para que la alarma las trate igual.
     Estados de Bybit: 10 = esperando que pague el comprador, 20 = pagada (falta liberar). Si sos el anunciante
