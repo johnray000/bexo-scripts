@@ -47,7 +47,7 @@ noti = comandos[-1]
 ver('notificación con título', noti[0] == 'termux-notification' and '🟡 PepeUY · 👎 2 negativos' in noti, noti[4])
 ver('dice primera vez', 'Primera vez con vos' in lineas)
 ver('solo 2 líneas', len(lineas) == 2, lineas)
-ver('botón VER NEGATIVOS con el link', '👎 VER NEGATIVOS' in noti and 'termux-open-url %s' % (bc.PERFIL % 'abc123') in noti)
+ver('botón VER NEGATIVOS con el link', '👎 VER NEGATIVOS' in noti and 'sh %s %s' % (bc.VER_NEGATIVOS, bc.PERFIL % 'abc123') in noti)
 ver('cero voz', not any(c[0] == 'termux-tts-speak' for c in comandos))
 ver('quedó anotada', bc.ya_mostrada(DET))
 print('   ' + noti[4] + '\n   ' + noti[6].replace('\n', '\n   '))
