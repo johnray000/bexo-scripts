@@ -21,13 +21,14 @@ y se corrigió el 11/12/2026.
 | Tope anual | C1 | Un número fijo dentro de la fórmula (la suma de las facturas 2026 de la hoja vieja `Facturas UY`, del 15/01 al 12/10) más todo lo anotado en FACTURAS EMITIDAS con mes 2026, contra el tope anual del Literal E. |
 | Facturas emitidas | A:D | Lo cargás vos. En `mes` va el mes que cubre la factura, no el día que la emitís. |
 | Mes a facturar | G1 | Cambiás el mes y todo se recalcula. |
-| Resumen | H1 | Total a facturar, ya facturado (sin Delivery Hero), lo que falta y lo cobrado de clientes. Avisa si el total pasa lo cobrado. |
-| Propuesta | F:H desde la fila 3 | El total del mes (AA1) menos lo ya facturado, repartido entre los clientes que más pagaron en el mes, en proporción a lo que pagó cada uno y redondeado a cientos. Ninguna factura pasa lo que ese cliente pagó. Si los primeros no alcanzan, la última va a "Consumidor final" por lo que pagaron los demás. Si no falta nada dice "✓ Mes ya facturado". |
+| Resumen | H1 | Mes anterior, tope del mes, ya facturado (sin Delivery Hero), propuesta y total del mes. |
+| Propuesta | F:H desde la fila 3 | Los clientes que más pagaron en el mes, cada uno por lo que pagó redondeado hacia arriba (a miles desde 10.000, a 500 por debajo), hasta llenar las facturas de AA2 sin pasar el tope (mes anterior + suba máxima). Si el mes queda por debajo del anterior, la última va a "Consumidor final" por la diferencia, sin pasar lo que pagaron los demás clientes. Si no falta nada dice "✓ Mes ya facturado". |
 | Quién pagó en el mes | L:N | Suma por persona de todas las cuentas, con cantidad de movimientos. |
 | Por mes y app | P:X | Lo cobrado por cuenta y por mes, Delivery Hero aparte, y lo facturado. Acá no se filtra nada más. |
-| Total a facturar | AA1 | Por defecto, lo facturado a clientes el mes anterior (fórmula); se puede escribir encima. Es el estimado acordado con la contadora: e-tickets a consumidor final, sin cédula ni RUT. |
+| Mes anterior | AA1 | Lo facturado a clientes el mes anterior (fórmula). Es la base: el mes nuevo no baja de esto ni sube más que la suba máxima. |
 | Facturas a clientes por mes | AA2 | 7 por defecto: con la de Delivery Hero son 8, dentro de las gratis de Zureo Lite. |
-| No son clientes | Z4:Z | Si el nombre o el detalle contiene alguno de estos textos, el movimiento no entra en la propuesta (sí en los totales): depósitos y cargas de RedPagos y Abitab, recargas, conversiones de moneda, reintegros de Uber, Buquebus, SUBE, devoluciones, transferencias propias y Delivery Hero. |
+| Suba máxima | AA3 | 30%: cuánto puede pasar el total del mes al del mes anterior. |
+| No son clientes | Z5:Z | Si el nombre o el detalle contiene alguno de estos textos, el movimiento no entra en la propuesta (sí en los totales): depósitos y cargas de RedPagos y Abitab, recargas, conversiones de moneda, reintegros de Uber, Buquebus, SUBE, devoluciones, transferencias propias y Delivery Hero. |
 | Mismo cliente, otro nombre | AC:AD | Une a una persona que aparece escrita distinto según la cuenta (por ejemplo "APELLIDO APELLIDO, NOMBRE" en una cuenta y "Nombre Apellido" en otra). |
 
 Delivery Hero se factura aparte, una vez por mes, como siempre.
@@ -38,8 +39,8 @@ Delivery Hero se factura aparte, una vez por mes, como siempre.
   y dejaba afuera casi todo lo reciente. Ahora lee las columnas enteras.
 - La propuesta vieja repartía lo cobrado entre los 7 clientes que más pagaron, con un máximo de 17.000 por factura,
   y el sobrante se amontonaba en los últimos: le proponía facturas enormes a clientes que habían pagado poco.
-  Ahora el total del mes es un número que elegís (AA1) y se reparte en pocas facturas entre los que más pagaron,
-  sin pasar lo que pagó cada uno.
+  Ahora cada cliente va por lo que pagó redondeado hacia arriba, en hasta 7 facturas, con el total del mes entre
+  lo del mes anterior y un 30% más.
 - Los depósitos sin nombre (los "DEPOSITO RPAGOS…"), las cargas y las transferencias propias ya no entran en la
   propuesta.
 
