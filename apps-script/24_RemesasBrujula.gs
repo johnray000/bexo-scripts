@@ -307,8 +307,8 @@ function dashClientesBexo_(ahora, zona) {
  *   Arbitraje (cualquier moneda): cada VENTA deja cant × (precio de venta / precio de recompra − 1). El precio de
  *     recompra es el promedio de tus compras en esa moneda desde 7 días antes hasta 2 días después de la venta
  *     (si no hubo, el de las 6 semanas). La compra en sí no suma: su costo ya está en la venta.
- *   Remesa: sale de cada comprobante CONTADO en pesos de Movimientos, no de las órdenes. Deja
- *     pesos ÷ USDT ARS × (1 − tasa neta ÷ tasa), con la hoja Tasas de ese momento. Las ventas que la pagaron son caja.
+ *   Remesa: sale de cada comprobante CONTADO en pesos de Movimientos. Deja pesos ÷ tu precio de compra ARS − pesos ×
+ *     tasa neta ÷ tu precio de venta VES (tus órdenes de ±1 día; si no hay, el mercado de la hoja Tasas).
  * Es una estimación: la recompra real puede ser otro día y a otro precio.
  */
 function dashGanancias_(ok, ahora, zona, desde, esRemesa, tasas, vesCli, arsCli) {
@@ -359,13 +359,25 @@ function dashGanancias_(ok, ahora, zona, desde, esRemesa, tasas, vesCli, arsCli)
   // pesos y le diste al cliente X × tasa neta en Bs. Ganancia = X ÷ USDT ARS − X × neta ÷ USDT VES, con los precios de
   // mercado de la hoja Tasas de ese momento = X ÷ USDT ARS × (1 − neta ÷ tasa). No depende de que lleguen las órdenes.
   // A COP/PEN/USD les das mercado − 8%: da casi lo mismo (1 − 0,92 = 8% contra 1 − neta ÷ tasa ≈ 7,8%).
+  // 11/12: con TUS precios, no los de mercado. Los Bs los sacás vendiendo USDT con tu anuncio (1.179 el 10/12, contra
+  // 1.104 de mercado) y los pesos los pasás a USDT con tus compras: esa diferencia es ganancia de la remesa y antes no
+  // contaba en ningún lado. Precio de tus órdenes de ese día (±1 día); si no hay, el de mercado de la hoja Tasas.
+  var tuPrecio = function (mon, tipo, f) {
+    var t = f.getTime(), m = 0, c = 0;
+    ords.forEach(function (o) {
+      if (o.mon !== mon || o.tipo !== tipo) return;
+      if (o.f.getTime() >= t - 864e5 && o.f.getTime() <= t + 864e5) { m += o.monto; c += o.cant; }
+    });
+    return c ? m / c : 0;
+  };
   var remesasMov = [];
   (arsCli || []).forEach(function (c) {
     if (c.f < inicio || /john ray/i.test(c.nombre)) return;
     var tb = dashTasaEn_(tasas, c.f), neta = tasas && tasas.length ? dashNetaEn_(tasas, c.f) : 0;
-    var pa = dashUsdtArsEn_(tasas, c.f) || recompra('ARS', c.f);
-    if (!(tb > 0 && neta > 0 && pa > 0)) { sinTasaN++; sinTasa += c.ars; return; }
-    var usdt = c.ars / pa, g = usdt * (1 - neta / tb);
+    var paM = dashUsdtArsEn_(tasas, c.f) || recompra('ARS', c.f);
+    if (!(tb > 0 && neta > 0 && paM > 0)) { sinTasaN++; sinTasa += c.ars; return; }
+    var pa = tuPrecio('ARS', 'Compra', c.f) || paM, pv = tuPrecio('VES', 'Venta', c.f) || tb * paM;
+    var usdt = c.ars / pa, g = usdt - c.ars * neta / pv;   // USDT que te dan sus pesos − USDT que vendés para sus Bs
     var dd = d0(c.f); dd.rem += g; dd.n++;
     if (c.f >= desde) { volumen.rem += usdt; remesasMov.push(g); }
   });

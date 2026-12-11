@@ -509,7 +509,7 @@ td.n,th.n{text-align:right}
         seg(x.otros, '--g-otr') + seg(x.rem, '--g-rem') + seg(x.uyu, '--g-uyu') +
         '<div class="x">' + (i === u.length - 1 ? 'hoy' : '<span class="dn">' + x.dia.slice(0, 2) + ' </span>' + x.f.slice(0, 2)) + '</div></div>';
     }).join('');
-    $('ganLeyenda').textContent = 'Remesas: cada comprobante CONTADO de Movimientos, con la tasa neta y el mercado de la hoja Tasas de ese momento (no espera a las órdenes). UYU: cada venta contra tu precio de recompra de esos días.' +
+    $('ganLeyenda').textContent = 'Remesas: cada comprobante CONTADO de Movimientos, con tus precios de compra en ARS y de venta en VES de ese día (sin órdenes, el mercado de la hoja Tasas). UYU: cada venta contra tu precio de recompra de esos días.' +
       (g.sinTasa ? ' ' + g.sinTasa.ordenes + ' remesas sin tasa (' + n(g.sinTasa.ars, 0) + ' ARS) no suman.' : '');
   }
 
@@ -667,7 +667,7 @@ td.n,th.n{text-align:right}
         (v.tipo === 'rem' ? ' · USDT en ARS a ' + n(v.compra, 0) + ' y tasa neta ' + n(v.neta, 3) : ' · contra tus compras a ' + n(v.compra, 2)) + ' → +' + n(v.gan, 1);
     }).join('<br>'));
     var rc = g && g.remesasCiclo;
-    if (rc && rc.n) info.push('<b>Remesas ARS → VES</b> (+' + n(rc.ganancia, 0) + '): ' + rc.n + ' comprobantes CONTADO en Movimientos. Cada uno: pesos ÷ USDT ARS × (1 − tasa neta ÷ tasa), con la hoja Tasas de ese momento. Las ventas que pagaron esas remesas son caja, no ganancia.');
+    if (rc && rc.n) info.push('<b>Remesas ARS → VES</b> (+' + n(rc.ganancia, 0) + '): ' + rc.n + ' comprobantes CONTADO en Movimientos. Cada uno: pesos ÷ tu precio de compra en ARS − Bs que le diste ÷ tu precio de venta en VES (tus órdenes de ese día; si no hay, el mercado de la hoja Tasas).');
     var cz = r.cruzadas || [];
     if (cz.length) info.push('<b>Remesas VES → ARS</b> (+' + n(r.cruzadasSuma, 0) + '): le pasás al cliente Bs ÷ tasa bruta en pesos y esos Bs pagan remesas a la tasa neta.<br>' +
       cz.map(function (x) { return esc(x.f) + ' · ' + esc(x.nombre) + ' · ' + n(x.bs, 0) + ' Bs ÷ ' + n(x.tasa, 4) + ' = ' + n(x.pesos, 0) + ' ARS → +' + n(x.gan, 1); }).join('<br>'));
