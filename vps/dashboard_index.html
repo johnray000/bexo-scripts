@@ -441,7 +441,7 @@ td.n,th.n{text-align:right}
   // VES y ARS (08/12): las puntas son de HOY, nunca de órdenes viejas. Cada punta es tu anuncio activo (lo ve el radar en el
   // listado público) o, si no tenés, el mercado de ahora como anunciante: un anuncio de compra compite con lo que pagan
   // los demás anuncios de compra (mercado "venta") y uno de venta con lo que piden los de venta (mercado "compra").
-  var OBJETIVO_ARB = 8;   // % que tiene que dejar el arbitraje en Bs o pesos para ganarle a las remesas (~7,8 %)
+  var OBJETIVO_ARB = 9;   // % que tiene que dejar el arbitraje en Bs o pesos para ganarle a las remesas (~8,8 %)
   function pintarPuntas(d) {
     var html = [], mer = d.mercado || {};
     if (d.punta && d.punta.venta && d.punta.compra) html.push(punta('UYU', d.punta, ''));

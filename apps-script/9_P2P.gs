@@ -5,7 +5,7 @@
 var RELAY_URL = CONFIG.RELAY_URL;   // 0_Config.gs
 
 // ---- Reglas de la tasa (cambiar acá) ----
-var MARGEN = 0.08;            // tasa neta = tasa × (1 - MARGEN)
+var MARGEN = 0.09;            // tasa neta = tasa × (1 - MARGEN). 11/12: 9% (antes 8%)
 var MIN_USDT_MAX = 1000;      // se descartan anuncios cuyo mínimo supera esto en USDT (se ajusta solo con la inflación)
 var DESVIO_MAX = 0.03;        // se descartan precios a más de 3% de la mediana del resto
 // Métodos VES aceptados: se compara sin mayúsculas y por "contiene" contra el identificador de Binance.
