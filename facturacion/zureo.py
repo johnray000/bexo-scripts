@@ -31,9 +31,9 @@ from midinero import NAVEGADOR, limpio, proxy_telefono, resumen, tapar, visibles
 PERFIL = os.path.expanduser('~/.zureo_perfil')
 EXPLORAR = os.path.expanduser('~/zureo_explorar')
 # Secciones que se abren para mirar (menú o enlaces con estos textos).
-SECCIONES = re.compile(r'venta|factur|ticket|comprobante|nuevo|nueva|emitir', re.I)
+SECCIONES = re.compile(r'venta|factur|ticket|comprobante|informe|nuevo|nueva|emitir', re.I)
 # Lo que nunca se toca: cualquier botón que pueda emitir, guardar o mandar algo.
-PROHIBIDO = re.compile(r'emitir|confirmar|guardar|grabar|enviar|aceptar|firmar|finalizar|cobrar|imprimir|eliminar|borrar|anular',
+PROHIBIDO = re.compile(r'emitir|confirmar|guardar|grabar|enviar|aceptar|firmar|finalizar|cobrar|imprimir|eliminar|borrar|anular|renovar|tienda',
                        re.I)
 
 
@@ -48,7 +48,9 @@ def guardar(page, n, nombre):
 
 
 # Carteles que aparecen al entrar: solo se cierran botones de cartel (dentro de una ventanita) con estos textos.
-CERRAR_CARTEL = re.compile(r'^(aceptar|cerrar|entendido|ok|continuar|no, gracias|ahora no|×|x)$', re.I)
+CERRAR_CARTEL = re.compile(r'^(aceptar|cerrar|entendido|ok|continuar|no, gracias|ahora no|recordar m[aá]s tarde|×|x)$', re.I)
+# Este se toca aunque no esté dentro de un cartel reconocido (es el aviso de renovar el certificado digital).
+MAS_TARDE = re.compile(r'^recordar m[aá]s tarde$', re.I)
 CARTELES = '[role=dialog], [role=alertdialog], .modal.show, .modal.in, .swal2-popup, .ui-dialog, .mat-dialog-container'
 
 
@@ -61,6 +63,14 @@ def cerrar_carteles(page):
                 texto = re.sub(r'\s+', ' ', (b.inner_text() or b.get_attribute('aria-label') or '')).strip()
                 if b.is_visible() and (CERRAR_CARTEL.match(texto) or 'close' in (b.get_attribute('class') or '')):
                     print('  Cierro un cartel con "%s"' % (texto or 'x'), flush=True)
+                    b.click()
+                    time.sleep(1.5)
+                    cerro = True
+                    break
+        if not cerro:
+            for b in visibles(page, 'button, a, [role=button]'):
+                if MAS_TARDE.match(re.sub(r'\s+', ' ', b.inner_text() or '').strip()):
+                    print('  Cierro el aviso con "Recordar más tarde"', flush=True)
                     b.click()
                     time.sleep(1.5)
                     cerro = True
