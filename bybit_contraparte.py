@@ -3,13 +3,14 @@
 
 La app de Bybit a veces no muestra los reviews, así que cuando entra una orden la alarma (alerta_compras.py) pide los
 datos de la contraparte a la API P2P (/v5/p2p/user/order/personal/info, misma key de solo lectura) y deja una
-notificación aparte con un semáforo:
+notificación aparte, sin voz, de 2 líneas y con el botón 👎 VER NEGATIVOS (abre su perfil en la web de Bybit).
+Semáforo:
   🔴 cuenta bloqueada, de menos de 30 días, o 3+ negativos que son más del 2 % de sus reviews
   🟡 algún negativo, menos de 90 % completadas en 30 días o menos de 20 órdenes en total
   🟢 lo demás
 Se acuerda de cada contraparte en ~/.bybit_contrapartes.json (no va al repo): cuántas órdenes tuvo con vos y cuántos
 negativos tenía la última vez. Si le subieron los negativos desde entonces, lo dice.
-La API da solo los números de los reviews, no el texto: el botón VER PERFIL abre su perfil en la web de Bybit.
+La API da solo los números de los reviews, no el texto: el texto se lee con el botón.
 
   python bybit_contraparte.py                 # lista las contrapartes que ya viste (las de más negativos primero)
   python bybit_contraparte.py --buscar juan   # busca por apodo en esa lista
@@ -92,42 +93,30 @@ def antiguedad(dias):
         return '%d días' % dias
     if dias < 730:
         return '%d meses' % (dias // 30)
-    anios, meses = dias // 365, (dias % 365) // 30
-    return '%d años' % anios + (' %d meses' % meses if meses else '')
+    return '%d años' % (dias // 365)
 
 
 def _miles(n):
     return '{:,}'.format(int(n)).replace(',', '.')
 
 
+def titulo(f):
+    """'🟡 PepeUY · 👎 2 negativos' (+ el motivo si el semáforo es por otra cosa)."""
+    color, motivo = semaforo(f)
+    t = '%s %s · 👎 %d negativo%s' % (color, f['apodo'], f['negativos'], '' if f['negativos'] == 1 else 's')
+    return t if 'negativo' in motivo or color == '🟢' else '%s · %s' % (t, motivo)
+
+
 def texto(f, conocido=None):
-    """Líneas de la notificación. `conocido`: lo que ya sabíamos de esta contraparte (de la memoria)."""
-    pct = ' (%s %%)' % ('%.1f' % f['positivos_pct']).replace('.', ',') if f['positivos_pct'] is not None else ''
-    lineas = ['👎 %d negativos · 👍 %s%s' % (f['negativos'], _miles(f['positivos']), pct)]
+    """Las 2 líneas de la tarjeta. `conocido`: lo que ya sabíamos de esta contraparte (de la memoria)."""
+    l1 = '👍 %s · cuenta %s · 30 d: %d órdenes' % (_miles(f['positivos']), antiguedad(f['dias_cuenta']), f['ordenes_30d'])
+    if f['completadas_30d'] is not None and f['ordenes_30d']:
+        l1 += ' %d %%' % round(f['completadas_30d'])
+    k = len(conocido.get('ordenes', [])) if conocido else 0
+    l2 = 'Primera vez con vos' if not k else ('%d vez' % k if k == 1 else '%d veces' % k) + ' con vos'
     if conocido and f['negativos'] > conocido.get('negativos', 0):
-        lineas.append('⚠️ +%d negativos desde el %s' % (f['negativos'] - conocido.get('negativos', 0),
-                                                        time.strftime('%d/%m', time.localtime(conocido.get('visto', 0)))))
-    lineas.append('Cuenta: %s · opera hace %s' % (antiguedad(f['dias_cuenta']), antiguedad(f['dias_opera'])))
-    l30 = '30 días: %d órdenes' % f['ordenes_30d']
-    if f['completadas_30d'] is not None:
-        l30 += ' · %d %% completadas' % round(f['completadas_30d'])
-    if f['usdt_30d']:
-        l30 += ' · %s USDT' % _miles(f['usdt_30d'])
-    lineas.append(l30)
-    tiempos = []
-    if f['paga_min']:
-        tiempos.append('paga en ~%d min' % round(f['paga_min']))
-    if f['libera_min']:
-        tiempos.append('libera en ~%d min' % round(f['libera_min']))
-    if tiempos:
-        lineas.append(' · '.join(tiempos).capitalize())
-    if conocido and conocido.get('ordenes'):
-        k = len(conocido['ordenes'])
-        lineas.append('Con vos: %d orden%s antes (la última el %s)' % (
-            k, '' if k == 1 else 'es', time.strftime('%d/%m', time.localtime(conocido.get('visto', 0)))))
-    else:
-        lineas.append('Primera vez que opera con vos')
-    return lineas
+        l2 += ' · ⚠️ +%d negativos nuevos' % (f['negativos'] - conocido.get('negativos', 0))
+    return [l1, l2]
 
 
 def leer_memoria():
@@ -167,21 +156,17 @@ def avisar(cfg, detalle, notificar=True, info=None):
     conocido = mem.get(uid)
     orden = str(detalle.get('id') or '')
     antes = dict(conocido, ordenes=[o for o in conocido.get('ordenes', []) if o != orden]) if conocido else None
-    color, motivo = semaforo(f)
     lineas = texto(f, antes)
     if notificar:
         mascara = detalle.get('targetUserMaskId')
         cmd = ['termux-notification', '--id', 'ficha' + orden[-6:],
-               '--title', '%s Bybit · %s · %s' % (color, f['apodo'], motivo),
+               '--title', titulo(f),
                '--content', '\n'.join(lineas), '--icon', 'person', '--priority', 'high']
         if mascara:
             link = PERFIL % mascara
             cmd += ['--action', 'termux-open-url %s' % link,
-                    '--button1', 'VER PERFIL', '--button1-action', 'termux-open-url %s' % link]
+                    '--button1', '👎 VER NEGATIVOS', '--button1-action', 'termux-open-url %s' % link]
         subprocess.run(cmd, check=False)
-        if color == '🔴':
-            subprocess.run(['termux-tts-speak', '-s', 'ALARM', 'Ojo con %s en Bybit: %s' % (f['apodo'], motivo)],
-                           check=False)
     registro = dict(conocido or {}, apodo=f['apodo'], negativos=f['negativos'], positivos=f['positivos'],
                     dias_cuenta=f['dias_cuenta'], visto=int(time.time()), mascara=detalle.get('targetUserMaskId') or '')
     registro['ordenes'] = sorted(set((conocido or {}).get('ordenes', [])) | {orden})[-50:]
@@ -233,8 +218,7 @@ if __name__ == '__main__':
     hecho = avisar(cfg, detalle, notificar=True, info=info)
     if hecho:
         f, lineas = hecho
-        color, motivo = semaforo(f)
-        print('\n%s %s · %s' % (color, f['apodo'], motivo))
+        print('\n' + titulo(f))
         print('\n'.join(lineas))
         if detalle.get('targetUserMaskId'):
             print('\nLink del perfil (fijate si abre bien):', PERFIL % detalle['targetUserMaskId'])

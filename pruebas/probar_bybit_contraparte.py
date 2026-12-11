@@ -39,15 +39,16 @@ ver('5 negativos de 100 es rojo', bc.semaforo(bc.ficha(dict(INFO, goodAppraiseCo
 ver('3 negativos de 3000 es amarillo', bc.semaforo(bc.ficha(dict(INFO, goodAppraiseCount=2997, badAppraiseCount=3)))[0] == '🟡')
 ver('sin negativos es verde', bc.semaforo(bc.ficha(dict(INFO, badAppraiseCount=0)))[0] == '🟢')
 ver('tasa 0.97 se lee como 97 %', bc.ficha(dict(INFO, recentRate='0.97'))['completadas_30d'] == 97)
-ver('2 años 3 meses', bc.antiguedad(820) == '2 años 3 meses', bc.antiguedad(820))
+ver('2 años', bc.antiguedad(820) == '2 años', bc.antiguedad(820))
 
 # Primera orden: notificación con botón al perfil, sin voz (amarillo)
 f, lineas = bc.avisar({}, DET, info=INFO)
 noti = comandos[-1]
-ver('notificación con título', noti[0] == 'termux-notification' and '🟡 Bybit · PepeUY · 2 negativos' in noti, noti[4])
-ver('dice primera vez', 'Primera vez que opera con vos' in lineas)
-ver('botón VER PERFIL con el link', 'termux-open-url %s' % (bc.PERFIL % 'abc123') in noti)
-ver('amarillo no habla', not any(c[0] == 'termux-tts-speak' for c in comandos))
+ver('notificación con título', noti[0] == 'termux-notification' and '🟡 PepeUY · 👎 2 negativos' in noti, noti[4])
+ver('dice primera vez', 'Primera vez con vos' in lineas)
+ver('solo 2 líneas', len(lineas) == 2, lineas)
+ver('botón VER NEGATIVOS con el link', '👎 VER NEGATIVOS' in noti and 'termux-open-url %s' % (bc.PERFIL % 'abc123') in noti)
+ver('cero voz', not any(c[0] == 'termux-tts-speak' for c in comandos))
 ver('quedó anotada', bc.ya_mostrada(DET))
 print('   ' + noti[4] + '\n   ' + noti[6].replace('\n', '\n   '))
 
@@ -55,9 +56,13 @@ print('   ' + noti[4] + '\n   ' + noti[6].replace('\n', '\n   '))
 comandos.clear()
 det2 = dict(DET, id='1999000111222999')
 f, lineas = bc.avisar({}, det2, info=dict(INFO, badAppraiseCount=5, goodAppraiseCount=200))
-ver('rojo habla', any(c[0] == 'termux-tts-speak' for c in comandos))
-ver('avisa +3 negativos', any('+3 negativos' in l for l in lineas), lineas)
-ver('cuenta 1 orden antes', any('Con vos: 1 orden antes' in l for l in lineas), lineas)
+ver('rojo tampoco habla', not any(c[0] == 'termux-tts-speak' for c in comandos))
+ver('rojo en el título', comandos[-1][4].startswith('🔴 PepeUY · 👎 5 negativos'), comandos[-1][4])
+ver('avisa +3 negativos', any('+3 negativos nuevos' in l for l in lineas), lineas)
+ver('cuenta 1 vez antes', lineas[1].startswith('1 vez con vos'), lineas)
+print('   ' + comandos[-1][4] + '\n   ' + comandos[-1][6].replace('\n', '\n   '))
+ver('cuenta nueva: motivo en el título', bc.titulo(bc.ficha(dict(INFO, badAppraiseCount=0, accountCreateDays=10))) ==
+    '🔴 PepeUY · 👎 0 negativos · cuenta de 10 días')
 ver('la memoria tiene las 2 órdenes', len(bc.leer_memoria()['777']['ordenes']) == 2)
 
 # Por la alarma: una ficha por orden, aunque la vuelta se repita; si falla, reintenta y a las 3 la deja
