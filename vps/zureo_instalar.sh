@@ -22,6 +22,10 @@ if ! grep -q '^ZUREO_URL=' "$ENVF"; then
   read -r -p "Dirección donde entrás a Zureo Lite (copiala del navegador): " Z_URL
   echo "ZUREO_URL=$Z_URL" >> "$ENVF"
 fi
+if ! grep -q '^ZUREO_EMPRESA=' "$ENVF"; then
+  read -r -p "Código de empresa de Zureo (el primer campo de la pantalla de entrada): " Z_EMP
+  echo "ZUREO_EMPRESA=$Z_EMP" >> "$ENVF"
+fi
 if ! grep -q '^ZUREO_USUARIO=' "$ENVF"; then
   read -r -p "Usuario o email de Zureo: " Z_USR
   echo "ZUREO_USUARIO=$Z_USR" >> "$ENVF"

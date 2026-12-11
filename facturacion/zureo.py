@@ -8,7 +8,8 @@ Grabar, Enviar, Aceptar ni Firmar.
   python3 zureo.py --explorar          # guarda todo en ~/zureo_explorar
   python3 zureo.py --explorar --tunel  # igual, saliendo por el túnel del teléfono (si Zureo no deja entrar desde el VPS)
 
-Lee ZUREO_URL (la dirección donde entrás a Zureo Lite), ZUREO_USUARIO y ZUREO_CLAVE de /etc/subir-ordenes.env
+Lee ZUREO_URL (la dirección donde entrás a Zureo Lite), ZUREO_EMPRESA (código de empresa), ZUREO_USUARIO y
+ZUREO_CLAVE de /etc/subir-ordenes.env
 (o ~/.subir-ordenes.env). Lo instala y lo corre vps/zureo_instalar.sh.
 
 El recorrido completo (próximo paso, ver docs/FACTURACION.md): leer la propuesta de Facturar UY, cargar cada
@@ -25,7 +26,7 @@ import time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from subir_ordenes import leer_env  # noqa: E402
-from midinero import NAVEGADOR, limpio, pedir_codigo, proxy_telefono, resumen, tapar, visibles  # noqa: E402
+from midinero import NAVEGADOR, limpio, proxy_telefono, resumen, tapar, visibles  # noqa: E402
 
 PERFIL = os.path.expanduser('~/.zureo_perfil')
 EXPLORAR = os.path.expanduser('~/zureo_explorar')
@@ -46,19 +47,52 @@ def guardar(page, n, nombre):
     print('\n[%02d %s]\n  %s\n  texto: %s' % (n, nombre, resumen(page), texto[:400]), flush=True)
 
 
+# Carteles que aparecen al entrar: solo se cierran botones de cartel (dentro de una ventanita) con estos textos.
+CERRAR_CARTEL = re.compile(r'^(aceptar|cerrar|entendido|ok|continuar|no, gracias|ahora no|×|x)$', re.I)
+CARTELES = '[role=dialog], [role=alertdialog], .modal.show, .modal.in, .swal2-popup, .ui-dialog, .mat-dialog-container'
+
+
+def cerrar_carteles(page):
+    """Cierra los carteles de aviso que salen al entrar. Solo toca botones que están dentro de un cartel."""
+    for _ in range(3):
+        cerro = False
+        for cartel in visibles(page, CARTELES):
+            for b in cartel.query_selector_all('button, a, [role=button], .close'):
+                texto = re.sub(r'\s+', ' ', (b.inner_text() or b.get_attribute('aria-label') or '')).strip()
+                if b.is_visible() and (CERRAR_CARTEL.match(texto) or 'close' in (b.get_attribute('class') or '')):
+                    print('  Cierro un cartel con "%s"' % (texto or 'x'), flush=True)
+                    b.click()
+                    time.sleep(1.5)
+                    cerro = True
+                    break
+        if not cerro:
+            return
+
+
+def escribir(page, selector, valor):
+    campos = visibles(page, selector)
+    if campos:
+        campos[0].fill(valor)
+    return bool(campos)
+
+
 def login(page, cfg):
-    """Escribe usuario y contraseña si la página los pide."""
+    """Escribe código de empresa, usuario y contraseña (campos dominio, username y password de Zureo Lite)."""
     claves = []
     for _ in range(10):
+        cerrar_carteles(page)
         claves = visibles(page, 'input[type=password]')
         if claves:
             break
         time.sleep(2)
     if not claves:
         return
-    usuario = [e for e in visibles(page, 'input') if (e.get_attribute('type') or 'text') in ('email', 'text')]
-    if usuario:
-        usuario[0].fill(cfg['ZUREO_USUARIO'])
+    escribir(page, 'input[name=dominio]', cfg['ZUREO_EMPRESA'])
+    if not escribir(page, 'input[name=username]', cfg['ZUREO_USUARIO']):
+        otros = [e for e in visibles(page, 'input') if (e.get_attribute('type') or 'text') in ('email', 'text')
+                 and e.get_attribute('name') != 'dominio']
+        if otros:
+            otros[0].fill(cfg['ZUREO_USUARIO'])
     claves[0].fill(cfg['ZUREO_CLAVE'])
     boton = [b for b in visibles(page, 'button, input[type=submit]')
              if re.search(r'ingres|entrar|iniciar|login|acceder', (b.inner_text() or b.get_attribute('value') or ''), re.I)]
@@ -86,7 +120,7 @@ def enlaces_de_secciones(page):
 def explorar(tunel):
     from playwright.sync_api import sync_playwright
     cfg = leer_env()
-    for k in ('ZUREO_URL', 'ZUREO_USUARIO', 'ZUREO_CLAVE'):
+    for k in ('ZUREO_URL', 'ZUREO_EMPRESA', 'ZUREO_USUARIO', 'ZUREO_CLAVE'):
         if not cfg.get(k):
             raise SystemExit('Falta %s en el .env (lo pide vps/zureo_instalar.sh)' % k)
     shutil.rmtree(EXPLORAR, ignore_errors=True)
@@ -116,11 +150,20 @@ def explorar(tunel):
         page.on('response', al_responder)
         page.on('framenavigated', lambda f: f == f.page.main_frame and print('  → %s' % limpio(f.url), flush=True))
         page.goto(cfg['ZUREO_URL'], wait_until='networkidle', timeout=60000)
+        time.sleep(3)
         guardar(page, 1, 'entrada')
         login(page, cfg)
+        time.sleep(3)
         guardar(page, 2, 'despues_login')
-        if visibles(page, 'input[type=password]') or pedir_codigo(page):
-            guardar(page, 3, 'despues_codigo')
+        if visibles(page, 'input[type=password]'):
+            texto = re.sub(r'\s+', ' ', page.inner_text('body') or '')
+            error = re.search(r'(usuario[^.]*incorrect[^.]*|c[oó]digo de empresa[^.]*)', texto, re.I)
+            nav.close()
+            raise SystemExit('\nNo pude entrar a Zureo%s. Revisá ZUREO_EMPRESA, ZUREO_USUARIO y ZUREO_CLAVE en '
+                             '~/.subir-ordenes.env (o borrá esas líneas y corré de nuevo el instalador).'
+                             % (': "%s"' % error.group(1).strip() if error else ''))
+        cerrar_carteles(page)
+        guardar(page, 3, 'inicio')
         inicio = page.url
         secciones = enlaces_de_secciones(page)
         print('\nSecciones de ventas o facturas que encontré: %s' % (', '.join(secciones) or 'ninguna'))
@@ -147,6 +190,7 @@ def explorar(tunel):
             except Exception as e:
                 print('  No pude abrir "%s": %s' % (texto, str(e)[:120]))
             page.goto(inicio, wait_until='networkidle', timeout=60000)
+            cerrar_carteles(page)
         nav.close()
 
     with open(os.path.join(EXPLORAR, 'datos_web.json'), 'w') as fh:
