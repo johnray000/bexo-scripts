@@ -28,6 +28,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 MEMORIA = os.path.expanduser('~/.bybit_contrapartes.json')
 PERFIL = 'https://www.bybit.com/fiat/trade/otc/profile/%s/USDT/USD/item'
 DIA_S = 24 * 3600
+VER_NEGATIVOS = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'telefono', 'ver_negativos.sh')
 
 
 def _num(v, defecto=0.0):
@@ -164,8 +165,8 @@ def avisar(cfg, detalle, notificar=True, info=None):
                '--content', '\n'.join(lineas), '--icon', 'person', '--priority', 'high']
         if mascara:
             link = PERFIL % mascara
-            cmd += ['--action', 'termux-open-url %s' % link,
-                    '--button1', '👎 VER NEGATIVOS', '--button1-action', 'termux-open-url %s' % link]
+            abrir = 'sh %s %s' % (VER_NEGATIVOS, link)
+            cmd += ['--action', abrir, '--button1', '👎 VER NEGATIVOS', '--button1-action', abrir]
         subprocess.run(cmd, check=False)
     registro = dict(conocido or {}, apodo=f['apodo'], negativos=f['negativos'], positivos=f['positivos'],
                     dias_cuenta=f['dias_cuenta'], visto=int(time.time()), mascara=detalle.get('targetUserMaskId') or '')
