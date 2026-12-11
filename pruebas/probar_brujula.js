@@ -389,6 +389,19 @@ caso('08/12: Bitget desde el radar: el anuncio UYU visible toma precio y puesto,
   igual(r.anuncios.filter((x) => x.ex === 'Bitget' && x.fiat === 'VES').map((x) => x.precio), [1030], 'VES Bitget');
 });
 
+caso('11/12: la remesa usa TUS precios del día: pesos ÷ tu compra ARS − Bs ÷ tu venta VES (no el mercado)', () => {
+  const filas = base.concat([F('OKX', '17/11/2026 11:30', 'Compra', 'USDT', 131.66, 'ARS', 230000, 1746.9),
+    F('Bybit', '17/11/2026 14:00', 'Venta', 'USDT', 119.17, 'VES', 140501, 1179)]);
+  const extra = `
+function dashLeerClientesRemesa_(d, a, mon) {
+  return (mon || 'ARS') === 'ARS' ? [{ f: new Date(2026, 10, 17, 13), ars: 230000, nombre: 'Bexo Mirielina', fila: 2, tasa: 0 }] : [];
+}
+function dashLeerTasasNeta_() { return [{ f: new Date(2026, 10, 17, 9), neta: 0.585, tasa: 0.6336, usdtArs: 1742.38 }]; }`;
+  const r = correr(filas, {}, {}, extra);
+  const pa = 230000 / 131.66, pv = 140501 / 119.17;
+  igual(Math.round(r.ganancias.ultimos[13].rem * 10) / 10, Math.round((230000 / pa - 230000 * 0.585 / pv) * 10) / 10, 'ganancia con tus precios');
+});
+
 let bien = 0;
 casos.forEach(([nombre, f]) => {
   try { f(); bien++; console.log('BIEN', nombre); } catch (e) { console.log('MAL ', nombre, '\n     ', e.message); }
