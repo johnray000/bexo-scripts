@@ -19,8 +19,8 @@ var REM_TOLERANCIA = 0.03;
 // john arbitra solo en UYU, VES y ARS (01/12): una venta en cualquier otra moneda (COP, PEN, USD, BRL…) paga una remesa.
 var REM_ARBITRAJE = ['UYU', 'VES', 'ARS'];
 function remDestino_(mon) { return !!mon && REM_ARBITRAJE.indexOf(mon) < 0; }
-// Remesas a esas monedas: al cliente le das los USDT que compra con sus pesos a precio de mercado menos este 8%.
-var REM_MARGEN_OTROS = 0.08;
+// Remesas a esas monedas: al cliente le das los USDT que compra con sus pesos a precio de mercado menos este 9% (8% hasta el 11/12).
+var REM_MARGEN_OTROS = 0.09;
 var REM_ANTES_MS = 36e5, REM_DESPUES_MS = 48 * 36e5;
 
 /** Clientes BEXO que mandaron pesos: [{f, ars, nombre, fila}] de Movimientos (CONTADO, ARS). null si no se puede leer. */
@@ -358,7 +358,7 @@ function dashGanancias_(ok, ahora, zona, desde, esRemesa, tasas, vesCli, arsCli)
   // Remesas ARS → VES (y a otros destinos), desde Movimientos: cada comprobante CONTADO es un trato cerrado. Entraron X
   // pesos y le diste al cliente X × tasa neta en Bs. Ganancia = X ÷ USDT ARS − X × neta ÷ USDT VES, con los precios de
   // mercado de la hoja Tasas de ese momento = X ÷ USDT ARS × (1 − neta ÷ tasa). No depende de que lleguen las órdenes.
-  // A COP/PEN/USD les das mercado − 8%: da casi lo mismo (1 − 0,92 = 8% contra 1 − neta ÷ tasa ≈ 7,8%).
+  // A COP/PEN/USD les das mercado − 9%: da casi lo mismo (1 − 0,91 = 9% contra 1 − neta ÷ tasa ≈ 8,8%).
   // 11/12: con TUS precios, no los de mercado. Los Bs los sacás vendiendo USDT con tu anuncio (1.179 el 10/12, contra
   // 1.104 de mercado) y los pesos los pasás a USDT con tus compras: esa diferencia es ganancia de la remesa y antes no
   // contaba en ningún lado. Precio de tus órdenes de ese día (±1 día); si no hay, el de mercado de la hoja Tasas.
