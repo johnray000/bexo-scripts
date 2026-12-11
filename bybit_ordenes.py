@@ -9,6 +9,11 @@ También manda tus anuncios con su estado (activo/pausado) para que la Brújula 
   python bybit_ordenes.py --dias 120      # primera carga (todo lo que haya)
   python bybit_ordenes.py                 # lo de cada 4 horas (telefono/subir.sh): últimos 7 días
   python bybit_ordenes.py --anuncios      # solo el estado de tus anuncios (cada 10 min, lo pide el VPS por ntfy)
+  python bybit_ordenes.py --pagadores     # no sube nada: muestra quién te pagó cada venta y en qué cuenta tuya cayó
+
+Quién te paga: de cada orden completada se pide el detalle una sola vez (queda guardado en ~/.bybit_pagadores.json)
+y se manda el nombre real (KYC) de la contraparte y la cuenta de pago elegida. El Apps Script lo anota en la hoja
+Pagadores_P2P y lleva la cuenta por contraparte en "Quién me paga" (27_Pagadores.gs).
 
 Usa BYBIT_KEY, BYBIT_SECRET, WEBAPP_URL y ORDENES_TOKEN de ~/.subir-ordenes.env.
 """
@@ -93,6 +98,57 @@ def ordenes(cfg, dias):
         'hora': int(o.get('createDate') or 0),
         'comision': float(o.get('fee') or 0),
     } for o in lista]
+
+
+# ---------- quién te paga ----------
+CACHE_PAGADORES = os.path.expanduser('~/.bybit_pagadores.json')
+
+
+def _cuenta_corta(t):
+    """La cuenta de pago elegida en la orden, sin el número entero: "Prex · Juan Perez · …1234"."""
+    if not isinstance(t, dict):
+        return ''
+    nro = str(t.get('accountNo') or '').replace(' ', '')
+    partes = [t.get('paymentName') or _buscar(t, 'paymentName') or t.get('bankName') or str(t.get('paymentType') or ''),
+              t.get('realName') or '', ('…' + nro[-4:]) if nro else '']
+    return ' · '.join(str(p).strip() for p in partes if str(p).strip())
+
+
+def pagadores(cfg, lista):
+    """A cada orden completada (o en apelación) le agrega nombreReal (el nombre de la contraparte según Bybit) y
+    cuentaPago (la cuenta que se eligió para pagar: en tus ventas, la tuya donde te pagaron). Lo que Bybit ya dio
+    no se vuelve a pedir: las órdenes terminadas no cambian."""
+    try:
+        with open(CACHE_PAGADORES) as f:
+            cache = json.load(f)
+    except (OSError, ValueError):
+        cache = {}
+    nuevas = 0
+    for o in lista:
+        if o['estado'] not in ('COMPLETED', 'IN_APPEAL'):
+            continue
+        n = o['numero']
+        if n not in cache:
+            try:
+                d = pedir(cfg, '/v5/p2p/order/info', {'orderId': n})
+            except SystemExit as e:
+                print('Bybit detalle %s: %s' % (n, e), flush=True)
+                continue
+            # En tu venta paga el comprador (buyerRealName); en tu compra pagás vos al vendedor (sellerRealName).
+            nombre = d.get('buyerRealName') if o['tipo'] == 'SELL' else d.get('sellerRealName')
+            cache[n] = {'nombreReal': (nombre or d.get('targetRealName') or '').strip(),
+                        'cuentaPago': _cuenta_corta(d.get('confirmedPayTerm')),
+                        'idContraparte': str(d.get('targetUserId') or '')}
+            nuevas += 1
+            time.sleep(0.2)
+        o.update(cache[n])
+    if nuevas:
+        try:
+            with open(CACHE_PAGADORES, 'w') as f:
+                json.dump(cache, f, ensure_ascii=False)
+        except OSError:
+            pass
+    return lista
 
 
 def _buscar(obj, clave):
@@ -183,6 +239,7 @@ if __name__ == '__main__':
     ap.add_argument('--dias', type=int, default=7)
     ap.add_argument('--probar', action='store_true')
     ap.add_argument('--anuncios', action='store_true', help='solo el estado de tus anuncios (lo pide el VPS cada 10 min)')
+    ap.add_argument('--pagadores', action='store_true', help='muestra quién te pagó cada venta (no sube nada)')
     args = ap.parse_args()
     cfg = leer_env()
     if not cfg.get('BYBIT_KEY') or not cfg.get('BYBIT_SECRET'):
@@ -197,6 +254,16 @@ if __name__ == '__main__':
             print(time.strftime('%Y-%m-%d %H:%M'), 'Bybit: %d anuncios ->' % len(anuncios), r.read().decode('utf-8', 'replace')[:120], flush=True)
         raise SystemExit(0)
     lista = ordenes(cfg, 120 if args.probar else args.dias)
+    if args.pagadores:
+        ventas = [o for o in pagadores(cfg, lista) if o['tipo'] == 'SELL' and o.get('nombreReal') is not None
+                  and o['estado'] == 'COMPLETED']
+        print('Bybit, ventas completadas de los últimos %d días: %d' % (args.dias, len(ventas)))
+        for o in ventas:
+            print(time.strftime('%d/%m %H:%M', time.localtime(o['hora'] / 1000)), o['total'], o['fiat'],
+                  o['contraparte'], '| nombre:', o.get('nombreReal') or '?', '| cobrado en:', o.get('cuentaPago') or '?')
+        raise SystemExit(0)
+    if not args.probar:
+        pagadores(cfg, lista)
     if args.probar:
         print('Bybit, últimos 120 días: %d órdenes (compras %d, ventas %d, completadas %d)' % (
             len(lista), sum(o['tipo'] == 'BUY' for o in lista), sum(o['tipo'] == 'SELL' for o in lista),

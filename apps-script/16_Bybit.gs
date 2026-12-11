@@ -62,6 +62,11 @@ function recibirOrdenesBybit_(data) {
     }
     var r = agregarBybitOrdenesP2P_(data.ordenesBybit || []);
     propsBot_().setProperty('ORDENES_ULTIMA_BYBIT', String(Date.now()));   // lo muestra la Brújula
+    // Quién te paga (27_Pagadores.gs): si falla, no frena la subida de órdenes.
+    try {
+      r.pagadores = anotarPagadores_(data.ordenesBybit || []);
+      armarQuienMePaga();
+    } catch (e) { logError_('Quién me paga', e.message || e); }
     // Tus anuncios con su estado (activo/pausado): la Brújula apaga los que Bybit dice que no están activos.
     if (Array.isArray(data.anunciosBybit)) {
       propsBot_().setProperty('BYBIT_ANUNCIOS',
