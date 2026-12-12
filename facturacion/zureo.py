@@ -54,29 +54,54 @@ MAS_TARDE = re.compile(r'^recordar m[aá]s tarde$', re.I)
 CARTELES = '[role=dialog], [role=alertdialog], .modal.show, .modal.in, .swal2-popup, .ui-dialog, .mat-dialog-container'
 
 
-def cerrar_carteles(page):
-    """Cierra los carteles de aviso que salen al entrar. Solo toca botones que están dentro de un cartel."""
-    for _ in range(3):
-        cerro = False
-        for cartel in visibles(page, CARTELES):
-            for b in cartel.query_selector_all('button, a, [role=button], .close'):
-                texto = re.sub(r'\s+', ' ', (b.inner_text() or b.get_attribute('aria-label') or '')).strip()
-                if b.is_visible() and (CERRAR_CARTEL.match(texto) or 'close' in (b.get_attribute('class') or '')):
-                    print('  Cierro un cartel con "%s"' % (texto or 'x'), flush=True)
-                    b.click()
-                    time.sleep(1.5)
-                    cerro = True
+def _texto(e):
+    return re.sub(r'\s+', ' ', (e.inner_text() or e.get_attribute('aria-label') or '')).strip()
+
+
+def cerrar_carteles(page, avisos=None):
+    """Cierra los carteles de aviso que salen al entrar.
+
+    Mira solo el cartel de más arriba (el último que se abrió) y toca solo botones de cierre que estén dentro de
+    él. Si el cartel de arriba no tiene un botón conocido, no toca nada: guarda su captura y muestra qué dice,
+    para agregarlo después. Nunca se queda trabado: cada toque espera como mucho 5 segundos.
+    """
+    for vuelta in range(6):
+        carteles = visibles(page, CARTELES)
+        if not carteles:
+            for b in visibles(page, 'button, a, [role=button]'):   # el aviso del certificado, si no se reconoció
+                if MAS_TARDE.match(_texto(b)):
+                    try:
+                        b.click(timeout=5000)
+                        print('  Cierro el aviso con "Recordar más tarde"', flush=True)
+                        time.sleep(1.5)
+                    except Exception:
+                        pass
                     break
-        if not cerro:
-            for b in visibles(page, 'button, a, [role=button]'):
-                if MAS_TARDE.match(re.sub(r'\s+', ' ', b.inner_text() or '').strip()):
-                    print('  Cierro el aviso con "Recordar más tarde"', flush=True)
-                    b.click()
-                    time.sleep(1.5)
-                    cerro = True
-                    break
-        if not cerro:
             return
+        arriba = carteles[-1]
+        botones = [b for b in arriba.query_selector_all('button, a, [role=button], .close') if b.is_visible()]
+        cierre = [b for b in botones if CERRAR_CARTEL.match(_texto(b)) or 'close' in (b.get_attribute('class') or '')]
+        resumen_cartel = re.sub(r'\s+', ' ', arriba.inner_text() or '').strip()[:200]
+        if not cierre:
+            nombre = 'cartel_sin_cierre_%d' % vuelta
+            try:
+                page.screenshot(path=os.path.join(EXPLORAR, nombre + '.png'), full_page=True)
+            except Exception:
+                pass
+            print('  Hay un cartel que no sé cerrar (lo dejo como está, captura %s.png):\n    dice: %s\n    botones: %s'
+                  % (nombre, resumen_cartel, ', '.join(_texto(b) for b in botones if _texto(b)) or '-'), flush=True)
+            return
+        b = cierre[0]
+        try:
+            b.click(timeout=5000)
+        except Exception:
+            try:   # algo lo tapa (la animación del cartel): se aprieta Escape, que en estos carteles los cierra
+                page.keyboard.press('Escape')
+            except Exception:
+                pass
+        print('  Cierro un cartel con "%s" (decía: %s)' % (_texto(b) or 'x', resumen_cartel[:90]), flush=True)
+        time.sleep(2)
+    print('  Sigue habiendo carteles después de 6 intentos; sigo igual.', flush=True)
 
 
 def escribir(page, selector, valor):
