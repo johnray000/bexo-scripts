@@ -311,28 +311,40 @@ def leer_ventas(page, desde, hasta):
     """Listado de ventas de Zureo entre dos fechas: [(fecha, comprobante, contacto, importe total)]. Solo lee."""
     ir(page, page.url.split('#')[0] + '#/informes/informes/diarioventas')
     cerrar_carteles(page)
-    fechas = visibles(page, 'input[type=date]')
+    for _ in range(10):   # espera el formulario del informe
+        fechas = visibles(page, 'input[type=date]')
+        if len(fechas) >= 2:
+            break
+        time.sleep(1.5)
+    print('  Campos de fecha encontrados: %d' % len(fechas), flush=True)
     if len(fechas) >= 2:
         fechas[0].fill(desde.isoformat())
         fechas[1].fill(hasta.isoformat())
+        time.sleep(1)
     for b in visibles(page, 'button, a, [role=button], input[type=submit]'):
         if CONSULTAR.match(_texto(b) or (b.get_attribute('value') or '')):
             b.evaluate('e => e.click()')
+            print('  Toco "Consultar" (%s a %s)' % (desde.strftime('%d/%m/%Y'), hasta.strftime('%d/%m/%Y')), flush=True)
             break
-    try:
-        page.wait_for_load_state('networkidle', timeout=20000)
-    except Exception:
-        pass
-    time.sleep(4)
+    else:
+        print('  No encontré el botón Consultar', flush=True)
+    for _ in range(15):   # espera hasta 30 s a que aparezcan comprobantes en la grilla
+        time.sleep(2)
+        if re.search(r'e[TF]\S* \S+ [A-Z]+-\d+', page.inner_text('body') or ''):
+            break
     filas = []
     for tr in page.query_selector_all('tr.dx-data-row, tbody tr'):   # la grilla, celda por celda
         celdas = [re.sub(r'\s+', ' ', td.inner_text() or '').strip() for td in tr.query_selector_all('td')]
         celdas = [c for c in celdas if c]
         if len(celdas) >= 4 and re.match(r'\d{2}/\d{2}/\d{4}', celdas[0]) and re.search(r'[A-Z]+-\d+', celdas[1]):
             filas.append((celdas[0][:10], celdas[1], celdas[2], celdas[-1]))
+    texto = page.inner_text('body') or ''
     if not filas:   # si la grilla no tiene esa forma, se lee del texto de la página
-        texto = page.inner_text('body') or ''
         filas = [(f, c.strip(), n.strip(), '$ ' + t) for f, c, n, t in FILA.findall(texto)]
+    if not filas:   # para ver qué pasó sin la captura
+        i = texto.find('LISTADO DE VENTAS')
+        print('  Lo que muestra la pantalla:\n  %s' % re.sub(r'\s+', ' ', texto[i if i >= 0 else 0:])[:900], flush=True)
+        print('  Campos de fecha: %s' % [(e.get_attribute('name'), e.input_value()) for e in visibles(page, 'input')][:8])
     return filas
 
 
