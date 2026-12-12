@@ -40,7 +40,22 @@ function hojaFacturarUY_() {
 }
 
 function mesTexto_(d) {
-  return Utilities.formatDate(d, 'America/Montevideo', 'yyyy-MM');
+  return Utilities.formatDate(d, zonaFacturarUY_(), 'yyyy-MM');
+}
+
+// La zona de la planilla, no la del script: si no, la medianoche del 16/11 queda como 15/11 a las 21.
+function zonaFacturarUY_() {
+  return SpreadsheetApp.openById(CONFIG.REGISTRO_BEXO_ID).getSpreadsheetTimeZone();
+}
+
+function fechaFacturarUY_(aaaammdd) {
+  return Utilities.parseDate(aaaammdd, zonaFacturarUY_(), 'yyyy-MM-dd');
+}
+
+// Nombre sin tildes, mayúsculas ni espacios de más: "Nicolás Cabrera" y "nicolas  cabrera" son el mismo.
+function nombrePlano_(s) {
+  return String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase().replace(/\s+/g, ' ').trim();
 }
 
 function propuestaFacturarUY_() {
@@ -69,19 +84,18 @@ function anotarFacturasZureo_(facturas) {
     var f = datos[i];
     if (f[1] !== '' || f[2] !== '') ultima = i + 1;
     var mes = f[3] instanceof Date ? mesTexto_(f[3]) : '';
-    ya[(String(f[2]).toLowerCase().trim() + '|' + Number(f[1]) + '|' + mes)] = true;
+    ya[(nombrePlano_(f[2]) + '|' + Number(f[1]) + '|' + mes)] = true;
     if (f[4]) ya['#' + String(f[4]).trim()] = true;
   }
   if (!sh.getRange('E2').getValue()) sh.getRange('E2').setValue('comprobante');
   var anotadas = [], salteadas = [], archivos = [];
   facturas.forEach(function (fa) {
-    var clave = String(fa.nombre).toLowerCase().trim() + '|' + Number(fa.monto) + '|' + fa.mes;
+    var clave = nombrePlano_(fa.nombre) + '|' + Number(fa.monto) + '|' + fa.mes;
     if (fa.pdf) archivos.push(guardarPdfFactura_(fa));
     if ((fa.comprobante && ya['#' + fa.comprobante]) || ya[clave]) { salteadas.push(fa.comprobante || fa.nombre); return; }
-    var p = fa.fecha.split('-'), m = fa.mes.split('-');
     var fila = 3 + ultima;
-    sh.getRange(fila, 1, 1, 5).setValues([[new Date(+p[0], +p[1] - 1, +p[2]), Number(fa.monto), fa.nombre,
-                                            new Date(+m[0], +m[1] - 1, 1), fa.comprobante || '']]);
+    sh.getRange(fila, 1, 1, 5).setValues([[fechaFacturarUY_(fa.fecha), Number(fa.monto), fa.nombre,
+                                            fechaFacturarUY_(fa.mes + '-01'), fa.comprobante || '']]);
     sh.getRange(fila, 4).setNumberFormat('mmm yyyy');
     ultima++;
     ya[clave] = true;
