@@ -24,6 +24,7 @@ function doPost(e) {
     if (data.pagoMovil) return datosPagoMovil_(data);
     if (data.reenviarTarjeta) return reenviarTarjetaWeb_(data);   // telefono/reenviar_tarjeta.py (21_Ntfy.gs)            // mercantil_pago.py pide los datos (21_Ntfy.gs)
     if (data.movimientosUY) return recibirMovimientosUY_(data);
+    if (data.facturaZureo) return recibirFacturaZureo_(data);       // facturacion/zureo.py (18_FacturasZureo.gs)
     if (data.ordenesP2P) return recibirOrdenesP2P_(data);
     if (data.ordenesOKX) return recibirOrdenesOKX_(data);
     if (data.ordenesBybit || data.soloAnunciosBybit) return recibirOrdenesBybit_(data);

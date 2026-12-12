@@ -50,19 +50,32 @@ Delivery Hero se factura aparte, una vez por mes, como siempre.
   comprobantes por mes.
 - Qué hacer si el año va a pasar el tope del Literal E (cambio de régimen), mirando C1 cada mes.
 
-## Automatizar la emisión en Zureo (por hacer)
+## Emitir en Zureo desde el VPS (`facturacion/zureo.py`)
 
-Se usa Zureo Lite desde la web. Zureo no publica una API para emitir comprobantes, así que el plan es un recorrido
-en el VPS con Playwright, como `midinero.py`:
+Probado a mano el 12/12/2026 con las 6 facturas de noviembre (A-113 a A-118) y pasado al script.
 
-1. Leer la propuesta de `Facturar UY` (columnas F:H del mes elegido).
-2. Abrir Zureo, ir a nueva venta / e-ticket, cargar cliente, concepto y monto.
-3. Llegar hasta la pantalla de confirmación y avisar. **Nunca emite solo: el último toque es tuyo.**
-4. Después de emitir, anotar la factura en FACTURAS EMITIDAS (fecha, monto, nombre, mes).
+| Comando | Qué hace |
+|---|---|
+| `zureo.py --emitir` | Lee la propuesta de la hoja (G1 y F:H) y la muestra. No emite nada. |
+| `zureo.py --emitir --confirmar` | Emite cada factura de la propuesta, guarda el PDF en `~/facturas_zureo/AAAA`, lo sube a Drive (carpeta `FACTURACION AAAA`) y la anota en FACTURAS EMITIDAS con su número. |
+| `zureo.py --emitir --confirmar --fecha 2026-12-16` | Igual, con otra fecha (por defecto el 16 del mes de la propuesta). |
+| `zureo.py --sincronizar 2026-12` | Lee lo emitido en Zureo ese mes y anota lo que falte. La de Delivery Hero (la hacés vos desde el email) se anota como del mes anterior. |
+| `zureo.py --pdf 136-141 --mes 2026-11` | Vuelve a bajar comprobantes ya emitidos (número interno de Zureo), los sube a Drive y los anota si faltan. |
+| `zureo.py --emitidos 2026-11` | Solo lista lo emitido en Zureo ese mes. |
 
-Paso 1, ya hecho: `facturacion/zureo.py --explorar` (lo instala y corre `vps/zureo_instalar.sh`). Entra con tu
-usuario, guarda cada pantalla y abre las secciones de ventas o facturas sin tocar nada que emita. Con esas pantallas
-se arma el recorrido. Preguntas que responde: ¿cómo se elige consumidor final? ¿qué campos tiene el e-ticket?
-¿qué pide al confirmar? ¿cuántos comprobantes gratis quedan en el mes?
-Antes de nada, preguntarle a Zureo (comercial@zureo.com) si tienen API o importación masiva de ventas: si la
-tienen, el recorrido sobra.
+Cómo emite cada una (lo que se aprendió en el Facturador):
+
+1. Abre `#/facturacion/facturador/`, cierra los carteles (certificado, novedades, "sesión activa en otro navegador").
+2. Fecha en `comprobante-fecha`; artículo: escribe `001` y Enter; precio en `renglon-unitario` y sale del campo
+   (si no sale, el precio no se toma); toca Agregar.
+3. Contacto: lo busca en Zureo (sin importar tildes). Si existe, lo elige; si no, lo crea con el botón **+**
+   (Nombres y Apellidos, sin cédula), confirma "Sí" y "CONSERVAR".
+4. Revisa contacto, fecha y total. Si algo no coincide, **frena antes de generar** y no sigue con las demás.
+5. Generar comprobante → "Sí". El cuadro de impresión se saltea; el comprobante se toma de la respuesta de
+   Zureo (`getPrint`) y se pasa a PDF.
+
+Necesita, además de lo de `zureo_instalar.sh`, `WEBAPP_URL` y `ORDENES_TOKEN` en el `.env` (los mismos de MiDinero)
+y `apps-script/18_FacturasZureo.gs` subido (`apps-script/subir.sh`).
+
+Zureo deja una sola sesión por usuario: mientras corre el script, si tenés Zureo abierto en el navegador te lo cierra
+(y al revés).
