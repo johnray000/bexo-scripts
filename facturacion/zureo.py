@@ -152,6 +152,49 @@ def enlaces_de_secciones(page):
     return salida
 
 
+PRIORIDAD = ['cfeemitidos', 'diarioventas', 'resumenmensualventas', 'facturador', 'gestorcfe']
+CONSULTAR = re.compile(r'^(consultar|buscar|filtrar|ver|aplicar)$', re.I)
+
+
+def consultar_mes(page):
+    """En un informe: pone desde el 1 del mes pasado hasta hoy y toca Consultar (solo muestra datos)."""
+    import datetime
+    hoy = datetime.date.today()
+    desde = (hoy.replace(day=1) - datetime.timedelta(days=1)).replace(day=1)
+    fechas = visibles(page, 'input[type=date]')
+    if len(fechas) >= 2:
+        fechas[0].fill(desde.isoformat())
+        fechas[1].fill(hoy.isoformat())
+        print('  Fechas: %s a %s' % (desde.strftime('%d/%m/%Y'), hoy.strftime('%d/%m/%Y')), flush=True)
+    for b in visibles(page, 'button, a, [role=button], input[type=submit]'):
+        if CONSULTAR.match(_texto(b) or (b.get_attribute('value') or '')):
+            b.evaluate('e => e.click()')
+            print('  Toco "%s"' % (_texto(b) or b.get_attribute('value')), flush=True)
+            try:
+                page.wait_for_load_state('networkidle', timeout=20000)
+            except Exception:
+                pass
+            time.sleep(4)
+            break
+    else:
+        print('  (no encontré botón para consultar)', flush=True)
+
+
+def mostrar_datos(nuevas):
+    """Qué datos trajo la web en esa pantalla: dirección, cantidad de filas, campos y un ejemplo."""
+    for r in nuevas:
+        d = r['datos']
+        filas = d if isinstance(d, list) else next((v for v in d.values() if isinstance(v, list)), None) \
+            if isinstance(d, dict) else None
+        if not filas:
+            continue
+        ejemplo = filas[0]
+        campos = ', '.join(list(ejemplo.keys())[:30]) if isinstance(ejemplo, dict) else type(ejemplo).__name__
+        print('  datos: %s %s → %d filas\n    campos: %s\n    ejemplo: %s'
+              % (r['metodo'], limpio(r['url'].split('?')[0]), len(filas), campos,
+                 json.dumps(ejemplo, ensure_ascii=False)[:500]), flush=True)
+
+
 def ir(page, url):
     """Abre una dirección sin esperar a que la página quede del todo quieta (Zureo sigue pidiendo datos de fondo)."""
     page.goto(url, wait_until='domcontentloaded', timeout=45000)
@@ -232,15 +275,22 @@ def explorar(tunel):
         for texto, href in rutas:
             print('  %s → %s' % (texto or '-', href))
         base = page.url.split('#')[0]
-        mirar = [(t, h) for t, h in rutas if SECCIONES.search(t + ' ' + h) and not PROHIBIDO.search(t + ' ' + h)]
+        # Primero lo que sirve para comparar con la hoja y para emitir; después el resto.
+        mirar = []
+        for clave in PRIORIDAD:
+            mirar += [(t, h) for t, h in rutas if clave in h.lower() and (t, h) not in mirar]
         print('\nVoy a mirar: %s' % (', '.join(t or h for t, h in mirar) or 'nada'))
         n = 4
-        for texto, href in mirar[:8]:
+        for texto, href in mirar:
             try:
+                antes = len(respuestas)
                 ir(page, href if href.startswith('http') else base + href[href.index('#'):])
                 time.sleep(3)
                 cerrar_carteles(page)
+                if '/informes/' in href:
+                    consultar_mes(page)
                 guardar(page, n, re.sub(r'\W+', '_', (texto or href).lower())[:30])
+                mostrar_datos(respuestas[antes:])
                 n += 1
             except Exception as e:
                 print('  No pude abrir "%s": %s' % (texto or href, str(e)[:120]))
