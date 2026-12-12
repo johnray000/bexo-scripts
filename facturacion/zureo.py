@@ -58,50 +58,46 @@ def _texto(e):
     return re.sub(r'\s+', ' ', (e.inner_text() or e.get_attribute('aria-label') or '')).strip()
 
 
-def cerrar_carteles(page, avisos=None):
-    """Cierra los carteles de aviso que salen al entrar.
+def ocultar_carteles(page):
+    """Saca de la pantalla (solo en este navegador) los carteles que quedaron. No le avisa nada a Zureo."""
+    return page.evaluate("""() => {
+        const c = document.querySelectorAll('.modal, .modal-backdrop, [uib-modal-window], [uib-modal-backdrop]');
+        c.forEach(e => e.remove());
+        document.body.classList.remove('modal-open');
+        document.body.style.overflow = '';
+        return c.length;
+    }""")
 
-    Mira solo el cartel de más arriba (el último que se abrió) y toca solo botones de cierre que estén dentro de
-    él. Si el cartel de arriba no tiene un botón conocido, no toca nada: guarda su captura y muestra qué dice,
-    para agregarlo después. Nunca se queda trabado: cada toque espera como mucho 5 segundos.
+
+def cerrar_carteles(page):
+    """Cierra los carteles de aviso (por ejemplo el del certificado, con "Recordar más tarde").
+
+    Toca solo botones de cierre del cartel de más arriba, con un clic directo (sin depender de que nada lo tape).
+    Si después de 3 intentos sigue habiendo carteles, los saca de la pantalla de este navegador para poder mirar
+    lo que hay abajo. Nunca toca "Renovar" ni nada que mande datos.
     """
-    for vuelta in range(6):
+    for _ in range(3):
         carteles = visibles(page, CARTELES)
         if not carteles:
-            for b in visibles(page, 'button, a, [role=button]'):   # el aviso del certificado, si no se reconoció
-                if MAS_TARDE.match(_texto(b)):
-                    try:
-                        b.click(timeout=5000)
-                        print('  Cierro el aviso con "Recordar más tarde"', flush=True)
-                        time.sleep(1.5)
-                    except Exception:
-                        pass
-                    break
             return
         arriba = carteles[-1]
         botones = [b for b in arriba.query_selector_all('button, a, [role=button], .close') if b.is_visible()]
         cierre = [b for b in botones if CERRAR_CARTEL.match(_texto(b)) or 'close' in (b.get_attribute('class') or '')]
-        resumen_cartel = re.sub(r'\s+', ' ', arriba.inner_text() or '').strip()[:200]
         if not cierre:
-            nombre = 'cartel_sin_cierre_%d' % vuelta
-            try:
-                page.screenshot(path=os.path.join(EXPLORAR, nombre + '.png'), full_page=True)
-            except Exception:
-                pass
-            print('  Hay un cartel que no sé cerrar (lo dejo como está, captura %s.png):\n    dice: %s\n    botones: %s'
-                  % (nombre, resumen_cartel, ', '.join(_texto(b) for b in botones if _texto(b)) or '-'), flush=True)
-            return
-        b = cierre[0]
+            print('  Hay un cartel sin botón de cierre conocido: %s | botones: %s'
+                  % (re.sub(r'\s+', ' ', arriba.inner_text() or '')[:120],
+                     ', '.join(_texto(b) for b in botones if _texto(b)) or '-'), flush=True)
+            break
         try:
-            b.click(timeout=5000)
-        except Exception:
-            try:   # algo lo tapa (la animación del cartel): se aprieta Escape, que en estos carteles los cierra
-                page.keyboard.press('Escape')
-            except Exception:
-                pass
-        print('  Cierro un cartel con "%s" (decía: %s)' % (_texto(b) or 'x', resumen_cartel[:90]), flush=True)
+            cierre[0].evaluate('e => e.click()')
+            print('  Toco "%s" en un cartel' % (_texto(cierre[0]) or 'x'), flush=True)
+        except Exception as e:
+            print('  No pude tocar el botón del cartel: %s' % str(e)[:100], flush=True)
+            break
         time.sleep(2)
-    print('  Sigue habiendo carteles después de 6 intentos; sigo igual.', flush=True)
+    n = ocultar_carteles(page)
+    if n:
+        print('  Saqué de la pantalla %d cartel(es) que no se cerraban (en Zureo no cambia nada)' % n, flush=True)
 
 
 def escribir(page, selector, valor):
@@ -115,7 +111,8 @@ def login(page, cfg):
     """Escribe código de empresa, usuario y contraseña (campos dominio, username y password de Zureo Lite)."""
     claves = []
     for _ in range(10):
-        cerrar_carteles(page)
+        if '#/login' not in page.url:   # la sesión quedó guardada: ya está adentro
+            return
         claves = visibles(page, 'input[type=password]')
         if claves:
             break
@@ -199,33 +196,31 @@ def explorar(tunel):
                              % (': "%s"' % error.group(1).strip() if error else ''))
         cerrar_carteles(page)
         guardar(page, 3, 'inicio')
-        inicio = page.url
-        secciones = enlaces_de_secciones(page)
-        print('\nSecciones de ventas o facturas que encontré: %s' % (', '.join(secciones) or 'ninguna'))
+        enlaces = page.eval_on_selector_all('a[href]', """els => els.map(e =>
+            [(e.innerText || e.getAttribute('title') || '').replace(/\\s+/g, ' ').trim(), e.getAttribute('href')])""")
+        rutas, vistas = [], set()
+        for texto, href in enlaces:
+            if not href or '#/' not in href or href in vistas:
+                continue
+            vistas.add(href)
+            rutas.append((texto, href))
+        print('\nMenú de Zureo (texto → dirección):')
+        for texto, href in rutas:
+            print('  %s → %s' % (texto or '-', href))
+        base = page.url.split('#')[0]
+        mirar = [(t, h) for t, h in rutas if SECCIONES.search(t + ' ' + h) and not PROHIBIDO.search(t + ' ' + h)]
+        print('\nVoy a mirar: %s' % (', '.join(t or h for t, h in mirar) or 'nada'))
         n = 4
-        for texto in secciones[:6]:
+        for texto, href in mirar[:8]:
             try:
-                page.get_by_text(texto, exact=True).first.click(timeout=10000)
-                page.wait_for_load_state('networkidle', timeout=30000)
+                page.goto(href if href.startswith('http') else base + href[href.index('#'):],
+                          wait_until='networkidle', timeout=60000)
                 time.sleep(3)
-                guardar(page, n, re.sub(r'\W+', '_', texto.lower())[:30])
+                cerrar_carteles(page)
+                guardar(page, n, re.sub(r'\W+', '_', (texto or href).lower())[:30])
                 n += 1
-                for sub in enlaces_de_secciones(page):   # un nivel más (por ejemplo "Nuevo e-Ticket"), sin emitir
-                    if sub in secciones:
-                        continue
-                    try:
-                        page.get_by_text(sub, exact=True).first.click(timeout=8000)
-                        page.wait_for_load_state('networkidle', timeout=30000)
-                        time.sleep(3)
-                        guardar(page, n, re.sub(r'\W+', '_', sub.lower())[:30])
-                        n += 1
-                    except Exception as e:
-                        print('  No pude abrir "%s": %s' % (sub, str(e)[:120]))
-                    break
             except Exception as e:
-                print('  No pude abrir "%s": %s' % (texto, str(e)[:120]))
-            page.goto(inicio, wait_until='networkidle', timeout=60000)
-            cerrar_carteles(page)
+                print('  No pude abrir "%s": %s' % (texto or href, str(e)[:120]))
         nav.close()
 
     with open(os.path.join(EXPLORAR, 'datos_web.json'), 'w') as fh:
