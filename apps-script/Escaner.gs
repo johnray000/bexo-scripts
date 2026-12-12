@@ -17,7 +17,7 @@ var ESC_SESION = 'default';
 var ESCANER_DIAS = 30;           // cuántos días hacia atrás (Movimientos arranca el 8/10)
 var ESC_MARGEN_ANTES_MIN = 10;   // una fila puede tener hora hasta 10 min ANTES que la foto (relojes)
 var ESC_MARGEN_DESPUES_H = 24;   // ...y hasta 24 h DESPUÉS (WAHA a veces entregó tarde)
-var ESC_EXCLUIR = ['john ray', 'gudy'];   // nombres del Directorio que no se revisan (vos, bloqueados)
+var ESC_EXCLUIR = ['john ray'];   // nombres del Directorio que no se revisan (vos, bloqueados)
 // Números fuera del Directorio que no querés ver (familia, amigos): propiedad ESC_IGNORAR_NUMEROS, separados por coma.
 var ESC_IGNORAR_NUMEROS = listaConfig_('ESC_IGNORAR_NUMEROS');
 var ESC_MAX_CHARS = 3500;        // largo máximo del WhatsApp; el resto queda en el registro
@@ -54,6 +54,9 @@ function esExcluidoTel_(k) {
 }
 
 function escanear30dias() { return escanearComprobantes(30); }
+
+/** Carga en Movimientos los comprobantes de las últimas 24 h que no tienen fila (p. ej. los que frenó la blacklist). */
+function cargarFaltantesHoy() { return cargarFaltantes(1); }
 
 function escanearWaha_(dias, conOtros) {
   var desde = Math.floor(Date.now() / 1000) - dias * 86400;

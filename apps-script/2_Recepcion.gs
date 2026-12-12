@@ -73,7 +73,7 @@ function doPost(e) {
     // ==========================================
     // RECOMENDACIÓN: Pon su número real aquí. Es la única forma infalible.
     const BLACKLIST_PHONES = listaConfig_('BLACKLIST_TELEFONOS'); // propiedad del script, ver 0_Config.gs
-    const BLACKLIST_NAMES = ['bexo gudy']; 
+    const BLACKLIST_NAMES = [];   // Gudy salió de la lista el 12/12 (volvió a mandar comprobantes)
 
     if (BLACKLIST_PHONES.includes(phone) || BLACKLIST_NAMES.some(bName => name.toLowerCase().includes(bName))) {
     return ContentService.createTextOutput(JSON.stringify({status: "ignorado_blacklist"})).setMimeType(ContentService.MimeType.JSON);
