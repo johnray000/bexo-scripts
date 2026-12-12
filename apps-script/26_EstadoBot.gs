@@ -78,10 +78,11 @@ function leerEstado_(k) {
 function guardarEstado_(k, v) {
   var sh = hojaEstado_();
   conLockEstado_(function () {
-    var filas = filasEstado_(sh), fila = -1;
-    for (var i = filas.length - 1; i >= 0; i--) if (filas[i][0] === k) { fila = i + 2; break; }
-    if (fila === -1) fila = sh.getLastRow() + 1;
+    var filas = filasEstado_(sh), iguales = [];
+    for (var i = 0; i < filas.length; i++) if (filas[i][0] === k) iguales.push(i + 2);
+    var fila = iguales.length ? iguales.pop() : sh.getLastRow() + 1;   // se escribe en la última
     sh.getRange(fila, 1, 1, 3).setValues([[k, String(v), new Date()]]);
+    for (var j = iguales.length - 1; j >= 0; j--) sh.deleteRow(iguales[j]);   // repetidas viejas: afuera
   });
 }
 
@@ -104,7 +105,9 @@ function conLockEstado_(fn) {
   var lock = LockService.getScriptLock();
   if (lock.hasLock()) return fn();
   if (!lock.tryLock(20000)) throw new Error('Estado_Bot ocupado');
-  try { return fn(); } finally { lock.releaseLock(); }
+  // flush antes de soltar: si no, la próxima ejecución puede leer la hoja sin lo que se acaba de escribir y
+  // agregar la misma clave dos veces (pasó el 11/12 con un IK_ que quedó en 3 filas)
+  try { return fn(); } finally { try { SpreadsheetApp.flush(); } catch (e) {} lock.releaseLock(); }
 }
 
 /** Para correr a mano desde el editor: crea la hoja (si falta), pasa lo que quede en Propiedades y dice cuántas hay. */
