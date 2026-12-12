@@ -6,6 +6,7 @@ de ventas o facturas, para armar el recorrido sin adivinar pantallas. Nunca toca
 Grabar, Enviar, Aceptar ni Firmar.
 
   python3 zureo.py --explorar          # guarda todo en ~/zureo_explorar
+  python3 zureo.py --emitidos 2026-11   # lista lo emitido en Zureo en noviembre (para comparar con la hoja)
   python3 zureo.py --explorar --tunel  # igual, saliendo por el túnel del teléfono (si Zureo no deja entrar desde el VPS)
 
 Lee ZUREO_URL (la dirección donde entrás a Zureo Lite), ZUREO_EMPRESA (código de empresa), ZUREO_USUARIO y
@@ -302,16 +303,86 @@ def explorar(tunel):
     print('Todo en %s. Copiá desde [01 entrada] hasta acá y pasáselo a Claude.' % EXPLORAR)
 
 
+FILA = re.compile(r'(\d{2}/\d{2}/\d{4})(?: \d{2}:\d{2})?\s+(e[TF][^\n$]*?[A-Z]+-\d+)\s+(.*?)\s+\$\s*([\d.]+,\d{2})'
+                  r'(?:\s+\$\s*[\d.]+,\d{2}){0,3}', re.S)
+
+
+def leer_ventas(page, desde, hasta):
+    """Listado de ventas de Zureo entre dos fechas: [(fecha, comprobante, contacto, importe total)]. Solo lee."""
+    ir(page, page.url.split('#')[0] + '#/informes/informes/diarioventas')
+    cerrar_carteles(page)
+    fechas = visibles(page, 'input[type=date]')
+    if len(fechas) >= 2:
+        fechas[0].fill(desde.isoformat())
+        fechas[1].fill(hasta.isoformat())
+    for b in visibles(page, 'button, a, [role=button], input[type=submit]'):
+        if CONSULTAR.match(_texto(b) or (b.get_attribute('value') or '')):
+            b.evaluate('e => e.click()')
+            break
+    try:
+        page.wait_for_load_state('networkidle', timeout=20000)
+    except Exception:
+        pass
+    time.sleep(4)
+    filas = []
+    for tr in page.query_selector_all('tr.dx-data-row, tbody tr'):   # la grilla, celda por celda
+        celdas = [re.sub(r'\s+', ' ', td.inner_text() or '').strip() for td in tr.query_selector_all('td')]
+        celdas = [c for c in celdas if c]
+        if len(celdas) >= 4 and re.match(r'\d{2}/\d{2}/\d{4}', celdas[0]) and re.search(r'[A-Z]+-\d+', celdas[1]):
+            filas.append((celdas[0][:10], celdas[1], celdas[2], celdas[-1]))
+    if not filas:   # si la grilla no tiene esa forma, se lee del texto de la página
+        texto = page.inner_text('body') or ''
+        filas = [(f, c.strip(), n.strip(), '$ ' + t) for f, c, n, t in FILA.findall(texto)]
+    return filas
+
+
+def emitidos(mes, tunel):
+    """Muestra los comprobantes emitidos en Zureo en un mes (AAAA-MM), para comparar con la hoja. No emite nada."""
+    import datetime
+    from playwright.sync_api import sync_playwright
+    cfg = leer_env()
+    anio, m = (int(x) for x in mes.split('-'))
+    desde = datetime.date(anio, m, 1)
+    hasta = (desde.replace(day=28) + datetime.timedelta(days=4)).replace(day=1) - datetime.timedelta(days=1)
+    os.makedirs(EXPLORAR, exist_ok=True)
+    with sync_playwright() as p:
+        extra = {'proxy': proxy_telefono()} if tunel else {}
+        nav = p.chromium.launch_persistent_context(PERFIL, headless=True, locale='es-UY',
+                                                   timezone_id='America/Montevideo',
+                                                   viewport={'width': 1280, 'height': 900},
+                                                   user_agent=NAVEGADOR, **extra)
+        page = nav.pages[0] if nav.pages else nav.new_page()
+        ir(page, cfg['ZUREO_URL'])
+        login(page, cfg)
+        time.sleep(3)
+        if visibles(page, 'input[type=password]'):
+            nav.close()
+            raise SystemExit('No pude entrar a Zureo: revisá ZUREO_EMPRESA, ZUREO_USUARIO y ZUREO_CLAVE.')
+        cerrar_carteles(page)
+        filas = leer_ventas(page, desde, hasta)
+        page.screenshot(path=os.path.join(EXPLORAR, 'ventas_%s.png' % mes), full_page=True)
+        nav.close()
+    print('\nComprobantes en Zureo del %s al %s: %d' % (desde.strftime('%d/%m/%Y'), hasta.strftime('%d/%m/%Y'), len(filas)))
+    for f, c, n, t in filas:
+        print('  %s  %-16s  %-34s  %s' % (f, c, n[:34], t))
+    if not filas:
+        print('  (no encontré filas: mirá %s/ventas_%s.png)' % (EXPLORAR, mes))
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument('--explorar', action='store_true', help='entra y guarda las pantallas (no emite nada)')
+    ap.add_argument('--emitidos', metavar='AAAA-MM', help='muestra lo emitido en Zureo ese mes (no emite nada)')
     ap.add_argument('--tunel', action='store_true', help='salir por el túnel del teléfono')
     a = ap.parse_args()
     sys.stdout.reconfigure(line_buffering=True)   # que cada línea llegue al log en el momento
     candado = una_sola_vez()  # noqa: F841 (se mantiene abierto mientras corre)
-    if not a.explorar:
-        ap.error('por ahora solo existe --explorar: el recorrido se arma con lo que se vea ahí')
-    explorar(a.tunel)
+    if a.emitidos:
+        emitidos(a.emitidos, a.tunel)
+    elif a.explorar:
+        explorar(a.tunel)
+    else:
+        ap.error('usá --explorar o --emitidos AAAA-MM')
 
 
 if __name__ == '__main__':
