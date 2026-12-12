@@ -132,7 +132,10 @@ def login(page, cfg):
         boton[0].click()
     else:
         claves[0].press('Enter')
-    page.wait_for_load_state('networkidle', timeout=60000)
+    try:
+        page.wait_for_load_state('networkidle', timeout=20000)
+    except Exception:
+        pass
     time.sleep(3)
 
 
@@ -147,6 +150,27 @@ def enlaces_de_secciones(page):
             vistos.add(texto.lower())
             salida.append(texto)
     return salida
+
+
+def ir(page, url):
+    """Abre una dirección sin esperar a que la página quede del todo quieta (Zureo sigue pidiendo datos de fondo)."""
+    page.goto(url, wait_until='domcontentloaded', timeout=45000)
+    try:
+        page.wait_for_load_state('networkidle', timeout=15000)
+    except Exception:
+        pass
+    time.sleep(2)
+
+
+def una_sola_vez():
+    """Si ya hay otra exploración corriendo (comparten el perfil del navegador), no arranca otra."""
+    import fcntl
+    candado = open(os.path.expanduser('~/.zureo.lock'), 'w')
+    try:
+        fcntl.flock(candado, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        raise SystemExit('Ya hay una exploración de Zureo corriendo. Esperá a que termine o frenala con: pkill -f zureo.py')
+    return candado
 
 
 def explorar(tunel):
@@ -181,7 +205,7 @@ def explorar(tunel):
         page = nav.pages[0] if nav.pages else nav.new_page()
         page.on('response', al_responder)
         page.on('framenavigated', lambda f: f == f.page.main_frame and print('  → %s' % limpio(f.url), flush=True))
-        page.goto(cfg['ZUREO_URL'], wait_until='networkidle', timeout=60000)
+        ir(page, cfg['ZUREO_URL'])
         time.sleep(3)
         guardar(page, 1, 'entrada')
         login(page, cfg)
@@ -213,8 +237,7 @@ def explorar(tunel):
         n = 4
         for texto, href in mirar[:8]:
             try:
-                page.goto(href if href.startswith('http') else base + href[href.index('#'):],
-                          wait_until='networkidle', timeout=60000)
+                ir(page, href if href.startswith('http') else base + href[href.index('#'):])
                 time.sleep(3)
                 cerrar_carteles(page)
                 guardar(page, n, re.sub(r'\W+', '_', (texto or href).lower())[:30])
@@ -234,6 +257,8 @@ def main():
     ap.add_argument('--explorar', action='store_true', help='entra y guarda las pantallas (no emite nada)')
     ap.add_argument('--tunel', action='store_true', help='salir por el túnel del teléfono')
     a = ap.parse_args()
+    sys.stdout.reconfigure(line_buffering=True)   # que cada línea llegue al log en el momento
+    candado = una_sola_vez()  # noqa: F841 (se mantiene abierto mientras corre)
     if not a.explorar:
         ap.error('por ahora solo existe --explorar: el recorrido se arma con lo que se vea ahí')
     explorar(a.tunel)
