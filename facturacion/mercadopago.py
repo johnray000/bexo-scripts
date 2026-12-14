@@ -101,21 +101,24 @@ def abrir_movimientos():
             adb('shell', 'input', 'keyevent', 'KEYCODE_BACK')
             esperar(afuera, 15)
         time.sleep(2)
-    for _ in range(3):                        # a veces aparece un poco después de entrar
-        if not cerrar_publicidad(textos()[0]):
-            break
-    if not any(s == 'Ver todos' for s, _, _, _ in textos()[0]):
-        tocar('Saldo,', parcial=True)               # el recuadro del saldo abre "Tu dinero"
-    if not tocar('Ver todos', intentos=3):
-        cerrar_publicidad(textos()[0])
-    if not any(s == 'Movimientos de tu dinero' for s, _, _, _ in textos()[0]) and not tocar('Ver todos'):
-        guardar_pantalla('mp_fallo')
-        raise SystemExit('No encontré "Ver todos" en Tu dinero. Pantalla en Descargas/mp_fallo.xml')
-    if not esperar(lambda l: not cerrar_publicidad(l) and any(s == 'Movimientos de tu dinero' for s, _, _, _ in l)
-                   and any(fecha_de(s) for s, _, _, _ in l), 40):
-        guardar_pantalla('mp_fallo')
-        raise SystemExit('La lista de movimientos no cargó. Pantalla en Descargas/mp_fallo.xml')
-    time.sleep(2)
+    # De acá a la lista: MP no siempre muestra lo mismo ni en el mismo orden (publicidad, "Tu dinero", la lista que
+    # tarda en cargar o que abre directo al tocar el saldo). Se mira la pantalla cada 3 s y se hace lo que toque.
+    fin, ultimo = time.time() + 90, {}
+    while time.time() < fin:
+        lista = textos()[0]
+        if en_lista(lista) and any(fecha_de(s) for s, _, _, _ in lista):
+            time.sleep(2)
+            return
+        if not cerrar_publicidad(lista):
+            for texto, parcial in (('Ver todos', False), ('Saldo,', True)):
+                hay = [(x, y) for s, x, y, _ in lista if (s.startswith(texto) if parcial else s == texto) and y > 0]
+                if hay and not en_lista(lista) and time.time() - ultimo.get(texto, 0) > 12:
+                    adb('shell', 'input', 'tap', str(hay[0][0]), str(hay[0][1]))
+                    ultimo[texto] = time.time()
+                    break
+        time.sleep(3)
+    guardar_pantalla('mp_fallo')
+    raise SystemExit('No pude llegar a la lista de movimientos. Pantalla en Descargas/mp_fallo.xml')
 
 
 def entradas(desde, hasta):
