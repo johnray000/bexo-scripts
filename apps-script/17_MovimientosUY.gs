@@ -23,7 +23,7 @@ function recibirMovimientosUY_(data) {
   var salida = function (obj) {
     return ContentService.createTextOutput(JSON.stringify(obj)).setMimeType(ContentService.MimeType.JSON);
   };
-  var props = PropertiesService.getScriptProperties();
+  var props = propsBot_();
   var token = props.getProperty('ORDENES_TOKEN');
   if (!token || data.token !== token) return salida({ error: 'no autorizado' });
   var lock = LockService.getScriptLock();
@@ -115,7 +115,7 @@ function agregarMovimientosUY_(lista) {
 var CTAS_MOVS_UY = ['Prex', 'Itau', 'MiDinero'];   // se suman OcaBlue y MercadoPago a medida que tengan lector
 
 function controlMovsUY() {
-  var props = PropertiesService.getScriptProperties();
+  var props = propsBot_();
   var atrasadas = CTAS_MOVS_UY.filter(function (cta) {
     var ms = Number(props.getProperty('MOVS_UY_ULTIMA_' + cta)) || 0;
     return Date.now() - ms > 8 * 24 * 3600 * 1000;

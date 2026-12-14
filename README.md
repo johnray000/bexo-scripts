@@ -19,6 +19,11 @@ Log en el teléfono: `tail -5 ~/subir.log`
   uno más al máximo y nada más) y venta pagada (escalera de notas: "Te pagaron 1500 por Prex. Revisá y liberá",
   mismo esquema); revisa Binance y Bybit (si está BYBIT_KEY) cada 2 min. `telefono/alerta.sh` la arranca si no está corriendo (Termux lo corre cada 15 min).
   Log: `tail -5 ~/alerta.log`
+- `bybit_contraparte.py`: con cada orden nueva de Bybit la alarma deja además una tarjeta (sin voz) con la ficha de la
+  contraparte: semáforo 🔴🟡🟢 y negativos en el título; positivos, antigüedad, últimos 30 días y cuántas veces operó
+  con vos abajo (si le subieron los negativos desde la última vez, lo dice). Botón 👎 VER NEGATIVOS abre su perfil en la web.
+  Se acuerda de todos en `~/.bybit_contrapartes.json`: `python bybit_contraparte.py` los lista, `--buscar apodo` busca,
+  `--probar` muestra la ficha de tu última contraparte. La API de Bybit da cuántos negativos, no el texto.
 - `facturacion/prex.py`: lee las entradas de plata de Prex (lista de Movimientos + detalle de cada una) por ADB.
   La huella la ponés vos; solo lee. `--probar` las muestra y las guarda en Descargas/prex_entradas.csv.
   `--pantalla NOMBRE` guarda la pantalla de cualquier app en Descargas y vibra al terminar.
@@ -26,6 +31,9 @@ Log en el teléfono: `tail -5 ~/subir.log`
 - `facturacion/ocablue.py`: lo mismo para la Cuenta pesos de OCA Blue (Ver movimientos; abre cada entrada para el ordenante).
 - `facturacion/mercadopago.py`: lo mismo para Mercado Pago (Tu dinero → Ver todos; lee nombre y hora de la lista).
   `telefono/movs_uy.sh` corre una de estas apps por botón (lunes, miércoles y viernes, de a una).
+  Qué se hace con esos movimientos (la hoja Facturar UY): `docs/FACTURACION.md`.
+- `facturacion/zureo.py --explorar`: entra a Zureo Lite desde el VPS y guarda las pantallas (no emite nada).
+  Lo instala `vps/zureo_instalar.sh`. Es el primer paso para emitir las facturas de Facturar UY.
 - `telefono/adb_reconectar.sh`: después de reiniciar, alerta.sh pone la notificación "ADB desconectado" con RECONECTAR; abre la Depuración inalámbrica, se conecta y deja fijo el 5555. También como acceso directo (Termux:Widget, `~/.shortcuts`).
 - `facturacion/midinero.py`: MiDinero desde su web, en el VPS (la app no deja leer la pantalla). Playwright + Chromium;
   `--explorar` guarda cada pantalla y los datos de la web. Necesita MIDINERO_EMAIL y MIDINERO_CLAVE en el .env.

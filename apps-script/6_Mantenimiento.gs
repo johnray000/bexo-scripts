@@ -113,3 +113,54 @@ function probarBinance() {
 }
 
 function probarApiBinance() { Logger.log(UrlFetchApp.fetch('https://api.binance.com/api/v3/ping', {muteHttpExceptions: true}).getResponseCode()); }
+
+// ==========================================
+// ESTADO VIEJO (memoria del bot que ya no sirve, en la hoja Estado_Bot: ver 26_EstadoBot.gs)
+// ==========================================
+// IK_<teléfono> (23_IntakeVivo.gs): qué pasó en cada chat. Lo más largo que se mira son 12 h: sin movimiento en
+// 2 días ya no sirve. CTA_ELEGIDA_MOV-… (11_PreOrden.gs): la cuenta elegida en una pre-orden; se borra con FIN,
+// y si nunca tocaste FIN, a los 7 días. Las claves y la configuración (Propiedades del script) no se tocan.
+
+var PROP_IK_DIAS = 2, PROP_CTA_DIAS = 7;
+
+function estadoViejo_() {
+  var ahora = Date.now(), viejas = [];
+  estadosQueEmpiezan_('IK_').concat(estadosQueEmpiezan_('CTA_ELEGIDA_')).forEach(function (e) {
+    var k = e.clave;
+    if (/^IK_\d+$/.test(k)) {
+      var est; try { est = JSON.parse(e.valor || '{}'); } catch (x) { return; }
+      var ultimo = Math.max.apply(null, [0].concat(Object.keys(est).map(function (c) { return Number(est[c]) || 0; })));
+      if (ahora - ultimo > PROP_IK_DIAS * 864e5) viejas.push(k);
+    } else {
+      var m = k.match(/^CTA_ELEGIDA_MOV-(\d{4})(\d{2})(\d{2})-/);
+      if (m && ahora - new Date(+m[1], +m[2] - 1, +m[3]).getTime() > PROP_CTA_DIAS * 864e5) viejas.push(k);
+    }
+  });
+  return viejas;
+}
+
+/** Ejecutala desde el editor: muestra qué filas de Estado_Bot borraría. No borra nada. */
+function verEstadoViejo() {
+  var v = estadoViejo_();
+  Logger.log('Se pueden borrar ' + v.length + ' filas de ' + ESTADO_HOJA + ':\n' + v.join('\n'));
+}
+
+/** Borra las filas que muestra verEstadoViejo. */
+function borrarEstadoViejo() {
+  var v = estadoViejo_();
+  v.forEach(function (k) { borrarEstado_(k); });
+  Logger.log('✅ Borradas ' + v.length + ' filas viejas de ' + ESTADO_HOJA + '.');
+  return v.length;
+}
+
+/** Una vez cada 6 h, desde el intake: así no se junta memoria vieja. */
+function limpiarPropiedadesSiToca_() {
+  try {
+    var cache = CacheService.getScriptCache();
+    if (cache.get('PROP_LIMPIEZA')) return;
+    cache.put('PROP_LIMPIEZA', '1', 21600);
+    borrarEstadoViejo();
+  } catch (e) {
+    logError_('PROP_LIMPIEZA', e.message || e);
+  }
+}

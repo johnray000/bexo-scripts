@@ -11,6 +11,10 @@ Claude cambia los archivos acá, en GitHub, y vos los subís con un solo comando
   Si hace falta uno nuevo, va en ⚙️ Configuración del proyecto → Propiedades de la secuencia de comandos,
   y en el código se lee con `CONFIG.NOMBRE`. `subir.sh` se niega a subir si encuentra una IP o una clave escrita.
 
+- `26_EstadoBot.gs`: lo que el bot va recordando (hasta dónde subió cada exchange, memoria del intake, cuenta
+  elegida en una pre-orden…) va en la hoja oculta **Estado_Bot**, no en Propiedades. En Propiedades quedan solo
+  claves y configuración. En el código: `propsBot_()` en vez de `PropertiesService.getScriptProperties()`.
+
 ## Subir un cambio (lo de todos los días)
 
 1. Sube el código y publica una nueva versión de la implementación web.

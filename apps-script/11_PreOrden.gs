@@ -34,12 +34,12 @@ var PRE_APROBADA = 'APROBADA';
 var MAX_PREORDENES_POR_VUELTA = 5;
 
 function preOrdenActiva_() {
-  return PropertiesService.getScriptProperties().getProperty(PROP_PREORDEN) === 'SI';
+  return propsBot_().getProperty(PROP_PREORDEN) === 'SI';
 }
 
 // La llama alEditar() cuando tocás K3 en el Dashboard
 function fijarPreOrden_(activa) {
-  PropertiesService.getScriptProperties().setProperty(PROP_PREORDEN, activa ? 'SI' : 'NO');
+  propsBot_().setProperty(PROP_PREORDEN, activa ? 'SI' : 'NO');
   var sh = SpreadsheetApp.getActiveSpreadsheet().getSheetByName('Dashboard');
   if (sh) etiquetaPreOrden_(sh, activa);
 }
@@ -75,7 +75,7 @@ function filaPorId_(sh, id) {
 }
 
 function linkPreOrden_(id) {
-  var base = PropertiesService.getScriptProperties().getProperty('WEBAPP_URL') || ScriptApp.getService().getUrl();
+  var base = propsBot_().getProperty('WEBAPP_URL') || ScriptApp.getService().getUrl();
   return base + '?p2p=pre&mov=' + encodeURIComponent(id) + '&k=' + claveNext_();
 }
 
@@ -93,7 +93,7 @@ var PROP_LECTURA_AGENDADA = 'LECTURA_AGENDADA';
 function agendarLecturaRapida_() {
   try {
     if (!preOrdenActiva_()) return;
-    var props = PropertiesService.getScriptProperties();
+    var props = propsBot_();
     var ya = Number(props.getProperty(PROP_LECTURA_AGENDADA)) || 0;
     // Fotos que llegan juntas (varios doPost en el mismo segundo): agenda solo la primera
     if (Date.now() - ya < 60 * 1000) return;
@@ -122,7 +122,7 @@ function lecturaPorComprobante() {
   ScriptApp.getProjectTriggers().forEach(function (t) {
     if (t.getHandlerFunction() === 'lecturaPorComprobante') ScriptApp.deleteTrigger(t);
   });
-  PropertiesService.getScriptProperties().deleteProperty(PROP_LECTURA_AGENDADA);   // desde acá, una foto nueva agenda otra
+  propsBot_().deleteProperty(PROP_LECTURA_AGENDADA);   // desde acá, una foto nueva agenda otra
   try { procesarPendientes(); } catch (e) { logError_('LECTURA_EVENTO', e.message || e); }
   try { completarVes_(); } catch (e) { logError_('VES', e.message || e); }   // Bs: cuenta, Tasa y ARS (13_CuentasVes.gs)
   enviarPreOrdenes(true);   // llegó un comprobante: sale al toque, sin mirar el horario
@@ -165,6 +165,7 @@ function enviarPreOrdenes(siempre) {
                 // para la tarjeta de ntfy (21_Ntfy.gs): solo lo que se muestra recortado
                 institucion: String(d[C.INSTITUCION - 1] || ''), ref: d[C.REFERENCIA - 1], confianza: d[C.CONFIANZA - 1],
                 driveId: String(d[C.DRIVE_ID - 1] || ''),
+                supuesta: (function () { try { return JSON.parse(d[C.RAW - 1] || '{}').cuenta_supuesta || ''; } catch (e) { return ''; } })(),
                 hora: d[C.RECIBIDO - 1] instanceof Date ?
                       Utilities.formatDate(d[C.RECIBIDO - 1], Session.getScriptTimeZone(), 'HH:mm') : '' };
       if (ves) {
@@ -253,7 +254,7 @@ function enviarLinkSolo_(texto) {
 function avisarPreOrdenTelefono_(texto) {
   var link = linkAnuncioDe_(texto);
   if (!link) return;
-  var u = JSON.parse(PropertiesService.getScriptProperties().getProperty('P2P_ULTIMA') || '{}');
+  var u = JSON.parse(propsBot_().getProperty('P2P_ULTIMA') || '{}');
   var reservas = String(texto).split('\n').filter(function (l) { return l.indexOf('🔁') === 0; })[0] || '';
   if (!(ntfyActivo_() && u.apodo && avisarPreOrdenNtfy_(link, u, reservas))) enviarLinkSolo_(texto);
 }
@@ -403,6 +404,8 @@ function paginaPreOrden_(p) {
   var cliente = String(d[C.NOMBRE - 1]);
   var usado = String(d[colEncabezado_(sh, COL_DESTINO) - 1] || '');
   var pend = [htmlCuentasPend_(cliente, movId)];
+  var reparto = '';
+  try { reparto = htmlReparto_(movId); } catch (e) { logError_('REPARTO_PAG', e.message || e); }   // 24_Reparto.gs
   var conf = usado ? '<div class="dt">' + '<div style="flex:1;min-width:0">' + bloqueDatos_(lineasDeCampos_(usado.split(' · '))) + '</div></div>'
                    : '<p class="s">Confirmada sin datos de pago.</p>';
 
@@ -483,6 +486,10 @@ function paginaPreOrden_(p) {
     'function f(n){return Math.round(n).toLocaleString("es-AR");}' +
     'm.oninput=function(){var v=Number(m.value)||0;$("mv").textContent=f(v);$("calc").textContent="= "+f(v)+" ARS × "+tt;$("bs").textContent=f(v*t);};' +
     'function sel(){return A?["",""]:[(document.querySelector("input[name=cta]:checked")||{}).value||"",($("tx")||{}).value||""];}' +
+    // 24_Reparto.gs: botones de cada pago y "No dividir"
+    'function parte(b,n,acc){$("rp").textContent="...";run(b,"parteWeb",[K,MOV,n,acc],function(x){msg("");' +
+    '$("rp").className=x.ok?"ok":"ok err";$("rp").textContent=x.msg;});}' +
+    'function noDividir(b){run(b,"quitarRepartoWeb",[K,MOV],function(x){msg(x.msg);b.style.display="none";});}' +
     'function modo(a){A=a;$("pend").style.display=a?"none":"";$("conf").style.display=a?"":"none";' +
     '$("ok").style.display=a?"none":"";$("un").style.display=a?"":"none";m.disabled=a;}' +
     'function msg(x,e){$("r").className=e?"ok err":"ok";$("r").textContent=x;}' +
@@ -520,7 +527,7 @@ function paginaPreOrden_(p) {
     '</script>';
 
   var html = '<meta name="viewport" content="width=device-width,initial-scale=1">' + css +
-    '<div class="w">' + cabecera + enviar + anuncio + recibido + acciones + '</div>' + js;
+    '<div class="w">' + cabecera + (aprobada ? '' : reparto) + enviar + anuncio + recibido + acciones + '</div>' + js;
   return HtmlService.createHtmlOutput(html).setTitle('Pre-orden');
 }
 
@@ -556,7 +563,7 @@ function htmlCuentasPend_(cliente, movId) {
   if (resto.length) pend.push('<details><summary class="s">Ver ' + resto.length + ' cuenta' + (resto.length === 1 ? '' : 's') +
     ' más</summary>' + resto.join('') + '</details>');
   pend.push('<details' + (lista.length ? '' : ' open') + '><summary class="s">Otra cuenta: pegá los datos</summary>' +
-    '<textarea id="tx" rows="4" placeholder="Pegá los datos como te llegaron: 0102 0412... cédula..."></textarea></details>');
+    '<textarea id="tx" rows="4" placeholder="Pegá los datos como te llegaron: 0102 0412... cédula... (con dos cuentas y sus montos, se divide)"></textarea></details>');
   // "Usar esta": la cuenta marcada (o la pegada, que se guarda en la Agenda) queda para esta operación: la usan los
   // botones de abajo, los de la tarjeta en ntfy y FIN.
   pend.push('<button type="button" class="b b2" id="usa">👉 Usar esta</button>' +
@@ -603,7 +610,7 @@ function rebuscarAnuncioWeb(k, id, monto, clave, texto, saltados) {
   var nombre = String(r.datos[C.NOMBRE - 1] || r.datos[C.TELEFONO - 1]);
   var t = textoAnuncio_(monto, nombre, cuentaParaBuscar_(r, sh, clave, texto), false, saltados || []);
   var link = (t.match(new RegExp(LINK_ANUNCIO.replace(/[.?]/g, '\\$&') + '\\S+')) || [])[0];
-  var u = link ? JSON.parse(PropertiesService.getScriptProperties().getProperty('P2P_ULTIMA') || '{}') : {};
+  var u = link ? JSON.parse(propsBot_().getProperty('P2P_ULTIMA') || '{}') : {};
   return {
     html: escHtml_(t).replace(/\*/g, '').replace(/(https?:\/\/[^\s<]+)/g, '<a target="_blank" href="$1">$1</a>')
       .replace(/\n/g, '<br>') + (link ? '<a class="bin" target="_blank" href="' + escHtml_(link) + '">Abrir en Binance</a>' : ''),
@@ -616,6 +623,8 @@ function rebuscarAnuncioWeb(k, id, monto, clave, texto, saltados) {
  * (ya vino con la pre-orden; si hace falta otro, "Buscar otro anuncio").
  * clave = cuenta elegida de la Agenda; texto = datos pegados (ganan sobre la elegida). Los dos pueden venir vacíos.
  */
+var ultimoDestino_ = '';   // para el aviso de FIN (21_Ntfy.gs) cuando la operación estaba dividida
+
 function confirmarPreOrdenWeb(k, id, monto, clave, texto) {
   if (k !== claveNext_()) throw new Error('No autorizado');
   if (!(monto > 0)) throw new Error('Monto inválido');
@@ -628,8 +637,18 @@ function confirmarPreOrdenWeb(k, id, monto, clave, texto) {
     if (!r) throw new Error('No encontré ese comprobante');
     if (String(r.datos[col - 1]).indexOf(PRE_APROBADA) === 0) throw new Error('Ya estaba confirmada');
     var nombre = String(r.datos[C.NOMBRE - 1] || r.datos[C.TELEFONO - 1]);
-    var cuenta = usarCuentaAgenda_(nombre, clave, texto);   // si los datos pegados no se entienden, corta acá
-    sh.getRange(r.fila, colEncabezado_(sh, COL_DESTINO)).setValue(cuenta ? textoCuenta_(cuenta) : '');
+    var rep = texto ? null : repartoDe_(id);   // 24_Reparto.gs
+    var cuenta, destino;
+    if (rep && rep.partes) {
+      rep.partes.forEach(function (p) { guardarCuenta_(nombre, p.cuenta, 'uso'); });
+      cuenta = null;
+      destino = textoReparto_(rep);
+      ultimoDestino_ = 'Dividido: ' + rep.partes.map(function (p) { return fmtEntero_(p.ars) + ' → …' + String(p.cuenta.numero).slice(-4); }).join(' + ');
+    } else {
+      cuenta = usarCuentaAgenda_(nombre, clave, texto);   // si los datos pegados no se entienden, corta acá
+      destino = cuenta ? textoCuenta_(cuenta) : '';
+    }
+    sh.getRange(r.fila, colEncabezado_(sh, COL_DESTINO)).setValue(destino);
     if (Number(r.datos[C.MONTO - 1]) !== monto) {
       sh.getRange(r.fila, C.MONTO).setValue(monto);
       if (String(r.datos[C.MONEDA - 1]).trim() === 'VES') recalcularArsFila_(sh, r.fila, monto);   // Bs: el ARS sigue al monto
@@ -638,11 +657,14 @@ function confirmarPreOrdenWeb(k, id, monto, clave, texto) {
     var marca = PRE_APROBADA + ' ' + Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'dd/MM HH:mm');
     sh.getRange(r.fila, col).setValue(marca);
     SpreadsheetApp.flush();
-    PropertiesService.getScriptProperties().deleteProperty('CTA_ELEGIDA_' + id);   // ya quedó en Destino
+    var props = propsBot_();
+    props.deleteProperty('CTA_ELEGIDA_' + id);   // ya quedó en Destino
+    borrarOp_(id);   // 24_Reparto.gs
     return {
       msg: 'Confirmada.' + (cuenta && cuenta.avisoCedula ? ' ⚠️ ' + cuenta.avisoCedula : ''),
       estado: E_CONT + ' · ' + marca,
       html: cuenta ? '<div class="dt"><div style="flex:1;min-width:0">' + bloqueDatos_(lineasCuenta_(cuenta)) + '</div></div>'
+                   : rep && rep.partes ? '<p class="s">Confirmada dividida: ' + escHtml_(destino) + '</p>'
                    : '<p class="s">Confirmada sin datos de pago.</p>'
     };
   } finally {
@@ -668,7 +690,9 @@ function deshacerPreOrdenWeb(k, id) {
     var marca = PRE_ENVIADA + ' ' + Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'dd/MM HH:mm') + ' (deshecha)';
     sh.getRange(r.fila, col).setValue(marca);
     SpreadsheetApp.flush();
-    PropertiesService.getScriptProperties().deleteProperty('CTA_ELEGIDA_' + id);   // ya quedó en Destino
+    var props = propsBot_();
+    props.deleteProperty('CTA_ELEGIDA_' + id);   // ya quedó en Destino
+    borrarOp_(id);   // 24_Reparto.gs
     return { msg: 'Deshecha: corregí monto o datos y confirmá de nuevo.', estado: E_LEID + ' · ' + marca };
   } finally {
     lock.releaseLock();
@@ -693,7 +717,7 @@ function quitarTriggerPreOrden() {
 
 function cuentaElegida_(id, agenda) {
   if (!id) return null;
-  var clave = PropertiesService.getScriptProperties().getProperty('CTA_ELEGIDA_' + id);
+  var clave = propsBot_().getProperty('CTA_ELEGIDA_' + id);
   if (!clave) return null;
   return (agenda || leerAgenda_()).filter(function (x) { return x.clave === clave; })[0] || null;
 }
@@ -711,6 +735,13 @@ function elegirCuentaWeb(k, id, clave, texto, accion) {
   var cliente = String(r.datos[C.NOMBRE - 1] || r.datos[C.TELEFONO - 1]);
   var cuenta = null, nueva = false;
   if (texto && String(texto).trim()) {
+    // 24_Reparto.gs: si pegaste un mensaje con varias cuentas y sus montos, la operación se divide
+    var rp = repartoPegado_(id, texto, Number(r.datos[C.MONTO - 1]));
+    if (rp) {
+      guardarCuentasDe_(cliente, rp);
+      if (rp.tipo === 'error') return { ok: false, msg: 'No pude dividir: ' + rp.error + '.' };
+      return { ok: true, msg: 'Dividido en ' + rp.partes.length + ' pagos. Recargá la página para ver los botones de cada uno.' };
+    }
     var p = leerDatosPago_(texto);
     if (!p) return { ok: false, msg: 'No entendí los datos pegados: falta teléfono o cuenta, cédula o banco.' };
     var lock = LockService.getScriptLock();
@@ -723,7 +754,7 @@ function elegirCuentaWeb(k, id, clave, texto, accion) {
   } else {
     return { ok: false, msg: 'Marcá una cuenta o pegá los datos.' };
   }
-  PropertiesService.getScriptProperties().setProperty('CTA_ELEGIDA_' + id, cuenta.clave);
+  propsBot_().setProperty('CTA_ELEGIDA_' + id, cuenta.clave);
   var corto = (cuenta.tipo === 'PM' ? 'PM' : 'Transf') + ' ' + (BANCOS_VE[cuenta.banco] || cuenta.banco) + ' …' +
               String(cuenta.numero).slice(-4);
   var msg = 'Elegida: ' + corto + (nueva ? ' (guardada en la Agenda)' : '') + '.';

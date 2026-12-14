@@ -13,6 +13,7 @@ function cargar() {
     CONFIG: {}
   };
   vm.createContext(ctx);
+  ctx.propsBot_ = () => ctx.PropertiesService.getScriptProperties();   // 26_EstadoBot.gs: en las pruebas, el estado va a las mismas Propiedades falsas
   const leer = f => fs.readFileSync(path.join(AS, f), 'utf8');
   // MAPA_CUENTAS (alias) y las listas del dashboard, sin el resto de esos archivos
   const lc = leer('4_LeerComprobantes.gs');
@@ -29,7 +30,7 @@ let fallas = 0;
 
 // ---------- 1. casos públicos ----------
 const casos = JSON.parse(fs.readFileSync(path.join(__dirname, 'intake_casos.json'), 'utf8'));
-const TASAS = { neta: 0.52, usd: 772, eur: 900 };
+const TASAS = { neta: 0.52, usd: 772, eur: 900, usdt: 1000 };
 const CUENTAS = ['APJ', 'NJ', 'APB', 'RBJ'];
 let ok = 0;
 for (const c of casos) {
@@ -48,7 +49,7 @@ console.log(`Casos públicos: ${ok}/${casos.length}`);
 const unidad = [
   ['30.000 pesos', { de: 'ARS', monto: 30000 }], ['cuanto llega con 100 mil', { de: 'ARS', monto: 100000 }],
   ['tengo q mandar 60', { de: 'ARS', monto: 60000 }], ['para que lleguen 2.300,00 Bolivares', { de: 'VES', monto: 2300 }],
-  ['30 dólares', { de: 'USD', monto: 30, base: 'BCV' }], ['310$ a base de euro', { de: 'EUR', monto: 310, base: 'EURO' }],
+  ['30 dólares', { de: 'USD', monto: 30, base: 'AMBAS' }], ['30 dólares tasa bcv', { de: 'USD', monto: 30, base: 'BCV' }], ['310$ a base de euro', { de: 'EUR', monto: 310, base: 'EURO' }],
   ['$31.000', { de: 'ARS', monto: 31000 }], ['0102 04241234567 12345678', null], ['60 luca', { de: 'ARS', monto: 60000 }]
 ];
 for (const [t, esp] of unidad) {

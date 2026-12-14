@@ -12,9 +12,11 @@ function cargar() {
     UrlFetchApp: { fetch: (url, o) => { pedidos.push({ url, o }); return { getResponseCode: () => 200, getContentText: () => '' }; } },
     logError_: (a, b) => console.log('logError_', a, b) };
   vm.createContext(ctx);
-  for (const f of ['0_Config', '4_LeerComprobantes', '9_P2P', '10_AgendaCuentas', '11_PreOrden', '21_Ntfy', '23_IntakeVivo'])
+  ctx.propsBot_ = () => ctx.PropertiesService.getScriptProperties();   // 26_EstadoBot.gs: en las pruebas, el estado va a las mismas Propiedades falsas
+  for (const f of ['0_Config', '4_LeerComprobantes', '9_P2P', '10_AgendaCuentas', '11_PreOrden', '21_Ntfy', '23_IntakeVivo', '24_Reparto'])
     vm.runInContext(fs.readFileSync('apps-script/' + f + '.gs', 'utf8'), ctx);
   ctx.textoChatCliente_ = () => '';
+  ctx.operacionDe_ = () => null;          // 24_Reparto.gs (qué cuenta va con cada comprobante): probar_reparto_appscript.js
   // las fechas se crean dentro del contexto del Apps Script (si no, instanceof Date da false)
   const FechaGs = vm.runInContext('Date', ctx);
   ctx.leerAgenda_ = () => AGENDA.map(c => Object.assign({}, c, { msj: new FechaGs(c.msj.getTime()) }));

@@ -38,6 +38,7 @@ function correr(filas, vivos, props, extra, okxVivos) {
         getDataRange: () => ({ getValues: () => [H].concat(filas) }) }),
       insertSheet: () => ({ clearContents: () => {}, getRange: () => ({ setValues: (v) => { GUARDADO.push(v); } }) }) }) },
     PropertiesService: { getScriptProperties: () => ({ getProperty: (k) => (props || {})[k] || null }) },
+    propsBot_: () => ({ getProperty: (k) => (props || {})[k] || null }),
     HOJA_ORDENES_P2P: 'Ordenes_P2P', CONFIG: { DASH_CICLO_DESDE: '03/11/2026' }, logError_: () => {},
     Date: class extends RealDate { constructor(...a) { super(...(a.length ? a : [AHORA.getTime()])); } static now() { return AHORA.getTime(); } }
   };
@@ -256,7 +257,7 @@ function clientesBexo(movs) {
   const ctx = { SpreadsheetApp: { getActiveSpreadsheet: () => ({ getSheetByName: () => ({ getLastRow: () => movs.length + 1,
       getDataRange: () => ({ getValues: () => [MH].concat(movs) }) }) }) },
     Utilities: { formatDate: (d) => String(d.getDate()).padStart(2, '0') + '/' + String(d.getMonth() + 1).padStart(2, '0') },
-    logError_: () => {}, PropertiesService: {}, HOJA_ORDENES_P2P: '', CONFIG: {} };
+    logError_: () => {}, PropertiesService: {}, propsBot_: () => ({}), HOJA_ORDENES_P2P: '', CONFIG: {} };
   return new Function(...Object.keys(ctx), GS + '\nreturn dashClientesBexo_;')(...Object.values(ctx))(AHORA, 'x');
 }
 
@@ -309,12 +310,26 @@ caso('Hito OKX: cuenta órdenes completadas de OKX en 30 días, días con 3+ y r
   igual([o.ordenes, o.diasConOrden, o.diasParejos, o.canceladas, o.porDiaSemana, o.pedir], [4, 2, 1, 1, 0.6, '27/12'], 'okx');
 });
 
-caso('Solo arbitrás UYU, VES y ARS: una venta en BRL es remesa y gana 1/0,92 − 1 (mercado − 8%)', () => {
+caso('Solo arbitrás UYU, VES y ARS: una venta en BRL es remesa (caja), la ganancia sale del comprobante', () => {
   const filas = base.concat([F('OKX', '17/11/2026 13:16', 'Venta', 'USDT', 92, 'BRL', 500, 5.43)]);
   const r = correr(filas, {});
   const rem = r.vueltas.filter((x) => x.nombre === 'Remesas')[0];
   igual([r.vueltas.some((x) => x.nombre === 'Arbitraje BRL'), rem.destinos.map((d) => d.moneda)], [false, ['BRL']], 'BRL es remesa');
-  igual(r.ganancias.ultimos[13].rem, 8, 'ganancia 92 × (1/0,92 − 1) = 8');
+  igual(r.ganancias.ultimos[13].rem, 0, 'la venta que pagó la remesa no inventa ganancia');
+});
+
+caso('Remesa ARS → VES CONTADO en Movimientos: gana aunque no haya llegado ninguna orden', () => {
+  // 190.000 ARS a las 15:00 del 17/11; Tasas de ese momento: USDT ARS 1733, tasa 0,618, neta 0,57.
+  const extra = `
+function dashLeerClientesRemesa_(d, a, mon) {
+  return (mon || 'ARS') === 'ARS' ? [{ f: new Date(2026, 10, 17, 15), ars: 190000, nombre: 'Bexo Carlos', fila: 5, tasa: 0 },
+    { f: new Date(2026, 10, 17, 16), ars: 9000, nombre: 'Bexo John Ray UY 2024', fila: 6, tasa: 0 }] : [];
+}
+function dashLeerTasasNeta_() { return [{ f: new Date(2026, 10, 17, 10), neta: 0.57, tasa: 0.618, usdtArs: 1733 }]; }`;
+  const r = correr(base, {}, {}, extra);
+  const esperado = Math.round(190000 / 1733 * (1 - 0.57 / 0.618) * 10) / 10;
+  igual(Math.round(r.ganancias.ultimos[13].rem * 10) / 10, esperado, 'ganancia del día = ARS ÷ USDT ARS × (1 − neta ÷ tasa)');
+  igual([r.ganancias.remesasCiclo.n, r.ganancias.sinTasa], [1, null], 'una remesa (la de John Ray no cuenta), sin faltantes');
 });
 
 caso('Remesa VES → ARS: los Bs ÷ tasa bruta suman a Ganancias (a la tasa neta) y la balanza cuenta pesos y Bs', () => {
@@ -339,6 +354,52 @@ caso('01/12: el estado de Bybit de hace 2 h no se usa: un anuncio en EUR que apa
   igual(r.anuncios.filter((x) => x.fiat === 'EUR').length, 0, 'EUR');
   const r2 = correr(base, {}, adsBybit(0.2, [{ id: '9', tipo: 'Venta', cripto: 'USDT', fiat: 'EUR', precio: 0.95, estado: 'pausado' }]));
   igual(r2.anuncios.filter((x) => x.fiat === 'EUR').length, 0, 'EUR pausado');
+});
+
+caso('02/12: si el radar anda, Bybit usa el listado público: la API dice activo pero el radar no lo ve → apagado', () => {
+  const ads = adsBybit(0.2, [{ id: '1', tipo: 'Compra', cripto: 'USDT', fiat: 'UYU', precio: 41.6, estado: 'activo' },
+    { id: '2', tipo: 'Compra', cripto: 'USDT', fiat: 'VES', precio: 1035, estado: 'activo' }]);
+  const filas = base.concat([F('Bybit', '17/11/2026 12:00', 'Compra', 'USDT', 10, 'UYU', 416, 41.6)]);
+  const fn = (radar) => {
+    return correr(filas, {}, ads, '\nvar __r = ' + JSON.stringify(radar) + ';\nvar __d = dashboardP2P_; dashboardP2P_ = function (a, b) { return __d(a, b, __r); };');
+  };
+  const r = fn({});
+  const c = fila(r, 'Bybit', 'Compra', 'USDT').filter((x) => !x.fiat)[0];
+  igual([c.estado, c.accion], ['pausado', 'Pausado'], 'UYU apagado por el radar');
+  igual(r.anuncios.filter((x) => x.fiat === 'VES').length, 0, 'VES no sale');
+  const r2 = fn({ 'Compra|USDT|VES': { visible: true, precio: 1040, puesto: 2, total: 9, mejor: 1050, haceMin: 1 } });
+  igual(r2.anuncios.filter((x) => x.fiat === 'VES').map((x) => [x.ex, x.precio, x.puesto]), [['Bybit', 1040, 2]], 'VES visible en el radar');
+});
+
+caso('08/12: Bitget: sus órdenes UYU arman su renglón en "Qué anuncio mover" y aparece en las cargas', () => {
+  const filas = base.concat([F('Bitget', '17/11/2026 20:00', 'Venta', 'USDT', 22.7, 'UYU', 1000, 44.05, '', '', '', 'api', '', 'B1')]);
+  const r = correr(filas, {});
+  const v = fila(r, 'Bitget', 'Venta');
+  igual([v.length, v[0] && v[0].precio], [1, 44.05], 'renglón Bitget desde la orden');
+  igual(r.cargadas.some((c) => c.ex === 'Bitget'), true, 'Bitget en las cargas');
+});
+
+caso('08/12: Bitget desde el radar: el anuncio UYU visible toma precio y puesto, y uno en VES sale abajo', () => {
+  const filas = base.concat([F('Bitget', '17/11/2026 20:00', 'Venta', 'USDT', 22.7, 'UYU', 1000, 44.05, '', '', '', 'api', '', 'B1')]);
+  const radar = { 'Venta|USDT|UYU': { visible: true, precio: 44.2, puesto: 3, total: 20, mejor: 44.9 },
+    'Compra|USDT|VES': { visible: true, precio: 1030, puesto: 1, total: 8, mejor: 1030, haceMin: 2 } };
+  const r = correr(filas, {}, {}, '\nvar __t = ' + JSON.stringify(radar) + ';\nvar __d = dashboardP2P_; dashboardP2P_ = function (a, b) { return __d(a, b, null, __t); };');
+  const v = fila(r, 'Bitget', 'Venta', 'USDT').filter((x) => !x.fiat)[0];
+  igual([v.estado, v.precio, v.puesto], ['activo', 44.2, 3], 'UYU Bitget');
+  igual(r.anuncios.filter((x) => x.ex === 'Bitget' && x.fiat === 'VES').map((x) => x.precio), [1030], 'VES Bitget');
+});
+
+caso('11/12: la remesa usa TUS precios del día: pesos ÷ tu compra ARS − Bs ÷ tu venta VES (no el mercado)', () => {
+  const filas = base.concat([F('OKX', '17/11/2026 11:30', 'Compra', 'USDT', 131.66, 'ARS', 230000, 1746.9),
+    F('Bybit', '17/11/2026 14:00', 'Venta', 'USDT', 119.17, 'VES', 140501, 1179)]);
+  const extra = `
+function dashLeerClientesRemesa_(d, a, mon) {
+  return (mon || 'ARS') === 'ARS' ? [{ f: new Date(2026, 10, 17, 13), ars: 230000, nombre: 'Bexo Mirielina', fila: 2, tasa: 0 }] : [];
+}
+function dashLeerTasasNeta_() { return [{ f: new Date(2026, 10, 17, 9), neta: 0.585, tasa: 0.6336, usdtArs: 1742.38 }]; }`;
+  const r = correr(filas, {}, {}, extra);
+  const pa = 230000 / 131.66, pv = 140501 / 119.17;
+  igual(Math.round(r.ganancias.ultimos[13].rem * 10) / 10, Math.round((230000 / pa - 230000 * 0.585 / pv) * 10) / 10, 'ganancia con tus precios');
 });
 
 let bien = 0;

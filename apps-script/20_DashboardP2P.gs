@@ -33,12 +33,16 @@ function dashboardP2PRespuesta_(p) {
     try { vivos = JSON.parse(p.vivos || '{}'); } catch (x) { vivos = {}; }
     // Botón "Actualizar ahora": antes de calcular, trae las órdenes de OKX de su API (si no se trajeron hace < 2 min).
     if (p.okx === '1' && typeof traerMovimientosOKX === 'function') {
-      var ultOkx = +PropertiesService.getScriptProperties().getProperty('ORDENES_ULTIMA_OKX') || 0;
+      var ultOkx = +propsBot_().getProperty('ORDENES_ULTIMA_OKX') || 0;
       if (Date.now() - ultOkx > 120000) { try { traerMovimientosOKX(); } catch (e) { logError_('dashboard okx', e.message || e); } }
     }
     var okxVivos = {};
     try { okxVivos = JSON.parse(p.okxVivos || '{}'); } catch (x) { okxVivos = {}; }
-    return salida(dashboardP2P_(vivos, okxVivos));
+    var radarBybit = null;   // null = el radar no anda; {} = anda y no ve ningún anuncio tuyo de Bybit
+    if (p.radarBybit) { try { radarBybit = JSON.parse(p.radarBybit); } catch (x) { radarBybit = null; } }
+    var radarBitget = null;   // tus anuncios de Bitget según el radar (solo llega si ve alguno)
+    if (p.radarBitget) { try { radarBitget = JSON.parse(p.radarBitget); } catch (x) { radarBitget = null; } }
+    return salida(dashboardP2P_(vivos, okxVivos, radarBybit, radarBitget));
   } catch (e) {
     logError_('dashboardP2P_', e.message || e);
     return salida({ error: String(e.message || e) });
@@ -50,7 +54,7 @@ function dashboardP2PRespuesta_(p) {
  * la dirección completa que hay que pegar en el VPS cuando la pide dashboard_instalar.sh.
  */
 function configurarTableroP2P() {
-  var props = PropertiesService.getScriptProperties();
+  var props = propsBot_();
   var token = props.getProperty('DASH_TOKEN');
   if (!token) {
     token = Utilities.getUuid().replace(/-/g, '');
@@ -161,7 +165,7 @@ function dashTxt_(x) { return (Math.round(x * 100) / 100).toFixed(2).replace('.'
  * vivos: precios en vivo de TUS anuncios de Binance, que manda el servidor del VPS (Apps Script no llega a Binance).
  * { "<n° de anuncio>": {tipo:'Compra'|'Venta', cripto, precio, puesto, total, mejor, visible} }
  */
-function dashboardP2P_(vivos, okxVivos) {
+function dashboardP2P_(vivos, okxVivos, radarBybit, radarBitget) {
   vivos = vivos || {};
   var ahora = new Date();
   var zona = Session.getScriptTimeZone();
@@ -239,7 +243,7 @@ function dashboardP2P_(vivos, okxVivos) {
   //   Bybit: el teléfono manda tus anuncios con la API de Bybit (bybit_ordenes.py, cada 4 h o con "Actualizar ahora").
   //   OKX: el VPS busca tu apodo en el listado público de OKX (cada 10 min).
   // Un grupo que no está en el mapa queda sin estado ("no sé"): nunca se apaga por falta de dato.
-  var aplicarEstado = function (ex, grupos, hace) {
+  var aplicarEstado = function (ex, grupos, hace, publico) {   // publico = sale de mirar el listado público
     Object.keys(grupos).forEach(function (g) {   // anuncio activo sin órdenes esta semana: también aparece
       var x = grupos[g];
       if (x.activo && !porAnuncio[ex + '|' + g]) porAnuncio[ex + '|' + g] = { ex: ex, tipo: g.split('|')[0], cripto: g.split('|')[1], precio: x.precio, ultima: null, hoy: 0 };
@@ -249,15 +253,25 @@ function dashboardP2P_(vivos, okxVivos) {
       if (a.ex !== ex || !x) return;
       a.estado = x.activo ? 'activo' : 'pausado';
       a.estadoHace = Math.round(hace * 10) / 10;
+      a.publico = !!publico || ex === 'OKX';
       if (x.activo && x.precio) { a.precio = +x.precio; a.puesto = x.puesto || null; a.total = x.total || null; a.mejor = x.mejor || null; }
     });
   };
   var bybitAds = null;
-  try { bybitAds = JSON.parse(PropertiesService.getScriptProperties().getProperty('BYBIT_ANUNCIOS') || 'null'); } catch (e) { bybitAds = null; }
+  try { bybitAds = JSON.parse(propsBot_().getProperty('BYBIT_ANUNCIOS') || 'null'); } catch (e) { bybitAds = null; }
   var bybitHace = bybitAds && bybitAds.cuando ? (ahora.getTime() - bybitAds.cuando) / 36e5 : null;
   // El estado de tus anuncios de Bybit llega cada 10 min (el VPS se lo pide al teléfono). Más de 1 h viejo no se usa:
   // un anuncio que apagaste seguiría saliendo como activo (01/12, el de EUR).
-  if (bybitAds && Array.isArray(bybitAds.lista) && bybitHace !== null && bybitHace < DASH_BYBIT_ANUNCIOS_H) {
+  // Si el radar anda, manda lo que se ve en el listado público de Bybit (como OKX): la API de Bybit dice "en línea"
+  // aunque el anuncio no aparezca (sin saldo, cuenta fuera de línea). 02/12: el radar los daba apagados y acá activos.
+  if (radarBybit) {
+    var rGrupos = {};
+    ['Compra|USDT', 'Venta|USDT', 'Compra|USDC', 'Venta|USDC'].forEach(function (g) {
+      var v = radarBybit[g + '|UYU'];
+      rGrupos[g] = v && v.visible ? { activo: true, precio: +v.precio, puesto: v.puesto, total: v.total, mejor: v.mejor } : { activo: false };
+    });
+    aplicarEstado('Bybit', rGrupos, 0, true);
+  } else if (bybitAds && Array.isArray(bybitAds.lista) && bybitHace !== null && bybitHace < DASH_BYBIT_ANUNCIOS_H) {
     var bGrupos = {};
     bybitAds.lista.forEach(function (x) {
       if (x.fiat !== 'UYU' || (x.cripto !== 'USDT' && x.cripto !== 'USDC')) return;
@@ -268,6 +282,15 @@ function dashboardP2P_(vivos, okxVivos) {
     // Un grupo sin ningún anuncio en la lista también está apagado (la lista de Bybit trae todos tus anuncios).
     ['Compra|USDT', 'Venta|USDT', 'Compra|USDC', 'Venta|USDC'].forEach(function (g) { if (!bGrupos[g]) bGrupos[g] = { activo: false }; });
     aplicarEstado('Bybit', bGrupos, bybitHace);
+  }
+  // Bitget: lo que ve el radar en el listado público (08/12). Sin dato del radar, sin estado ("no sé").
+  if (radarBitget) {
+    var tGrupos = {};
+    ['Compra|USDT', 'Venta|USDT', 'Compra|USDC', 'Venta|USDC'].forEach(function (g) {
+      var v = radarBitget[g + '|UYU'];
+      tGrupos[g] = v && v.visible ? { activo: true, precio: +v.precio, puesto: v.puesto, total: v.total, mejor: v.mejor } : { activo: false };
+    });
+    aplicarEstado('Bitget', tGrupos, 0, true);
   }
   var oGrupos = {};
   Object.keys(okxVivos || {}).forEach(function (g) {
@@ -293,7 +316,7 @@ function dashboardP2P_(vivos, okxVivos) {
     }
     if (a.estado === 'pausado') {
       return { ex: a.ex, tipo: a.tipo, cripto: a.cripto, precio: dashR_(a.precio), accion: 'Pausado', nuevo: null,
-               porque: a.ex === 'OKX' ? 'No está en el listado público de OKX: pausado, sin saldo o fuera de línea.'
+               porque: a.publico ? 'No está en el listado público de ' + a.ex + ': pausado, sin saldo o fuera de línea.'
                  : a.ex + ' dice que no tenés este anuncio activo (dato de hace ' + a.estadoHace + ' h).',
                minUltima: min, hoy: a.hoy, vivo: false, fuente: 'orden', estado: 'pausado', estadoHace: a.estadoHace };
     }
@@ -349,13 +372,24 @@ function dashboardP2P_(vivos, okxVivos) {
     Object.keys(extra || {}).forEach(function (c) { r[c] = extra[c]; });
     anuncios.push(r);
   };
-  if (bybitAds && Array.isArray(bybitAds.lista) && bybitHace !== null && bybitHace < DASH_BYBIT_ANUNCIOS_H) {
+  if (radarBybit) {
+    Object.keys(radarBybit).forEach(function (g) {
+      var p3 = g.split('|'), v = radarBybit[g] || {};
+      if (p3.length < 3 || !v.visible || (p3[2] === 'UYU' && (p3[1] === 'USDT' || p3[1] === 'USDC'))) return;
+      otraFila('Bybit', p3[0], p3[1], p3[2], v.precio, (+v.haceMin || 0) / 60, { puesto: v.puesto || null, total: v.total || null, mejor: v.mejor || null });
+    });
+  } else if (bybitAds && Array.isArray(bybitAds.lista) && bybitHace !== null && bybitHace < DASH_BYBIT_ANUNCIOS_H) {
     bybitAds.lista.forEach(function (x) {
       if (!x.fiat || x.estado !== 'activo') return;
       if (x.fiat === 'UYU' && (x.cripto === 'USDT' || x.cripto === 'USDC')) return;
       otraFila('Bybit', x.tipo, x.cripto, x.fiat, x.precio, bybitHace);
     });
   }
+  Object.keys(radarBitget || {}).forEach(function (g) {
+    var p3 = g.split('|'), v = radarBitget[g] || {};
+    if (p3.length < 3 || !v.visible || (p3[2] === 'UYU' && (p3[1] === 'USDT' || p3[1] === 'USDC'))) return;
+    otraFila('Bitget', p3[0], p3[1], p3[2], v.precio, (+v.haceMin || 0) / 60, { puesto: v.puesto || null, total: v.total || null, mejor: v.mejor || null });
+  });
   Object.keys(okxVivos || {}).forEach(function (g) {
     var p3 = g.split('|'), v = okxVivos[g] || {};
     if (p3.length < 3 || !v.visible) return;
@@ -421,16 +455,18 @@ function dashboardP2P_(vivos, okxVivos) {
     ' con el último precio de OKX (supuesto, no comprobado).' });
   // Las órdenes OKX sin moneda se avisan en "Cómo van tus cuentas" (con la fila de cada una), no acá.
   // Hasta cuándo hay órdenes cargadas de cada exchange: lo que pasó después todavía no entra en las cuentas.
-  var cargadas = ['Binance', 'OKX', 'Bybit'].map(function (ex) {
+  var props = propsBot_();
+  // Bitget entra cuando ya llegó alguna subida de órdenes o hay órdenes suyas (08/12).
+  var conBitget = !!props.getProperty('ORDENES_ULTIMA_BITGET') || ords.some(function (o) { return o.ex === 'Bitget'; });
+  var cargadas = ['Binance', 'OKX', 'Bybit'].concat(conBitget ? ['Bitget'] : []).map(function (ex) {
     var u = ords.filter(function (o) { return o.ex === ex; }).reduce(function (mx, o) { return !mx || o.f > mx ? o.f : mx; }, null);
     var hs = u ? (ahora - u) / 36e5 : null;
     return { ex: ex, hasta: u ? Utilities.formatDate(u, zona, 'dd/MM HH:mm') : '', horas: hs === null ? null : Math.round(hs) };
   });
   // Cuándo llegó la última subida de cada fuente (no la última orden: si no operaste, la orden es vieja pero la
   // subida es reciente). Binance y Bybit las sube el teléfono cada 4 h; OKX la trae el Apps Script cada 4 h.
-  var props = PropertiesService.getScriptProperties();
   var subidas = [['Binance', 'ORDENES_ULTIMA_SUBIDA'], ['Bybit', 'ORDENES_ULTIMA_BYBIT'], ['OKX', 'ORDENES_ULTIMA_OKX'],
-                 ['OKX app', 'ORDENES_ULTIMA_OKX_APP']].map(function (x) {
+                 ['OKX app', 'ORDENES_ULTIMA_OKX_APP']].concat(conBitget ? [['Bitget', 'ORDENES_ULTIMA_BITGET']] : []).map(function (x) {
     var ms = +props.getProperty(x[1]) || 0;
     var hs = ms ? (ahora - ms) / 36e5 : null;
     return { fuente: x[0], hace: hs === null ? null : Math.round(hs * 10) / 10,
@@ -439,16 +475,19 @@ function dashboardP2P_(vivos, okxVivos) {
   });
   var atrasadas = subidas.filter(function (x) { return x.atrasada; });
   atrasadas.forEach(function (x) {
-    avisos.push({ nivel: 'bad', texto: x.fuente + ': ' + (x.hace === null ? 'nunca llegó una subida de órdenes.' :
+    avisos.push({ nivel: 'bad', de: 'subida', ex: x.fuente, texto: x.fuente + ': ' + (x.hace === null ? 'nunca llegó una subida de órdenes.' :
       'la última subida de órdenes fue hace ' + (x.hace < 48 ? Math.round(x.hace) + ' h' : Math.round(x.hace / 24) + ' días') + ' (' + x.cuando +
       '). Lo que hiciste después no está en ningún número.') });
   });
   cargadas.forEach(function (c) {
     // Si la subida de ese exchange llegó hace poco, una orden vieja quiere decir que no operaste ahí: no es aviso.
     var sub = subidas.filter(function (x) { return x.fuente === c.ex; })[0];
-    if (c.horas !== null && sub && sub.hace !== null && sub.hace <= 5) return;
-    if (c.horas === null || c.horas >= 24) avisos.push({ nivel: 'warn', texto: c.ex + ': ' + (c.horas === null ? 'sin órdenes cargadas.' : 'la última orden cargada es de hace ' + c.horas + ' h.') });
+    if (sub && sub.hace !== null && sub.hace <= 5) return;   // la subida anda: no operaste ahí (ej. Binance con el anuncio suspendido)
+    if (c.horas === null || c.horas >= 24) avisos.push({ nivel: 'warn', de: 'orden', ex: c.ex, texto: c.ex + ': ' + (c.horas === null ? 'sin órdenes cargadas.' : 'la última orden cargada es de hace ' + c.horas + ' h.') });
   });
+
+  // (02/12) Ya no hay alarma "Faltan órdenes": la ganancia de remesas sale de Movimientos y john también paga con Bs
+  // propios, sin ninguna venta en Bs. Si el teléfono no sube, lo dice la subida atrasada de cada exchange.
 
   // Balance de toda la rueda desde el inicio del ciclo: USDT/USDC que entraron y salieron por cada moneda.
   var rueda = {};
@@ -470,15 +509,26 @@ function dashboardP2P_(vivos, okxVivos) {
   var desdeGan = new Date(ahora.getTime() - 49 * 864e5);
   var clasifGan = desdeGan < desde ? dashClasificarRemesas_(ok, desdeGan, dashLeerClientesRemesa_(desdeGan, ahora), tasasNeta) : clasif;
   var ganancias = null;
-  try { ganancias = dashGanancias_(ok, ahora, zona, desde, clasifGan.esRemesa, tasasNeta, dashLeerClientesRemesa_(desdeGan, ahora, 'VES')); } catch (e) { logError_('dashGanancias_', e.message || e); }
+  var arsCli = dashLeerClientesRemesa_(desdeGan, ahora, 'ARS');
+  try { ganancias = dashGanancias_(ok, ahora, zona, desde, clasifGan.esRemesa, tasasNeta, dashLeerClientesRemesa_(desdeGan, ahora, 'VES'),
+    arsCli); } catch (e) { logError_('dashGanancias_', e.message || e); }
+  // Estado de los datos: de dónde sale cada número y hasta cuándo está al día.
+  var datos = (function () {
+    var rem = (arsCli || []).filter(function (c) { return c.f >= desde && !/john ray/i.test(c.nombre); });
+    var ult = rem.reduce(function (mx, c) { return !mx || c.f > mx ? c.f : mx; }, null);
+    var tas = tasasNeta && tasasNeta.length ? tasasNeta[tasasNeta.length - 1].f : null;
+    return { remesas: rem.length,
+             ultimaRemesa: ult ? Utilities.formatDate(ult, zona, 'dd/MM HH:mm') : '',
+             tasas: tas ? Utilities.formatDate(tas, zona, 'dd/MM HH:mm') : '', tasasHoras: tas ? Math.round((ahora - tas) / 36e5) : null };
+  })();
   // Una sola cuenta de ganancia para toda la página: la tarjeta UYU usa la misma parte UYU que la tarjeta Ganancias.
   if (ganancias && pVenta) ganUYU = ganancias.cicloPartes.uyu * pVenta;
   var vueltas = clasif.vueltas;
   if (clasif.aviso) avisos.push({ nivel: 'warn', texto: clasif.aviso });
-  if (errMovs) avisos.push({ nivel: 'bad', texto: 'No pude leer Movs UY: ' + errMovs });
+  if (errMovs) avisos.push({ nivel: 'bad', de: 'movsuy', texto: 'No pude leer Movs UY: ' + errMovs });
   else if (ultMov) {
     var dm = Math.round((ahora - ultMov) / 864e5);
-    if (dm >= 3) avisos.push({ nivel: 'warn', texto: 'Movs UY tiene depósitos hasta hace ' + dm + ' días: cupos y conciliación pueden estar atrasados.' });
+    if (dm >= 3) avisos.push({ nivel: 'warn', de: 'movsuy', texto: 'Movs UY tiene depósitos hasta hace ' + dm + ' días: cupos y conciliación pueden estar atrasados.' });
   }
   if (!CONFIG.DASH_CICLO_DESDE) avisos.push({ nivel: 'warn', texto: 'Sin fecha de inicio de ciclo (DASH_CICLO_DESDE): uso los últimos 14 días.' });
   if (!avisos.length) avisos.push({ nivel: 'ok', texto: 'Todo cargado al día.' });
@@ -533,6 +583,7 @@ function dashboardP2P_(vivos, okxVivos) {
                mon: o.mon, monto: dashR_(o.monto), precio: dashR_(o.precio, 3), estado: o.estado, supuesto: !!o.supuesto };
     }),
     movsHasta: ultMov ? Utilities.formatDate(ultMov, zona, 'dd/MM') : '',
+    datos: datos,
     avisos: avisos
   };
   // Revisión de los datos (22_RevisionBrujula.gs): no se muestra en la página, la lee Claude cuando algo falla.
@@ -639,7 +690,7 @@ function recibirBitgetHitos_(data) {
   var salida = function (obj) {
     return ContentService.createTextOutput(JSON.stringify(obj)).setMimeType(ContentService.MimeType.JSON);
   };
-  var token = PropertiesService.getScriptProperties().getProperty('ORDENES_TOKEN');
+  var token = propsBot_().getProperty('ORDENES_TOKEN');
   if (!token || data.token !== token) return salida({ error: 'no autorizado' });
   var h = data.bitgetHitos || {};
   var lock = LockService.getScriptLock();
@@ -661,7 +712,13 @@ function recibirBitgetHitos_(data) {
       if (f instanceof Date && Utilities.formatDate(f, zona, 'yyyy-MM-dd') === Utilities.formatDate(ahora, zona, 'yyyy-MM-dd')) donde = ult;
     }
     sh.getRange(donde, 1, 1, 6).setValues([fila]);
-    return salida({ ok: true, fila: donde });
+    // Las órdenes de Bitget (08/12) van a Ordenes_P2P como las de Bybit.
+    var r = null;
+    if (Array.isArray(data.ordenesBitget)) {
+      r = agregarBybitOrdenesP2P_(data.ordenesBitget, 'Bitget');
+      propsBot_().setProperty('ORDENES_ULTIMA_BITGET', String(Date.now()));   // lo muestra la Brújula
+    }
+    return salida({ ok: true, fila: donde, ordenes: r });
   } catch (e) {
     logError_('recibirBitgetHitos_', e.message || e);
     return salida({ error: String(e.message || e) });

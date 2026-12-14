@@ -26,7 +26,7 @@ var CARPETA_HISTORIAL_P2P = 'Historial P2P';   // carpeta de Drive donde van los
 var OKX_VENTA_CERRADA_MS = 6 * 3600 * 1000;   // una venta de la API sin "Cancel" después de 6 h se da por completada
 
 function pedirOKX_(ruta) {
-  var p = PropertiesService.getScriptProperties();
+  var p = propsBot_();
   ['OKX_KEY', 'OKX_SECRET', 'OKX_PASSPHRASE'].forEach(function (k) {
     if (!p.getProperty(k)) throw new Error('Falta la propiedad del script ' + k + ' (revisá que el nombre esté igual, sin espacios).');
   });
@@ -239,6 +239,12 @@ function traerMovimientosOKX() {
           entra = d >= -60000 && d <= (m.type === '116' ? 3 * 60000 : 3 * 3600 * 1000);
           if (m.type === '117' && f[C_['Estado']] === 'Cancelada') entra = false;
         }
+        // Una venta en apelación se cancela días después (la de 4.500 UYU del 27/11 quedó "En apelación" para
+        // siempre porque solo se buscaba hasta 3 h): la devolución de los USDT la cierra hasta 30 días después.
+        if (m.type === '118' && f[C_['Estado']] === 'En apelación') {
+          d = ts - new Date(f[C_['Creada']]).getTime();
+          entra = d >= 0 && d <= 30 * 864e5;
+        }
         if (entra && Math.abs(d) < dif) { dif = Math.abs(d); mejor = f; }
       });
       if (m.type === '118') {
@@ -271,7 +277,7 @@ function traerMovimientosOKX() {
     escribirOrdenesP2P_(sh, filas);
     Logger.log('OKX: %s movimientos, %s órdenes nuevas, %s unidas a filas que ya estaban, %s canceladas',
                movs.length, nuevas, unidas, canceladas);
-    PropertiesService.getScriptProperties().setProperty('ORDENES_ULTIMA_OKX', String(Date.now()));   // lo muestra la Brújula
+    propsBot_().setProperty('ORDENES_ULTIMA_OKX', String(Date.now()));   // lo muestra la Brújula
     return { movimientos: movs.length, nuevas: nuevas, unidas: unidas, canceladas: canceladas };
   } catch (e) {
     logError_('traerMovimientosOKX', e.message || e);
@@ -286,7 +292,7 @@ function recibirOrdenesOKX_(data) {
   var salida = function (obj) {
     return ContentService.createTextOutput(JSON.stringify(obj)).setMimeType(ContentService.MimeType.JSON);
   };
-  var token = PropertiesService.getScriptProperties().getProperty('ORDENES_TOKEN');
+  var token = propsBot_().getProperty('ORDENES_TOKEN');
   if (!token || data.token !== token) return salida({ error: 'no autorizado' });
   var lock = LockService.getScriptLock();
   try {
@@ -357,7 +363,7 @@ function completarOrdenesOKX_(lista) {
     porRef[ref] = fila;
   });
   escribirOrdenesP2P_(sh, filas);
-  PropertiesService.getScriptProperties().setProperty('ORDENES_ULTIMA_OKX_APP', String(Date.now()));
+  propsBot_().setProperty('ORDENES_ULTIMA_OKX_APP', String(Date.now()));
   return { ok: true, recibidas: lista.length, unidas: unidas, agregadas: agregadas, yaEstaban: yaEstaban };
 }
 

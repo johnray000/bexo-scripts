@@ -370,7 +370,7 @@ function archivarHistorial() {
   if (!sh || sh.getLastRow() < 2) { Logger.log('Nada que archivar.'); return; }
 
   // --- Abrir (o crear) el archivo externo ---
-  var props = PropertiesService.getScriptProperties();
+  var props = propsBot_();
   var id = props.getProperty(ARCHIVO_PROP);
   var dest = null;
   if (id) { try { dest = SpreadsheetApp.openById(id); } catch (e) { dest = null; } }

@@ -538,7 +538,15 @@ def esperar_listo():
     return ''
 
 
-def pagar(telefono, cedula, banco, monto, tel=None, mov='', fin=''):
+def faltan_partes(mov, partes, archivo=None):
+    """Reparto (mov "MOV-…#2", partes = 2): los números de pago que todavía no están pagados desde acá."""
+    if not partes or '#' not in mov:
+        return []
+    base = mov.split('#')[0]
+    return [k for k in range(1, int(partes) + 1) if not ya_pagado('%s#%d' % (base, k), archivo)]
+
+
+def pagar(telefono, cedula, banco, monto, tel=None, mov='', fin='', partes=0):
     global T
     T = tel or Telefono()
     telefono, cedula, banco = digitos(telefono), digitos(cedula), digitos(banco)[:4]
@@ -572,8 +580,14 @@ def pagar(telefono, cedula, banco, monto, tel=None, mov='', fin=''):
                  % ESPERA_LISTO_S, 4, botones(mov, fin))
         return 'sin listo'
     marcar_pagado(mov, ref)
-    T.avisar('Mercantil: pago hecho ✅', 'Bs %s a %s · ref %s · desde %s' % (fmt(monto), tapar(telefono), ref, cuenta),
-             4, botones(mov, fin))
+    faltan = faltan_partes(mov, partes)
+    cual = ' (pago %s de %s)' % (mov.split('#')[1], partes) if partes and '#' in mov else ''
+    # en un reparto, FIN recién cuando están todos: si no, pasaría a CONTADO con un pago pendiente
+    T.avisar('Mercantil: pago hecho ✅' + cual,
+             'Bs %s a %s · ref %s · desde %s%s' % (fmt(monto), tapar(telefono), ref, cuenta,
+                                                   '\nFalta el pago %s: tocalo en la tarjeta.' % ', '.join(map(str, faltan))
+                                                   if faltan else ''),
+             4, botones(mov, '' if faltan else fin))
     return 'ok ' + ref
 
 
@@ -585,11 +599,12 @@ def main():
     p.add_argument('--monto', required=True, type=float, help='en Bs, p. ej. 5000')
     p.add_argument('--mov', default='', help='id del comprobante (lo pone escuchar_ntfy.py)')
     p.add_argument('--fin', default='', help='link del botón FIN (lo pone escuchar_ntfy.py)')
+    p.add_argument('--partes', default=0, type=int, help='cuántos pagos tiene el reparto (lo pone escuchar_ntfy.py)')
     a = p.parse_args()
     if ya_pagado(a.mov):
         sys.exit('El comprobante %s ya está pagado (%s): no lo pago de nuevo.' % (a.mov, PAGADOS))
     try:
-        print(pagar(a.telefono, a.cedula, a.banco, a.monto, mov=a.mov, fin=a.fin))
+        print(pagar(a.telefono, a.cedula, a.banco, a.monto, mov=a.mov, fin=a.fin, partes=a.partes))
     except Frenado as e:
         print('Frenado:', e)
         try:

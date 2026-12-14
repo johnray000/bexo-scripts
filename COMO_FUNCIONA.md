@@ -3,6 +3,13 @@
 Guía corta para retomar. El teléfono y el VPS usan siempre `main` (ver CLAUDE.md). El detalle técnico del recorrido
 está en `BINANCE_ORDEN.md`; esto es lo que hay que saber para usarlo.
 
+## 0. Últimos cambios (lo más nuevo arriba)
+
+- **10/12/2026 · Estado_Bot (PR 141):** lo que el bot recuerda (hasta dónde subió cada exchange y cuenta UY, estados
+  de WhatsApp, memoria del intake, cuenta elegida en una pre-orden) está en la hoja oculta **Estado_Bot**. En
+  Propiedades del script quedan solo claves y configuración. Clave nueva sin el editor: `cargarClaveDesdeHoja` (0_Config.gs).
+- **10/12/2026 · Notas de voz (PR 139):** reaccioná con ✍️ a un audio y te llega transcripto a ntfy (sección 6c).
+
 ## 1. Un comprobante, de punta a punta
 
 ```
@@ -54,8 +61,16 @@ Lo que nunca hace solo: tocar **Realizar Orden** ni liberar (eso pide tu huella)
 - Si la respuesta sugerida trae **tasa, cálculo, alias o disponibilidad**, llega a ntfy como borrador con
   **📤 Enviar** (un solo uso; nada sale sin tu toque). Usa tus frases: "Si tengo disponibilidad", "0.585",
   "15.600 bs", "Puedes transferir a este alias", y para más de **250.000 pesos** dos alias + "Envía mitad y mitad".
-- Lo dudoso queda a mano: incidentes, divisiones, Colombia/Brasil, ruta inversa (Bs allá → pesos acá),
-  respuestas en dólares.
+- **Cotizaciones** (`pedidoDeCalculo_` y `calcularIntake_` en `22_Intake.gs`): una sola cuenta,
+  monto × tasa = Bs → Bs ÷ tu tasa neta = pesos. El monto puede venir en pesos, Bs, dólares o euros; la tasa del
+  dólar es la que diga el cliente ("40$ a 1000bs", "a tasa 1000", "a razón de 1000", "x 1000", "1000 bs el dólar")
+  o la que nombre ("BCV"/"oficial", "euro" o "USDT"/"Binance"). Si no dice ninguna, le responde dos: "X pesos a tasa
+  BCV" (dólar oficial) y "Y pesos a tasa USDT" (tu precio de USDT en Binance, columna USDT VES de la hoja Tasas). Con dólares, euros o Bs que quiere enviar calcula aunque no
+  pregunte "cuánto". El borrador muestra la cuenta (🧮) y la hoja Intake la guarda en la columna **Cuenta**.
+  Va con **revisar** (sin número si la tasa no es creíble) cuando la tasa del cliente está a menos de la mitad o a
+  más de 2,5 veces el BCV, o cuando nombra una tasa en pesos que no es la tuya ("a 0.60").
+- Lo dudoso queda a mano: incidentes, divisiones, Colombia/Brasil, ruta inversa (Bs allá → pesos acá, por ejemplo
+  "pasar a pesos 190mil Bs").
 - Tasas: la neta de la hoja Tasas; BCV y euro de ve.dolarapi.com → Yadio → `TASA_BCV`/`TASA_EURO` de la config →
   la última buena guardada (72 h). `probarTasasIntake()` en el editor muestra cada fuente.
 - Alias de cobro: el orden del dashboard (`CUENTAS_PAUSADAS = ['APB']`, `CUENTAS_AL_FINAL = ['BBJ']` en `5_Dashboard.gs`).
@@ -64,12 +79,31 @@ Lo que nunca hace solo: tocar **Realizar Orden** ni liberar (eso pide tu huella)
 - Tus mensajes: para que el intake sepa si ya contestaste, WAHA tiene que mandarlos (evento `message.any`).
   `ssh <vps> python3 - aplicar < ~/bexo-scripts/vps/webhook_tus_mensajes.py` (sin `aplicar` solo muestra cómo está;
   `volver` lo deshace). doPost ignora un mensaje repetido por su id.
-- **Cuánto acierta**: `resumenIntake()` en el editor manda a ntfy los últimos 7 días (sugerido vs lo que contestaste
-  en 30 min: acierta / faltó / sobró, y qué quedó a mano). Necesita tus mensajes registrados.
+- **Cuánto acierta**: los lunes a las 9, `resumenIntake` (23_IntakeVivo.gs) manda a ntfy los últimos 7 días
+  (sugerido vs lo que contestaste en 30 min: acierta / faltó / sobró, y qué quedó a mano) y la lista de **cálculos
+  que el bot no hizo o hizo distinto** que vos. El activador se instala solo; también se puede correr en el editor.
+  Esa lista es para sumar cada caso a `pruebas/intake_casos.json` (sin datos de clientes): así un error real no
+  vuelve. Necesita tus mensajes registrados.
 - **Importante**: subí a Apps Script siempre desde la rama que tiene todo. Del 18 al 24/11 el intake estuvo apagado
   porque se subió desde `main` sin él; desde el 26/11 está todo en `main`.
 
 Diseño completo y números de tus chats: documento "Bexo · Diseño del intake de WhatsApp" (Claude Docs).
+
+### Comprobante a tu nombre sin CBU
+
+Algunos comprobantes (Cuenta DNI, por ejemplo) muestran "John Ray Angulo" pero no el CBU, el CVU ni el alias. Antes
+quedaban en REVISAR y no salía la pre-orden. Ahora `cuentaSupuesta_` (4_LeerComprobantes.gs) deduce la cuenta: primero
+el alias que le pasaste a ese cliente por WhatsApp en las últimas 12 h, y si no hay, la cuenta de su último envío
+CONTADO (hasta 120 días). La tarjeta de ntfy avisa "⚠️ No dice a qué cuenta: supuse CDJ (la de su último envío)".
+
+### Foto con datos de pago
+
+Hay clientes que, junto con la transferencia en pesos, mandan la foto de un Pago Móvil viejo con "a esta" para
+decirte a dónde va la plata. Esa foto no es un pago a vos. `completarVes_` (13_CuentasVes.gs) la reconoce cuando
+los Bs fueron a una cuenta que no es tuya y además la fecha del comprobante es de otro día, o el mismo cliente
+mandó un comprobante en pesos 3 h antes o después. Entonces los datos (teléfono, cédula, banco) van a la Agenda
+como si los hubiera escrito, la pre-orden los propone, la fila queda DESCARTADO y te llega un aviso a ntfy.
+Si no se leen completos, queda como antes: Cuenta TERCERO en REVISAR.
 
 ## 4. Si algo falla
 
@@ -88,6 +122,34 @@ Diseño completo y números de tus chats: documento "Bexo · Diseño del intake 
 2. Apps Script: `bash ~/bexo-scripts/apps-script/subir.sh` (sube y publica la versión nueva del /exec)
 
 Lo del teléfono (`binance_orden.py`, `bexo_ntfy.py`) toma efecto con el `pull`: cada orden corre el código de nuevo.
+
+## 5b. Qué cuenta va con cada comprobante (y cuándo se divide)
+
+`24_Reparto.gs` lee la **conversación** de la operación (hoja Intake: lo del cliente y lo tuyo, con dónde va cada
+foto), no un mensaje suelto. Se recalcula con cada tanda nueva y, si cambia, la tarjeta llega de nuevo. Casos del
+historial:
+
+| Lo que pasa en el chat | Qué hace |
+|---|---|
+| foto + cuenta A … tu capture … foto + cuenta B (El Panita, Dayana) | cada comprobante con la suya |
+| dos fotos seguidas y una cuenta | las dos con esa cuenta |
+| la cuenta antes de la foto | es de ese comprobante |
+| "Mejor para esta cuenta pana disculpa" + otra cuenta (Alex) | gana la nueva ("Disculpa la hora" no cuenta) |
+| vos: "Está bloqueada, que mande otra" | avisa "Pediste otra cuenta y todavía no llegó"; cuando llega, es esa |
+| "16mil para esa… / Los otros 80 mil para esta" (Gustavo), "60.000 a esta…" (Riki) | divide con el monto de antes de cada cuenta |
+| "…vas a pasar 9 mil / Lo demás a este último" (El Panita) | monto después de la cuenta; "lo demás" se lleva el resto |
+| "A esa 20$ … Y a esta los 10$" (Silvany) | en dólares: en proporción (2/3 y 1/3) |
+| "Son 50 mil… / Son 100 pesos…" con 150 mil de total (Alida) | "100" = 100 mil |
+| "mitad y mitad" + dos cuentas | mitad y mitad |
+| dos cuentas sin ningún monto (Nathaly) | tarjeta normal con "Mandó 2 cuentas sin montos: … Elegí en la página" |
+| montos que no cierran con el comprobante | tarjeta normal con el porqué |
+
+Dividida, la tarjeta trae **📲 Pago 1 / 📲 Pago 2** (Mercantil; "✅ Bin N" si es transferencia) y Ok fino. El
+"pago hecho" del primero dice "Falta el pago 2" sin FIN; el del último trae FIN. En la página: cada pago con
+**📲 Mercantil N / ✅ Binance N**, y **✖ No dividir** (no se vuelve a dividir solo). Si no lo leyó bien, pegá el
+reparto en "Otra cuenta: pegá los datos". Confirmar/FIN: Destino con todas las cuentas.
+
+Para revisarlo contra el historial: `node pruebas/probar_reparto_appscript.js` (casos armados con datos inventados).
 
 ## 6. Pago móvil por Mercantil
 
@@ -116,6 +178,18 @@ Para grabar pantallas de cualquier app: `python ~/bexo-scripts/telefono/grabar_a
   por números y confirmación con BORRAR; `--ver N` lista un grupo.
 - `vps/exportar_chats_waha.py`: baja los chats de clientes de WAHA (para las pruebas del intake; el archivo tiene
   datos de clientes y nunca va al repo).
+
+## 6c. Notas de voz (solo las que elegís)
+
+- Todo audio que llega (cliente o contacto común, por ejemplo Marcos) se guarda callado en Drive, carpeta
+  **Audios WhatsApp**, y en la hoja **Audios** como `GUARDADO`. No avisa ni gasta nada.
+- Para pasarlo a texto: desde tu WhatsApp le reaccionás al audio con ✍️ (o 📝). A los ~10 s llega a ntfy
+  "🎙️ Nombre · 1:42" con un resumen (si es largo, con 👉 lo que tenés que hacer) y el texto completo, más
+  **🎧 Escuchar**. El texto queda en la hoja Audios (`LISTO`). Las otras reacciones no hacen nada.
+- Transcribe Whisper en Groq (propiedad `GROQ_KEY`); resume DeepSeek. Código: `25_NotasDeVoz.gs`.
+- WAHA tiene que mandar las reacciones: `ssh <vps> python3 - aplicar < ~/bexo-scripts/vps/webhook_reacciones.py`.
+- Los audios que nunca pediste se borran de Drive a los 30 días (la fila queda como `BORRADO`).
+- Probar sin WhatsApp: `probarUltimoAudio` (25_NotasDeVoz.gs) transcribe el último audio guardado.
 
 ## 7. Pruebas (antes de pedir una prueba en el teléfono)
 

@@ -24,5 +24,6 @@ la Brújula P2P y el intake de clientes. El radar de spreads vive en otro repo (
 ## Para seguir leyendo
 
 - `COMO_FUNCIONA.md`: el recorrido de un comprobante, los botones y qué tiene que estar andando.
+- `docs/FACTURACION.md`: la facturación de Uruguay (Movs UY → hoja Facturar UY) y el plan para emitir en Zureo.
 - `pruebas/BRUJULA_REVISION.md`: cómo revisar los números de la Brújula (`node pruebas/probar_brujula.js`).
 - `apps-script/LEEME.md`: clasp y `subir.sh`.

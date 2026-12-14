@@ -24,6 +24,7 @@ function doPost(e) {
     if (data.pagoMovil) return datosPagoMovil_(data);
     if (data.reenviarTarjeta) return reenviarTarjetaWeb_(data);   // telefono/reenviar_tarjeta.py (21_Ntfy.gs)            // mercantil_pago.py pide los datos (21_Ntfy.gs)
     if (data.movimientosUY) return recibirMovimientosUY_(data);
+    if (data.facturaZureo) return recibirFacturaZureo_(data);       // facturacion/zureo.py (18_FacturasZureo.gs)
     if (data.ordenesP2P) return recibirOrdenesP2P_(data);
     if (data.ordenesOKX) return recibirOrdenesOKX_(data);
     if (data.ordenesBybit || data.soloAnunciosBybit) return recibirOrdenesBybit_(data);
@@ -38,6 +39,10 @@ function doPost(e) {
    // --- FIREWALL ANTI-BASURA ---
     if (e.postData.contents.includes("status@broadcast") || rawFrom.includes('@g.us') || altFrom.includes('@g.us')) {
     return ContentService.createTextOutput(JSON.stringify({status: "ignorado"})).setMimeType(ContentService.MimeType.JSON);
+    }
+    // Reacción: ✍️ tuya a un audio = transcribirlo (25_NotasDeVoz.gs). Las demás reacciones no entran al Buffer.
+    if (esReaccion_(data)) {
+      return ContentService.createTextOutput(JSON.stringify({status: pedirTranscripcion_(data)})).setMimeType(ContentService.MimeType.JSON);
     }
     // Un mismo mensaje no se procesa dos veces (con "message" y "message.any" a la vez WAHA lo mandaría repetido)
     if (payload.id) {
@@ -69,7 +74,7 @@ function doPost(e) {
     // ==========================================
     // RECOMENDACIÓN: Pon su número real aquí. Es la única forma infalible.
     const BLACKLIST_PHONES = listaConfig_('BLACKLIST_TELEFONOS'); // propiedad del script, ver 0_Config.gs
-    const BLACKLIST_NAMES = ['bexo gudy']; 
+    const BLACKLIST_NAMES = [];   // Gudy salió de la lista el 12/12 (volvió a mandar comprobantes)
 
     if (BLACKLIST_PHONES.includes(phone) || BLACKLIST_NAMES.some(bName => name.toLowerCase().includes(bName))) {
     return ContentService.createTextOutput(JSON.stringify({status: "ignorado_blacklist"})).setMimeType(ContentService.MimeType.JSON);
@@ -107,6 +112,9 @@ function doPost(e) {
         }
       }
     }
+
+    // Audios de cualquiera: se guardan callados, se transcriben solo si les reaccionás con ✍️ (25_NotasDeVoz.gs)
+    if (hasMedia && esAudio_(payload)) guardarAudio_(payload, phone, name);
 
     // Solo clientes del Directorio. Si no lo es, la imagen se va a la papelera.
     if (driveId && isClient) { encolarMovimiento_(phone, name, driveId); agendarLecturaRapida_(); }

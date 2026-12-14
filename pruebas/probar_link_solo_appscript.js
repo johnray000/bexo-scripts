@@ -2,6 +2,7 @@
 const fs=require('fs'),vm=require('vm');
 const ctx={CONFIG:{},PropertiesService:{getScriptProperties:()=>({getProperty:()=>null})},console};
 vm.createContext(ctx);
+ctx.propsBot_ = () => ctx.PropertiesService.getScriptProperties();   // 26_EstadoBot.gs: en las pruebas, el estado va a las mismas Propiedades falsas
 vm.runInContext(fs.readFileSync('apps-script/9_P2P.gs','utf8'),ctx);
 vm.runInContext(fs.readFileSync('apps-script/11_PreOrden.gs','utf8'),ctx);
 const enviados=[]; ctx.whatsAppConfirmado_=t=>{enviados.push(t);return true;};

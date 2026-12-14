@@ -27,7 +27,7 @@ function diagnosticoPlanilla_(data) {
   var salida = function (obj) {
     return ContentService.createTextOutput(JSON.stringify(obj)).setMimeType(ContentService.MimeType.JSON);
   };
-  var token = PropertiesService.getScriptProperties().getProperty('ORDENES_TOKEN');
+  var token = propsBot_().getProperty('ORDENES_TOKEN');
   if (!token || data.token !== token) return salida({ error: 'no autorizado' });
   try {
     return salida(diagnosticoDatos_(String(data.buscar || '')));
@@ -44,7 +44,7 @@ function probarDiagnostico() {
 function diagnosticoDatos_(buscar) {
   var ss = SpreadsheetApp.getActiveSpreadsheet();
   var ahora = Date.now();
-  var props = PropertiesService.getScriptProperties();
+  var props = propsBot_();
   var r = { ok: true, ahora: ahora };
 
   // --- Interruptores ---

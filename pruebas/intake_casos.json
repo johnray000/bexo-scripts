@@ -24,7 +24,8 @@
   "nombre": "saludo ya hecho",
   "texto": "Hola",
   "yaSaludo": true,
-  "tipos": []
+  "tipos": [],
+  "mensajes": []
  },
  {
   "nombre": "pide tasa",
@@ -49,7 +50,8 @@
   ],
   "tipos": [
    "tasa"
-  ]
+  ],
+  "mensajes": []
  },
  {
   "nombre": "remesa",
@@ -59,7 +61,8 @@
   ],
   "tipos": [
    "tasa"
-  ]
+  ],
+  "mensajes": []
  },
  {
   "nombre": "pesos a bs",
@@ -112,7 +115,7 @@
   ]
  },
  {
-  "nombre": "dólares BCV",
+  "nombre": "dólares sin decir tasa: BCV y USDT",
   "texto": "Me puedes decir cuánto es en pesos para que lleguen $60 a Venezuela",
   "intenciones": [
    "calculo",
@@ -122,7 +125,8 @@
    "calculo"
   ],
   "mensajes": [
-   "89.100 pesos"
+   "89.100 pesos a tasa BCV",
+   "115.400 pesos a tasa USDT"
   ]
  },
  {
@@ -151,7 +155,8 @@
   "tipos": [
    "saludo",
    "disponible"
-  ]
+  ],
+  "mensajes": []
  },
  {
   "nombre": "hasta qué hora",
@@ -161,7 +166,8 @@
   ],
   "tipos": [
    "disponible"
-  ]
+  ],
+  "mensajes": []
  },
  {
   "nombre": "pide alias",
@@ -185,7 +191,8 @@
   ],
   "tipos": [
    "alias"
-  ]
+  ],
+  "mensajes": []
  },
  {
   "nombre": "alias con monto chico",
@@ -246,7 +253,8 @@
   ],
   "tipos": [
    "en_proceso"
-  ]
+  ],
+  "mensajes": []
  },
  {
   "nombre": "comprobante a la de siempre",
@@ -258,7 +266,8 @@
   ],
   "tipos": [
    "en_proceso"
-  ]
+  ],
+  "mensajes": []
  },
  {
   "nombre": "pide capture no es comprobante",
@@ -270,7 +279,8 @@
    "comprobante",
    "avisa_pago"
   ],
-  "tipos": []
+  "tipos": [],
+  "mensajes": []
  },
  {
   "nombre": "pasame el capture",
@@ -281,7 +291,8 @@
   "no": [
    "comprobante"
   ],
-  "tipos": []
+  "tipos": [],
+  "mensajes": []
  },
  {
   "nombre": "datos sin foto",
@@ -293,7 +304,8 @@
   "no": [
    "comprobante"
   ],
-  "manual": false
+  "manual": false,
+  "mensajes": []
  },
  {
   "nombre": "al mismo número",
@@ -303,7 +315,8 @@
    "quiere_enviar",
    "destino_ref",
    "gracias"
-  ]
+  ],
+  "mensajes": []
  },
  {
   "nombre": "división",
@@ -311,7 +324,8 @@
   "intenciones": [
    "division"
   ],
-  "manual": true
+  "manual": true,
+  "mensajes": []
  },
  {
   "nombre": "incidente",
@@ -320,7 +334,8 @@
    "incidente"
   ],
   "manual": true,
-  "tipos": []
+  "tipos": [],
+  "mensajes": []
  },
  {
   "nombre": "falta plata",
@@ -328,7 +343,8 @@
   "intenciones": [
    "incidente"
   ],
-  "manual": true
+  "manual": true,
+  "mensajes": []
  },
  {
   "nombre": "Colombia",
@@ -339,7 +355,8 @@
   "manual": true,
   "tipos": [
    "saludo"
-  ]
+  ],
+  "mensajes": []
  },
  {
   "nombre": "PIX",
@@ -348,7 +365,8 @@
   "intenciones": [
    "otra_ruta"
   ],
-  "manual": true
+  "manual": true,
+  "mensajes": []
  },
  {
   "nombre": "gracias",
@@ -357,7 +375,8 @@
    "gracias"
   ],
   "tipos": [],
-  "manual": false
+  "manual": false,
+  "mensajes": []
  },
  {
   "nombre": "confirma",
@@ -366,7 +385,8 @@
    "confirma"
   ],
   "tipos": [],
-  "manual": false
+  "manual": false,
+  "mensajes": []
  },
  {
   "nombre": "difusión ajena",
@@ -374,7 +394,8 @@
   "manual": true,
   "no": [
    "calculo"
-  ]
+  ],
+  "mensajes": []
  },
  {
   "nombre": "ruta inversa (tiene Bs allá)",
@@ -385,17 +406,20 @@
   "manual": true,
   "no": [
    "comprobante"
-  ]
+  ],
+  "mensajes": []
  },
  {
   "nombre": "ruta inversa en dos líneas",
   "texto": "Tengo en Venezuela\n15.500 BS\nCuántos pesos son",
-  "manual": true
+  "manual": true,
+  "mensajes": []
  },
  {
   "nombre": "respuesta en dólares",
   "texto": "Me dices cuantos dolares llegan a venezuela si envio 40 mil pesos",
-  "manual": true
+  "manual": true,
+  "mensajes": []
  },
  {
   "nombre": "cuánto es en pesos = bolívares",
@@ -432,7 +456,8 @@
   "texto": "Bueno bro",
   "no": [
    "saludo"
-  ]
+  ],
+  "mensajes": []
  },
  {
   "nombre": "quiere enviar sin pregunta: disponible, sin cálculo",
@@ -443,14 +468,16 @@
   ],
   "no": [
    "calculo"
-  ]
+  ],
+  "mensajes": []
  },
  {
   "nombre": "Ok fino una sola vez",
   "texto": "[Mensaje sin texto]",
   "media": true,
   "enProceso": true,
-  "tipos": []
+  "tipos": [],
+  "mensajes": []
  },
  {
   "nombre": "datos después de la foto",
@@ -458,7 +485,8 @@
   "fotoPendiente": true,
   "tipos": [
    "en_proceso"
-  ]
+  ],
+  "mensajes": []
  },
  {
   "nombre": "26/11 ruta inversa: te paso bolívares para pesos",
@@ -470,10 +498,11 @@
   "manual": true,
   "tipos": [
    "saludo"
-  ]
+  ],
+  "mensajes": []
  },
  {
-  "nombre": "26/11 que llegue 15 = dólares BCV",
+  "nombre": "26/11 que llegue 15 = dólares, BCV y USDT",
   "texto": "Buen día ¿Cómo estás ?.\nSe puede cambiar para que llegue 15?",
   "intenciones": [
    "calculo",
@@ -485,7 +514,8 @@
    "calculo"
   ],
   "mensajes": [
-   "22.300 pesos"
+   "22.300 pesos a tasa BCV",
+   "28.800 pesos a tasa USDT"
   ]
  },
  {
@@ -495,37 +525,43 @@
    "calculo"
   ],
   "mensajes": [
-   "44.500 pesos"
+   "44.500 pesos a tasa BCV",
+   "57.700 pesos a tasa USDT"
   ]
  },
  {
   "nombre": "26/11 Bien: charla, no pregunta",
   "texto": "Bien",
   "manual": false,
-  "tipos": []
+  "tipos": [],
+  "mensajes": []
  },
  {
   "nombre": "26/11 Dale ya te aviso: charla",
   "texto": "Dale. Ya te aviso el número de cuenta",
   "manual": false,
-  "tipos": []
+  "tipos": [],
+  "mensajes": []
  },
  {
   "nombre": "una pregunta corta sigue siendo para vos",
   "texto": "Como a si?",
-  "manual": true
+  "manual": true,
+  "mensajes": []
  },
  {
   "nombre": "25/11 monto en Bs para el destino: sin borrador",
   "texto": "Acá pana 8.000bs",
-  "tipos": []
+  "tipos": [],
+  "mensajes": []
  },
  {
   "nombre": "Digo 10 mil (pesos): disponible",
   "texto": "Digo 10 mil",
   "tipos": [
    "disponible"
-  ]
+  ],
+  "mensajes": []
  },
  {
   "nombre": "después de cerrar, una pregunta nueva es otra operación (Dayana 26/11)",
@@ -534,7 +570,8 @@
   "enProceso": false,
   "tipos": [
    "calculo"
-  ]
+  ],
+  "mensajes": []
  },
  {
   "nombre": "\"Aque cta te paso?\" pide el alias (Jairo 27/11)",
@@ -544,13 +581,181 @@
   ],
   "tipos": [
    "alias"
-  ]
+  ],
+  "mensajes": []
  },
  {
   "nombre": "\"Cuál cta te paso\" pide el alias",
   "texto": "Cual cta te paso",
   "intenciones": [
    "pide_alias"
+  ],
+  "mensajes": []
+ },
+ {
+  "nombre": "2/12 dólares a la tasa del cliente, sin 'cuánto'",
+  "texto": "Hola John cómo estás?? Tendrás para enviar 40$ a 1000bs?",
+  "intenciones": [
+   "saludo",
+   "disponibilidad",
+   "usd"
+  ],
+  "tipos": [
+   "saludo",
+   "disponible",
+   "calculo"
+  ],
+  "mensajes": [
+   "76.900 pesos"
+  ]
+ },
+ {
+  "nombre": "tasa del cliente: a tasa de",
+  "texto": "quiero mandar 40$ a la tasa de 1000",
+  "tipos": [
+   "calculo"
+  ],
+  "mensajes": [
+   "76.900 pesos"
+  ]
+ },
+ {
+  "nombre": "tasa del cliente: a razón de",
+  "texto": "40 dolares a razón de 1.000 cuanto es",
+  "tipos": [
+   "calculo"
+  ],
+  "mensajes": [
+   "76.900 pesos"
+  ]
+ },
+ {
+  "nombre": "tasa del cliente: x",
+  "texto": "40$ x 1000",
+  "tipos": [
+   "calculo"
+  ],
+  "mensajes": [
+   "76.900 pesos"
+  ]
+ },
+ {
+  "nombre": "tasa del cliente: Bs el dólar, antes del monto",
+  "texto": "a 1000 bs el dolar, 40$",
+  "tipos": [
+   "calculo"
+  ],
+  "mensajes": [
+   "76.900 pesos"
+  ]
+ },
+ {
+  "nombre": "tasa del cliente con que lleguen",
+  "texto": "para que lleguen 40 a 1000",
+  "tipos": [
+   "calculo"
+  ],
+  "mensajes": [
+   "76.900 pesos"
+  ]
+ },
+ {
+  "nombre": "tasa del cliente imposible: a mano, sin número",
+  "texto": "Necesito enviar 40$ a 100",
+  "tipos": [],
+  "manual": true,
+  "mensajes": []
+ },
+ {
+  "nombre": "dólares sin tasa: BCV y USDT",
+  "texto": "Tendrás para enviar 40$?",
+  "tipos": [
+   "disponible",
+   "calculo"
+  ],
+  "mensajes": [
+   "59.400 pesos a tasa BCV",
+   "76.900 pesos a tasa USDT"
+  ]
+ },
+ {
+  "nombre": "40$ a 2 cuentas no es una tasa",
+  "texto": "enviar 40$ a 2 cuentas",
+  "tipos": [
+   "calculo"
+  ],
+  "mensajes": [
+   "59.400 pesos a tasa BCV",
+   "76.900 pesos a tasa USDT"
+  ]
+ },
+ {
+  "nombre": "Bs que quiere enviar, sin 'cuánto'",
+  "texto": "quiero mandar 40mil bs",
+  "tipos": [
+   "calculo"
+  ],
+  "mensajes": [
+   "76.900 pesos"
+  ]
+ },
+ {
+  "nombre": "el cliente nombra otra tasa en pesos: revisar",
+  "texto": "mandar 30 mil a 0.60?",
+  "tipos": [
+   "calculo"
+  ],
+  "mensajes": [
+   "15.600 bs"
+  ],
+  "manual": true
+ },
+ {
+  "nombre": "1/12 tiene Bs y quiere pesos: otra ruta",
+  "texto": "Necesito pasar a pesos 190mil Bs a la cuenta de Mamá. Cuánto sería?",
+  "intenciones": [
+   "otra_ruta"
+  ],
+  "tipos": [],
+  "manual": true,
+  "mensajes": []
+ },
+ {
+  "nombre": "dice BCV: solo BCV",
+  "texto": "Rey para enviar 40$ a tasa BCV cuántos pesos son?",
+  "tipos": [
+   "calculo"
+  ],
+  "mensajes": [
+   "59.400 pesos"
+  ]
+ },
+ {
+  "nombre": "dice tasa euro: solo euro",
+  "texto": "cuanto es 40$ a tasa euro",
+  "tipos": [
+   "calculo"
+  ],
+  "mensajes": [
+   "69.200 pesos"
+  ]
+ },
+ {
+  "nombre": "tasa del cliente: solo esa, sin BCV ni euro",
+  "texto": "Tendrás para enviar 40$ a 1000bs?",
+  "mensajes": [
+   "Si tengo disponibilidad",
+   "76.900 pesos"
+  ]
+ },
+ {
+  "nombre": "dice USDT/Binance: solo USDT",
+  "texto": "cuanto es 40$ a tasa binance",
+  "tipos": [
+   "calculo"
+  ],
+  "mensajes": [
+   "76.900 pesos"
   ]
  }
 ]

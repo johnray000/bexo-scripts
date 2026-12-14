@@ -29,7 +29,7 @@ var ESTADO_TIPOS_OK   = ['image/jpeg', 'image/png', 'image/webp'];
 
 // --- Lo que corre el trigger diario ---
 function publicarEstadoDiario() {
-  var props = PropertiesService.getScriptProperties();
+  var props = propsBot_();
   var hoy = Utilities.formatDate(new Date(), 'GMT-3', 'yyyy-MM-dd');
   if (props.getProperty('ESTADO_ULTIMO_DIA') === hoy) return;   // ya hubo estado hoy
 
@@ -60,7 +60,7 @@ function verAudienciaEstados() {
 // --- Diagnóstico: trigger, último estado y si un número está en la audiencia ---
 // Para revisar otro número, cambiá ESTADO_TEST_TEL antes de ejecutarla.
 function diagnosticoEstados() {
-  var props = PropertiesService.getScriptProperties();
+  var props = propsBot_();
   var trig = ScriptApp.getProjectTriggers().filter(function (t) {
     return t.getHandlerFunction() === 'publicarEstadoDiario';
   });
@@ -76,7 +76,7 @@ function diagnosticoEstados() {
 
 // --- Borra el último estado publicado (sirve para deshacer una prueba) ---
 function borrarUltimoEstado() {
-  var props = PropertiesService.getScriptProperties();
+  var props = propsBot_();
   var id = props.getProperty('ESTADO_ULTIMO_ID');
   var lista = JSON.parse(props.getProperty('ESTADO_ULTIMO_CONTACTOS') || '[]');
   if (!id) { Logger.log('No hay estado guardado para borrar'); return; }
@@ -143,7 +143,7 @@ function publicarEstado_(contactos, esPrueba) {
     }
   }
 
-  var props = PropertiesService.getScriptProperties();
+  var props = propsBot_();
   if (id) props.setProperty('ESTADO_ULTIMO_ID', id);
   props.setProperty('ESTADO_ULTIMO_CONTACTOS', JSON.stringify(contactos));
   Logger.log('Estado ' + tipo + ' publicado a ' + contactos.length + ' contactos (id ' + id + ')');
@@ -169,7 +169,7 @@ function siguienteImagen_() {
   lista.sort(function (a, b) { return a.getName() < b.getName() ? -1 : 1; });
   if (!ESTADO_ROTAR) return lista[0];
 
-  var ultima = PropertiesService.getScriptProperties().getProperty('ESTADO_ULTIMA_IMAGEN') || '';
+  var ultima = propsBot_().getProperty('ESTADO_ULTIMA_IMAGEN') || '';
   for (var i = 0; i < lista.length; i++) {
     if (lista[i].getName() > ultima) return lista[i];
   }
@@ -237,7 +237,7 @@ function resolverJids_(tels) {
 
   Logger.log(Object.keys(jids).length + ' con WhatsApp, ' + sinWa.length + ' sin WhatsApp, ' + siguenFallando.length + ' con error de WAHA');
   // Solo se anota cuando la cantidad cambia: si siempre son los mismos, no ensucia Debug_Errores
-  var props = PropertiesService.getScriptProperties();
+  var props = propsBot_();
   if (sinWa.length && String(sinWa.length) !== props.getProperty('ESTADO_SIN_WA_CANT')) {
     logError_('ESTADO_SIN_WA', sinWa.length + ' números: ' + sinWa.slice(0, 30).join(', '));
   }

@@ -21,7 +21,7 @@ function recibirOrdenesP2P_(data) {
   var salida = function (obj) {
     return ContentService.createTextOutput(JSON.stringify(obj)).setMimeType(ContentService.MimeType.JSON);
   };
-  var props = PropertiesService.getScriptProperties();
+  var props = propsBot_();
   var token = props.getProperty('ORDENES_TOKEN');
   if (!token || data.token !== token) return salida({ error: 'no autorizado' });
   var lock = LockService.getScriptLock();
@@ -122,7 +122,7 @@ function leerExportC2C_() {
  * La primera vez (sin TRADERS_HASTA) además aprende el número de anuncio de cada trader del export.
  */
 function actualizarTradersVes_(lista, desde) {
-  var props = PropertiesService.getScriptProperties();
+  var props = propsBot_();
   var sh = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(HOJA_TRADERS_VES);
   if (!sh) throw new Error('No existe la hoja ' + HOJA_TRADERS_VES);
   var filas = leerTradersVesFilas_(sh);
@@ -209,7 +209,7 @@ function actualizarTradersVes_(lista, desde) {
  * Corré instalarControlTradersVes UNA vez: lo revisa todos los días a las 9:30.
  */
 function controlTradersVes() {
-  var ms = Number(PropertiesService.getScriptProperties().getProperty('ORDENES_ULTIMA_SUBIDA')) || 0;
+  var ms = Number(propsBot_().getProperty('ORDENES_ULTIMA_SUBIDA')) || 0;
   if (Date.now() - ms > 2 * 24 * 3600 * 1000) {
     sendWhatsAppMessage_(MI_TELEFONO, '⚠️ traders_ves no se actualiza desde ' +
       (ms ? Utilities.formatDate(new Date(ms), Session.getScriptTimeZone(), 'd/M HH:mm') : 'nunca') +

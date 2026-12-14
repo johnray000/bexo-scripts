@@ -126,5 +126,39 @@ ver('reenviar tarjeta: pide con el token y muestra el resultado', r == '✅ Tarj
 ver('reenviar sin pendientes: lo dice', rt.reenviar(CFG, abrir_falso({'ok': False, 'msg': 'No hay comprobantes en ARS sin confirmar.'})).startswith('⚠️ No hay'))
 ver('reenviar sin ~/.subir-ordenes.env: motivo claro', 'subir-ordenes.env' in rt.reenviar({}))
 
+# reparto: "mercantil MOV-5#2" → pide ese pago y pasa --partes
+DATOS['partes'] = 2
+corridas[:] = []
+mercantil_pago.PAGADOS = tempfile.mktemp()
+ver('mercantil <id>#2 → corre el pago 2 con --partes', esc.procesar({'message': 'mercantil MOV-5#2', 'time': ahora}, ahora) == 'mercantil'
+    and corridas and corridas[-1][corridas[-1].index('--mov') + 1] == 'MOV-5#2' and corridas[-1][corridas[-1].index('--partes') + 1] == '2',
+    corridas[-1:] and corridas[-1][-6:])
+
+# 3/12: el teléfono se queda sin red un momento → reintenta la lectura antes de avisar
+_orig = esc.urllib.request.urlopen
+intentos = []
+class _R:
+    def __enter__(self): return self
+    def __exit__(self, *a): return False
+    def read(self): return json.dumps({'ok': True, 'monto': 1}).encode()
+def _sin_red(n_fallas):
+    def f(req, timeout=60):
+        intentos.append(1)
+        if len(intentos) <= n_fallas: raise OSError('[Errno 101] Network is unreachable')
+        return _R()
+    return f
+esc.ESPERAS_RED = (0, 0)
+esc.urllib.request.urlopen = _sin_red(2)
+cfg_ok = {'WEBAPP_URL': 'https://x', 'ORDENES_TOKEN': 't'}
+ver('sin red 2 veces: al tercer intento lee los datos', esc.pedir_datos_pm('M', cfg_ok).get('ok') and len(intentos) == 3, len(intentos))
+intentos.clear()
+esc.urllib.request.urlopen = _sin_red(5)
+try:
+    esc.pedir_datos_pm('M', cfg_ok); ok = False; motivo = ''
+except ValueError as e:
+    ok = 'reintentando 2 veces' in str(e); motivo = str(e)
+ver('sin red siempre: avisa después de 3 intentos', ok and len(intentos) == 3, motivo)
+esc.urllib.request.urlopen = _orig
+
 print('%d de %d bien' % (bien, n))
 sys.exit(0 if bien == n else 1)

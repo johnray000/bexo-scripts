@@ -199,6 +199,14 @@ function procesarPendientes() {
         if (p.referencia) refs[String(p.referencia)] = true;
 
         var cuenta = inferirCuenta_(p.destino_identificador);
+        // Comprobante a tu nombre que no muestra CBU/CVU ni alias (Cuenta DNI, 9/12): la cuenta se deduce
+        if (!cuenta && esTitularJohn_(p.titular_destino)) {
+          var sup = cuentaSupuesta_(data, i);
+          if (sup) {
+            cuenta = sup.cuenta; p.cuenta_supuesta = sup.por;
+            sh.getRange(fila, C.RAW).setValue(JSON.stringify(p));
+          }
+        }
         var problema = validarDestino_(p);
 
         sh.getRange(fila, C.MONTO).setValue(p.monto || '');
@@ -351,6 +359,50 @@ var MAPA_CUENTAS = {
   'john.diba.brubank':   'BBD',
   'JOHN.RAY.G66':   'G66J',
 };
+
+// ---- cuenta supuesta: el comprobante dice "John Ray Angulo" pero no a qué cuenta ----
+// 9/12: Adrián mandó un comprobante de Cuenta DNI con tu nombre y sin CBU → quedó en REVISAR sin pre-orden.
+// Se deduce, en este orden: (1) el alias que vos le pasaste por WhatsApp en las últimas 12 h (hoja Intake);
+// (2) la cuenta de su último envío CONTADO de los últimos 120 días. La pre-orden lo avisa ("cuenta supuesta")
+// y nada suma hasta que lo aprobás.
+var SUPUESTA_ALIAS_HORAS = 12;
+var SUPUESTA_HISTORIAL_DIAS = 120;
+
+function esTitularJohn_(t) {
+  var n = String(t || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+  return /john/.test(n) && /(ray|angulo)/.test(n);
+}
+
+/** {cuenta, por: 'alias que le pasaste' | 'la de su último envío'} o null. data = Movimientos, i = la fila nueva. */
+function cuentaSupuesta_(data, i) {
+  var tel = String(data[i][C.TELEFONO - 1] || '').replace(/\D/g, '');
+  if (!tel) return null;
+  var codigos = {};
+  for (var k in MAPA_CUENTAS) codigos[MAPA_CUENTAS[k]] = true;
+  try {
+    var ik = SpreadsheetApp.getActiveSpreadsheet().getSheetByName('Intake');
+    if (ik && ik.getLastRow() > 1) {
+      var desde = Math.max(2, ik.getLastRow() - 400), filas = ik.getRange(desde, 1, ik.getLastRow() - desde + 1, 9).getValues();
+      var limite = Date.now() - SUPUESTA_ALIAS_HORAS * 3600e3;
+      for (var j = filas.length - 1; j >= 0; j--) {
+        var f = filas[j], cuando = f[0] instanceof Date ? f[0].getTime() : 0;
+        if (String(f[1]).replace(/\D/g, '') !== tel || f[3] !== 'vos' || cuando < limite) continue;
+        var c = inferirCuenta_(String(f[4] || '').split(/\s+/).filter(function (w) { return /john/i.test(w); })[0]);
+        if (c) return { cuenta: c, por: 'alias que le pasaste' };
+      }
+    }
+  } catch (e) { logError_('CUENTA_SUPUESTA', e.message || e); }
+  var lim = Date.now() - SUPUESTA_HISTORIAL_DIAS * 86400e3;
+  for (var m = 1; m < data.length; m++) {
+    if (m === i || data[m][C.ESTADO - 1] !== E_CONT) continue;
+    if (String(data[m][C.TELEFONO - 1] || '').replace(/\D/g, '') !== tel) continue;
+    var rec = data[m][C.RECIBIDO - 1];
+    if (rec instanceof Date && rec.getTime() < lim) continue;
+    var cu = String(data[m][C.CUENTA - 1] || '').trim();
+    if (codigos[cu]) return { cuenta: cu, por: 'la de su último envío' };   // la hoja va de la más nueva a la más vieja
+  }
+  return null;
+}
 
 function normAlias_(s) {
   return String(s).toLowerCase().replace(/[\s.\-_]/g, '');

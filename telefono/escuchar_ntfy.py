@@ -31,7 +31,7 @@ RAIZ = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 LOG = os.path.expanduser('~/binance_orden.log')
 MAX_EDAD_S = 120
 LINK_BINANCE = re.compile(r'^https://c2c\.binance\.com/\S*[?&]code=\d+\S*$')
-CMD_MERCANTIL = re.compile(r'^mercantil ([\w.:-]{1,80})$')
+CMD_MERCANTIL = re.compile(r'^mercantil ([\w.:-]{1,80}(?:#\d{1,2})?)$')   # "#2": pago 2 de un reparto
 LOG_MERCANTIL = os.path.expanduser('~/mercantil_pago.log')
 ENV = os.path.expanduser('~/.subir-ordenes.env')
 
@@ -63,6 +63,9 @@ def leer_env(ruta=ENV):
     return cfg
 
 
+ESPERAS_RED = (5, 15)   # segundos entre reintentos cuando no hay red
+
+
 def pedir_datos_pm(mov, cfg=None):
     """Los datos del Pago Móvil del comprobante, del Apps Script (doPost {pagoMovil}). Devuelve el dict o lanza
     ValueError con un motivo que se entiende."""
@@ -71,11 +74,21 @@ def pedir_datos_pm(mov, cfg=None):
         raise ValueError('Falta WEBAPP_URL u ORDENES_TOKEN en ~/.subir-ordenes.env')
     cuerpo = json.dumps({'pagoMovil': mov, 'token': cfg['ORDENES_TOKEN']}).encode()
     req = urllib.request.Request(cfg['WEBAPP_URL'], data=cuerpo, headers={'Content-Type': 'application/json'})
-    try:
-        with urllib.request.urlopen(req, timeout=60) as r:
-            d = json.loads(r.read().decode())
-    except (OSError, ValueError) as e:
-        raise ValueError('No pude hablar con la planilla (%s). Revisá la conexión y tocá Mercantil otra vez' % e)
+    # Solo lee los datos (no paga nada): si el teléfono se quedó sin red un momento (3/12: "Network is unreachable"
+    # al pasar de Wi-Fi a datos), reintenta solo antes de avisarte.
+    for i, espera in enumerate(ESPERAS_RED + (None,)):
+        try:
+            with urllib.request.urlopen(req, timeout=60) as r:
+                d = json.loads(r.read().decode())
+            break
+        except OSError as e:
+            if espera is None:
+                raise ValueError('No pude hablar con la planilla (%s), ni reintentando %d veces. Revisá la conexión '
+                                 'y tocá Mercantil otra vez' % (e, len(ESPERAS_RED)))
+            print('%s sin red (%s): reintento en %d s' % (hora(), e, espera), flush=True)
+            time.sleep(espera)
+        except ValueError as e:
+            raise ValueError('No pude hablar con la planilla (%s). Revisá la conexión y tocá Mercantil otra vez' % e)
     if d.get('error') or not d.get('ok'):
         raise ValueError(d.get('error') or 'La planilla no mandó los datos')
     return d
@@ -99,7 +112,8 @@ def correr_mercantil(mov, pedir=pedir_datos_pm, correr=subprocess.run):
         log.flush()
         r = correr([sys.executable, os.path.join(RAIZ, 'mercantil_pago.py'), '--telefono', str(d['telefono']),
                     '--cedula', str(d['cedula']), '--banco', str(d['banco']), '--monto', str(d['monto']),
-                    '--mov', mov, '--fin', str(d.get('fin') or '')], stdout=log, stderr=subprocess.STDOUT)
+                    '--mov', mov, '--fin', str(d.get('fin') or ''), '--partes', str(d.get('partes') or 0)],
+                   stdout=log, stderr=subprocess.STDOUT)
     print('%s terminó (código %d); detalle en %s' % (hora(), r.returncode, LOG_MERCANTIL), flush=True)
     return 'mercantil'
 

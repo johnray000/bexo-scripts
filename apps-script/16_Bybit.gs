@@ -48,7 +48,7 @@ function recibirOrdenesBybit_(data) {
   var salida = function (obj) {
     return ContentService.createTextOutput(JSON.stringify(obj)).setMimeType(ContentService.MimeType.JSON);
   };
-  var token = PropertiesService.getScriptProperties().getProperty('ORDENES_TOKEN');
+  var token = propsBot_().getProperty('ORDENES_TOKEN');
   if (!token || data.token !== token) return salida({ error: 'no autorizado' });
   var lock = LockService.getScriptLock();
   try {
@@ -56,15 +56,15 @@ function recibirOrdenesBybit_(data) {
     // Solo anuncios (cada 10 min, lo pide el VPS por ntfy): no toca Ordenes_P2P ni la hora de la última subida.
     if (data.soloAnunciosBybit) {
       if (!Array.isArray(data.anunciosBybit)) return salida({ error: 'sin anuncios' });
-      PropertiesService.getScriptProperties().setProperty('BYBIT_ANUNCIOS',
+      propsBot_().setProperty('BYBIT_ANUNCIOS',
         JSON.stringify({ cuando: Date.now(), lista: data.anunciosBybit.slice(0, 40) }));
       return salida({ ok: true, anuncios: data.anunciosBybit.length });
     }
     var r = agregarBybitOrdenesP2P_(data.ordenesBybit || []);
-    PropertiesService.getScriptProperties().setProperty('ORDENES_ULTIMA_BYBIT', String(Date.now()));   // lo muestra la Brújula
+    propsBot_().setProperty('ORDENES_ULTIMA_BYBIT', String(Date.now()));   // lo muestra la Brújula
     // Tus anuncios con su estado (activo/pausado): la Brújula apaga los que Bybit dice que no están activos.
     if (Array.isArray(data.anunciosBybit)) {
-      PropertiesService.getScriptProperties().setProperty('BYBIT_ANUNCIOS',
+      propsBot_().setProperty('BYBIT_ANUNCIOS',
         JSON.stringify({ cuando: Date.now(), lista: data.anunciosBybit.slice(0, 40) }));
     }
     return salida(r);
@@ -81,11 +81,12 @@ function recibirOrdenesBybit_(data) {
  * estado: "COMPLETED"|"CANCELLED"|"IN_APPEAL"|..., hora (ms), comision}.
  * Si ya está (del export o de una subida anterior) solo se actualiza el estado; si no, se agrega.
  */
-function agregarBybitOrdenesP2P_(lista) {
+function agregarBybitOrdenesP2P_(lista, ex) {   // ex: 'Bybit' (por defecto) o 'Bitget' (bitget_hitos.py, misma forma)
+  ex = ex || 'Bybit';
   var sh = hojaOrdenesP2P_();
   var filas = leerOrdenesP2P_(sh);
   var porNum = {};
-  filas.forEach(function (f) { if (f[0] === 'Bybit' && f[C_['Orden']]) porNum[String(f[C_['Orden']])] = f; });
+  filas.forEach(function (f) { if (f[0] === ex && f[C_['Orden']]) porNum[String(f[C_['Orden']])] = f; });
   var nuevas = 0, yaEstaban = 0;
   lista.forEach(function (o) {
     var num = String(o.numero || '').trim();
@@ -97,7 +98,7 @@ function agregarBybitOrdenesP2P_(lista) {
       return;
     }
     f = filaVacia_();
-    f[0] = 'Bybit'; f[C_['Orden']] = num; f[C_['Creada']] = new Date(Number(o.hora));
+    f[0] = ex; f[C_['Orden']] = num; f[C_['Creada']] = new Date(Number(o.hora));
     f[C_['Tipo']] = o.tipo === 'BUY' ? 'Compra' : 'Venta';
     f[C_['Cripto']] = o.activo; f[C_['Cantidad']] = Number(o.cantidad); f[C_['Moneda']] = o.fiat;
     f[C_['Monto']] = Number(o.total); f[C_['Precio']] = Number(o.precio); f[C_['Contraparte']] = o.contraparte;

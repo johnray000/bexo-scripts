@@ -27,6 +27,7 @@ import wave
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from subir_ordenes import firmar_y_pedir, hora_binance_ms, leer_env  # noqa: E402
+import bybit_contraparte  # noqa: E402
 import bybit_ordenes  # noqa: E402
 
 CADA_S = 2 * 60                           # cada cuánto pregunta a Binance y a Bybit
@@ -216,6 +217,8 @@ def sonar(o, clase, insiste=False, fuerte=True):
 class Estado:
     def __init__(self):
         self.avisadas = {}          # orden → (clase, cuándo sonó la última vez)
+        self.fichas = set()         # órdenes de Bybit cuya ficha de contraparte ya salió (o falló 3 veces)
+        self.fallos_ficha = {}
 
 
 def revisar_activas(activas, est, ahora, limpiar=True):
@@ -252,6 +255,32 @@ def revisar_activas(activas, est, ahora, limpiar=True):
                     pass
 
 
+def fichas_bybit(cfg, est, pend):
+    """Una notificación por orden nueva de Bybit con los negativos y la antigüedad de la contraparte
+    (bybit_contraparte.py). Si Bybit no da el dato, lo intenta en las 2 vueltas siguientes y después lo deja."""
+    for o in pend:
+        n = o['orderNumber']
+        if n in est.fichas:
+            continue
+        detalle = bybit_ordenes.detalle(n)
+        if detalle:
+            detalle = dict(detalle, id=detalle.get('id') or n)
+        try:
+            if not detalle or not bybit_contraparte.ya_mostrada(detalle):
+                if not detalle:
+                    raise ValueError('sin detalle de la orden')
+                bybit_contraparte.avisar(cfg, detalle)
+            est.fichas.add(n)
+        except (Exception, SystemExit) as e:
+            est.fallos_ficha[n] = est.fallos_ficha.get(n, 0) + 1
+            print(time.strftime('%Y-%m-%d %H:%M'), 'ficha Bybit …%s no salió: %s' % (n[-6:], e), flush=True)
+            if est.fallos_ficha[n] >= 3:
+                est.fichas.add(n)
+    vivas = {o['orderNumber'] for o in pend}
+    est.fichas &= vivas
+    est.fallos_ficha = {n: v for n, v in est.fallos_ficha.items() if n in vivas}
+
+
 def vuelta(cfg, est):
     """Una revisión de Binance (compras y ventas) y Bybit. Si una parte falla, las otras igual se revisan."""
     activas, error = [], None
@@ -268,8 +297,10 @@ def vuelta(cfg, est):
                     if (tipo, o.get('orderStatus')) in AVISOS]
     if cfg.get('BYBIT_KEY'):                 # Bybit: solo si está la key en el .env
         try:
-            activas += [(o, AVISOS[(o['tradeType'], o['orderStatus'])]) for o in bybit_ordenes.pendientes(cfg)
+            pend = bybit_ordenes.pendientes(cfg)
+            activas += [(o, AVISOS[(o['tradeType'], o['orderStatus'])]) for o in pend
                         if o['advertisementRole'] != 'TAKER' and (o['tradeType'], o['orderStatus']) in AVISOS]
+            fichas_bybit(cfg, est, pend)
         except (Exception, SystemExit) as e:
             error = error or e
     revisar_activas(activas, est, time.time(), limpiar=error is None)

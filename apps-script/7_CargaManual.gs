@@ -32,12 +32,12 @@ var MAX_FILAS_EDIT  = 50;              // si pegás más filas de una, no se aut
 //    (así nada cambia hasta que destildes la casilla).
 // ==========================================
 function ocrActivo_() {
-  return PropertiesService.getScriptProperties().getProperty(PROP_OCR) !== 'NO';
+  return propsBot_().getProperty(PROP_OCR) !== 'NO';
 }
 
 // La llama alEditar() cuando tocás H3 en el Dashboard
 function fijarLectura_(activa) {
-  PropertiesService.getScriptProperties().setProperty(PROP_OCR, activa ? 'SI' : 'NO');
+  propsBot_().setProperty(PROP_OCR, activa ? 'SI' : 'NO');
   var sh = SpreadsheetApp.getActiveSpreadsheet().getSheetByName('Dashboard');
   if (sh) etiquetaLectura_(sh, activa);
 }

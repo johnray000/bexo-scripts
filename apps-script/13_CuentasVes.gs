@@ -20,6 +20,7 @@
 // 3. bloqueVes_ (refrescarTodo, después de construirDashboard): bloque "CUENTAS VES" a la derecha de los recientes
 //    con los Bs por mes de cada cuenta (últimos 3 meses). Los pesos (ARS con el 10%) suman arriba, en la fila VES
 //    de la tabla (5_Dashboard.gs), y así entran al TOTAL.
+// 4. Foto con datos de pago (datosEnFoto_): un Pago Móvil viejo que el cliente manda para decir a dónde va la plata.
 // No se carga como efectivo (E): una sola fila por comprobante.
 // Usa de otros archivos: hojaMovimientos_, C, MAPA_CUENTAS, E_LEID, E_REVI, E_CONT (4), colEncabezado_, colOrden_, PRE_APROBADA,
 // miniaturaComprobante_, escHtml_ (11), soloDigitos_ (10), fmtN_, fmtM_, HOJA_TASAS (9), MESES_PANEL, TZ, BG, HEAD,
@@ -197,7 +198,7 @@ function completarVes_() {
   if (sh.getLastRow() < 2) return;
   var colT = colEncabezado_(sh, COL_TASA_VES), colA = colEncabezado_(sh, COL_ARS_VES);
   var datos = sh.getRange(2, 1, sh.getLastRow() - 1, Math.max(sh.getLastColumn(), colA)).getValues();
-  var cache = { tasas: null };
+  var cache = { tasas: null, datos: datos };
   for (var i = 0; i < datos.length; i++) {
     // DeepSeek a veces no trae la moneda: si la cuenta es argentina (MAPA_CUENTAS), es ARS. Sin esto no sale la
     // pre-orden ni suma en el Dashboard (los dos piden Moneda = ARS).
@@ -235,22 +236,23 @@ function completarFilaVes_(sh, d, fila, colT, colA, cache) {
       p = releerDestinoVes_(sh, fila, d[C.DRIVE_ID - 1], p);
     }
     var cod = cuentaVe_(p);
+    if (!cod && tieneDestino_(p) && datosEnFoto_(sh, d, fila, p, cache)) return;
     if (cod) {
-      sh.getRange(fila, C.CUENTA).setValue(cod);
+      ponerCuentaMov_(sh, fila, cod);
       // Quedó en REVISAR solo porque no se reconoció la cuenta: ahora sí es LEIDO
       if (d[C.ESTADO - 1] === E_REVI && Number(d[C.CONFIANZA - 1]) >= 0.8 && Number(d[C.MONTO - 1]) > 0) {
         sh.getRange(fila, C.ESTADO).setValue(E_LEID);
       }
     } else if (tieneDestino_(p)) {
       // Se ve a quién fue y no es tuyo: datos de una cuenta o pago a un tercero. Queda para que decidas vos.
-      sh.getRange(fila, C.CUENTA).setValue(CUENTA_TERCERO);
+      ponerCuentaMov_(sh, fila, CUENTA_TERCERO);
       if (d[C.ESTADO - 1] !== E_REVI) sh.getRange(fila, C.ESTADO).setValue(E_REVI);
       if (d[colT - 1] !== '') sh.getRange(fila, colT).setValue('');
       if (d[colA - 1] !== '') sh.getRange(fila, colA).setValue('');
       return;
     } else {
       // No se ve ningún destino: PMJ por defecto, en REVISAR (sin pre-orden hasta que lo mires)
-      sh.getRange(fila, C.CUENTA).setValue(CUENTA_VES_DEFECTO);
+      ponerCuentaMov_(sh, fila, CUENTA_VES_DEFECTO);
       if (d[C.ESTADO - 1] !== E_REVI) sh.getRange(fila, C.ESTADO).setValue(E_REVI);
     }
   }
@@ -265,6 +267,74 @@ function completarFilaVes_(sh, d, fila, colT, colA, cache) {
   }
   var ars = arsDeBs_(bs, tasa);
   if (Number(d[colA - 1]) !== ars) sh.getRange(fila, colA).setValue(ars);
+}
+
+/**
+ * La columna Cuenta de Movimientos tiene una lista desplegable (validación) que no traía TERCERO: escribirlo
+ * rompía todo lo que venía después en la misma corrida (3/12: la pre-orden de Andrés no salió, "celda E2
+ * infringe las reglas de validación"). Antes de escribir un valor que no está en la lista, se suma a la lista.
+ */
+function ponerCuentaMov_(sh, fila, valor) {
+  var celda = sh.getRange(fila, C.CUENTA);
+  try {
+    var regla = celda.getDataValidation();
+    if (regla && regla.getCriteriaType() === SpreadsheetApp.DataValidationCriteria.VALUE_IN_LIST) {
+      var lista = regla.getCriteriaValues()[0] || [];
+      if (lista.indexOf(valor) === -1) {
+        var nueva = regla.copy().requireValueInList(lista.concat([valor]), regla.getCriteriaValues()[1] !== false).build();
+        sh.getRange(2, C.CUENTA, Math.max(1, sh.getMaxRows() - 1), 1).setDataValidation(nueva);
+      }
+    }
+  } catch (e) { logError_('VES', 'lista de Cuenta: ' + (e.message || e)); }
+  celda.setValue(valor);
+}
+
+// ---------- foto con datos de pago (un comprobante viejo de Pago Móvil para decirte a dónde mandar) ----------
+// Andrés 3/12: manda el comprobante de su transferencia en pesos y, en la misma tanda, la foto de un Pago Móvil
+// viejo (27/11) con "A esta por fa". Esa foto no es un pago a vos: son los datos de destino. Se reconoce porque los
+// Bs fueron a una cuenta que no es tuya y además (a) la fecha del comprobante es de otro día, o (b) el mismo cliente
+// mandó un comprobante en pesos 3 h antes o después. Entonces los datos van a la Agenda como si los hubiera escrito
+// (la pre-orden los propone: ✅ agendada / 🆕 nueva), la fila queda DESCARTADO (no suma) y te llega un aviso.
+var DATOS_FOTO_HORAS = 3;
+
+function datosEnFoto_(sh, d, fila, p, cache) {
+  var recibido = d[C.RECIBIDO - 1] instanceof Date ? d[C.RECIBIDO - 1] : null;
+  var fechaOp = String(p.fecha || d[C.FECHA_OP - 1] || '');
+  var m = fechaOp.match(/(\d{4})-(\d{2})-(\d{2})/);
+  var viejo = !!(m && recibido && new Date(+m[1], +m[2] - 1, +m[3]).getTime() <
+                 new Date(recibido.getFullYear(), recibido.getMonth(), recibido.getDate()).getTime());
+  var tel = String(d[C.TELEFONO - 1] || ''), conPesos = false;
+  (cache.datos || []).forEach(function (o) {
+    if (o === d || String(o[C.TELEFONO - 1] || '') !== tel || !tel) return;
+    if (String(o[C.MONEDA - 1]).trim().toUpperCase() !== 'ARS') return;
+    var r = o[C.RECIBIDO - 1];
+    if (recibido && r instanceof Date && Math.abs(r - recibido) <= DATOS_FOTO_HORAS * 3600e3) conPesos = true;
+  });
+  if (!viejo && !conPesos) return false;
+  var pago = datosPagoDeLectura_(p);
+  if (!pago) return false;                                     // no se leen completos: sigue como TERCERO
+  var cliente = String(d[C.NOMBRE - 1] || '');
+  var c = guardarCuenta_(cliente, pago, 'mensaje');            // 10_AgendaCuentas.gs
+  var texto = textoCuenta_(c);
+  p.datos_de_pago = texto;
+  sh.getRange(fila, C.RAW).setValue(JSON.stringify(p));
+  sh.getRange(fila, C.ESTADO).setValue(E_DESC);
+  if (String(d[C.CUENTA - 1] || '')) sh.getRange(fila, C.CUENTA).setValue('');
+  try {
+    avisarNtfy_(nombreTarjeta_(cliente) + ' · datos de pago en foto',
+                'Mandó un comprobante ' + (viejo ? 'viejo (' + fechaOp + ')' : 'de Pago Móvil') +
+                ' con los datos a donde mandar: ' + texto.replace(/ · $/, '') +
+                (c.estado === AG_AGENDADA ? ' (✅ ya agendada)' : ' (🆕 nueva en la Agenda)') +
+                '. No lo sumo como pago.', { prioridad: 3, tags: ['card_index'] });   // 21_Ntfy.gs
+  } catch (e) {}
+  return true;
+}
+
+/** Los datos de destino que leyó DeepSeek, en el formato de la Agenda (leerDatosPago_), o null si faltan. */
+function datosPagoDeLectura_(p) {
+  var texto = [p.destino_identificador, p.destino_cedula, p.banco_destino].join(' ') +
+              (p.titular_destino ? '\n' + p.titular_destino : '');
+  return leerDatosPago_(texto);
 }
 
 /** ARS de una fila en Bs con un monto nuevo (lo usa Confirmar cuando corregís el monto). */
