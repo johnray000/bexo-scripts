@@ -12,6 +12,16 @@ la Brújula P2P y el intake de clientes. El radar de spreads vive en otro repo (
 | `vps/dashboard_*`, `vps/revisar_brujula.py` | VPS, servicio `dashboard-p2p` (Brújula P2P, puerto 8091) | `curl -fsSL https://raw.githubusercontent.com/johnray000/bexo-scripts/main/vps/actualizar_brujula.sh \| sudo bash` |
 | `vps/` (resto) | VPS (WAHA, relay, cron) | cada script dice cómo se instala |
 
+## VPS: acceso y memoria (revisión 15/12)
+
+- **La Brújula (8091) y el radar (8095) se abren SOLO por Tailscale:** `http://100.116.121.75:8091` (Brújula) y
+  `:8095` (radar). El 15/12 se borró la regla de firewall `tablero-p2p`: no volver a abrir el puerto a internet.
+  Abiertos a internet quedan SSH, WAHA (8080) y `relay-binance` (8082), porque los usa el Apps Script.
+- Clave de la Brújula: `sudo grep -E "USUARIO|CLAVE" /etc/dashboard-p2p.env` (nunca copiarla al repo).
+- Memoria (e2-micro, 954 MB): ~300 MB disponibles. WAHA ~220 MB (GOWS), radar ~54 MB, Brújula ~8-13 MB, relay ~10 MB,
+  Docker ~60 MB. Justo pero sano. Las alarmas (`alerta_compras.py`) corren en el teléfono: no dependen del radar ni de
+  la Brújula. Detalle completo en `docs/CONTEXTO.md` de `johnray000/radar-p2p`.
+
 ## Reglas
 
 - **El teléfono y el VPS usan siempre `main`.** Las ramas son solo para trabajar. Cuando algo está listo
