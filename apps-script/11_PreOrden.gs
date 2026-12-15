@@ -424,6 +424,8 @@ function paginaPreOrden_(p) {
     '.dt.rec{border-color:#1f7a4d;background:#f0faf4}.dt input{flex:none;margin:5px 2px 0;transform:scale(1.3)}' +
     '.dl{font-size:14px;line-height:1.3}.ag{color:#1f7a4d}.nu{color:#b45309}' +
     '.dc{display:flex;justify-content:space-between;align-items:center;gap:10px}' +
+    '.del{width:auto;flex:none;font-size:12px;font-weight:400;color:#9b1c1c;background:none;border:0;padding:2px 4px;' +
+    'margin-left:8px;text-decoration:underline;cursor:pointer}.del.si{font-weight:700;text-decoration:none}' +
     '.cp{width:auto;flex:none;font-size:14px;font-weight:700;letter-spacing:.04em;color:#1f7a4d;background:#fff;border:2px solid #1f7a4d;' +
     'border-radius:10px;padding:12px 14px;margin:0}.cp.ok2{background:#1f7a4d;color:#fff}' +
     'details{margin-top:8px}textarea{width:100%;box-sizing:border-box;font-size:15px;padding:8px;border:1px solid #d0d5dd;border-radius:10px;margin-top:6px}' +
@@ -520,7 +522,17 @@ function paginaPreOrden_(p) {
     'run(b,"elegirCuentaWeb",[K,MOV,s[0],s[1],acc],function(x){msg("");if(x.html){$("pend").innerHTML=x.html;enlazar();}' +
     '$("ru").className=x.ok?"ok":"ok err";$("ru").textContent=x.msg;});}' +
     'function enlazar(){$("usa").onclick=function(){usar(this,"");};$("abin").onclick=function(){usar(this,"binance");};' +
-    '$("amer").onclick=function(){usar(this,"mercantil");};}enlazar();' +
+    '$("amer").onclick=function(){usar(this,"mercantil");};' +
+    // 15/12: el botón de Mercantil dice PM o Transf según la marcada; con datos pegados, "Mercantil" a secas
+    'var tx=$("tx");document.querySelectorAll("input[name=cta]").forEach(function(r){r.onchange=lblMer;});if(tx)tx.oninput=lblMer;lblMer();}' +
+    'function lblMer(){var r=document.querySelector("input[name=cta]:checked"),t=$("tx"),b=$("amer");if(!b)return;' +
+    'var m=t&&t.value.trim()?"📲 Mercantil":r?r.getAttribute("data-m"):"";b.textContent=m||"📲 Mercantil";}' +
+    // "eliminar": primer toque pregunta, el segundo borra la cuenta de este cliente en la Agenda
+    'document.addEventListener("click",function(e){var b=e.target.closest(".del");if(!b)return;e.preventDefault();e.stopPropagation();' +
+    'if(!b.classList.contains("si")){b.classList.add("si");b.textContent="¿seguro? tocá de nuevo";' +
+    'setTimeout(function(){b.classList.remove("si");b.textContent="eliminar";},4000);return;}' +
+    'run(b,"eliminarCuentaWeb",[K,MOV,b.getAttribute("data-c")],function(x){if(x.html){$("pend").innerHTML=x.html;enlazar();}' +
+    '$("ru").className=x.ok?"ok":"ok err";$("ru").textContent=x.msg;});},true);enlazar();' +
     '$("un").onclick=function(){run(this,"deshacerPreOrdenWeb",[K,MOV],function(x){$("est").textContent=x.estado;modo(false);msg(x.msg);});};' +
     // Sin confirmar: busca el anuncio al abrir, así "Abrir en Binance" ya está; con Atrás volvés acá a Confirmar
     'if(!A)buscar($("bus"));' +
@@ -540,9 +552,11 @@ function htmlCuentasPend_(cliente, movId) {
     var sello = c.estado === AG_AGENDADA
       ? '<span class="ag">✅ agendada · ' + c.veces + (c.veces === 1 ? ' vez' : ' veces') + '</span>'
       : '<span class="nu">🆕 nueva</span>';
-    return '<label class="dt' + (recibida ? ' rec' : '') + '"><input type="radio" name="cta" value="' + esc(c.clave) + '"' +
+    // data-m: qué dice el botón de Mercantil con esta marcada (15/12: PM o Transf)
+    var m = !pagaMercantil_(c) ? '' : c.tipo === 'PM' ? '📲 PM Mercantil' : '🏦 Transf Mercantil';
+    return '<label class="dt' + (recibida ? ' rec' : '') + '"><input type="radio" name="cta" data-m="' + esc(m) + '" value="' + esc(c.clave) + '"' +
       (marcada ? ' checked' : '') + '><div style="flex:1;min-width:0">' + bloqueDatos_(lineasCuenta_(c)) +
-      '<div class="s">' + sello + '</div></div></label>';
+      '<div class="s">' + sello + '<button type="button" class="del" data-c="' + esc(c.clave) + '">eliminar</button></div></div></label>';
   };
   var elegida = cuentaElegida_(movId);
   var sug = elegida ? { cuenta: elegida, motivo: 'elegida' } : cuentaSugerida_(cliente, ctas);
@@ -720,6 +734,25 @@ function cuentaElegida_(id, agenda) {
   var clave = propsBot_().getProperty('CTA_ELEGIDA_' + id);
   if (!clave) return null;
   return (agenda || leerAgenda_()).filter(function (x) { return x.clave === clave; })[0] || null;
+}
+
+/**
+ * Botón "eliminar" de cada cuenta en la página (15/12): la saca de la Agenda de este cliente (si nadie más la usa,
+ * borra la fila) y, si era la elegida para esta operación, la desmarca. Devuelve { ok, msg, html }.
+ */
+function eliminarCuentaWeb(k, id, clave) {
+  if (k !== claveNext_()) throw new Error('No autorizado');
+  var r = filaPorId_(hojaMovimientos_(), id);
+  if (!r) throw new Error('No encontré ese comprobante');
+  var cliente = String(r.datos[C.NOMBRE - 1] || r.datos[C.TELEFONO - 1]);
+  var c = leerAgenda_().filter(function (x) { return x.clave === clave; })[0];
+  if (!c) return { ok: false, msg: 'Esa cuenta ya no estaba en la Agenda.', html: htmlCuentasPend_(cliente, id) };
+  var lock = LockService.getScriptLock();
+  if (!lock.tryLock(15000)) return { ok: false, msg: 'Ocupado, probá de nuevo en unos segundos.' };
+  try { eliminarCuentaAgenda_(cliente, clave); } finally { lock.releaseLock(); }
+  if (propsBot_().getProperty('CTA_ELEGIDA_' + id) === clave) propsBot_().deleteProperty('CTA_ELEGIDA_' + id);
+  var corto = (c.tipo === 'PM' ? 'PM' : 'Transf') + ' ' + (BANCOS_VE[c.banco] || c.banco) + ' …' + String(c.numero).slice(-4);
+  return { ok: true, msg: 'Eliminada: ' + corto + '.', html: htmlCuentasPend_(cliente, id) };
 }
 
 /**

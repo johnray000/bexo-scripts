@@ -37,6 +37,7 @@ Cliente manda la foto por WhatsApp
 | 💬 Pedir cuenta | tarjeta, si el cliente no tiene cuenta en la Agenda | "Ok fino…" (si no lo dijiste) + "Confírmame a qué cuenta". |
 | 📲 PM Mercantil / 🏦 Transf Mercantil | tarjeta, si la cuenta del cliente es Pago Móvil o una cuenta de 20 dígitos | Paga por Mercantil los Bs de la tarjeta a esa cuenta, hasta tu huella (secciones 6 y 6a). 10 min de bloqueo contra el doble toque. |
 | 🧾 Comprobante | tarjeta (sin Pago Móvil) | Abre la foto en Drive. Con Pago Móvil, la foto está en la página (tocando la notificación). |
+| eliminar | página de la pre-orden, en cada cuenta | Dos toques ("¿seguro? tocá de nuevo"): la saca de la Agenda de ese cliente (si nadie más la usa, borra la fila). Para PM o cuentas que ya no usan. |
 | 👉 Usar esta | página de la pre-orden | Deja la cuenta marcada (o la que pegaste, tal cual te llegó; se guarda en la Agenda) para **esa** operación. Desde ahí la usan ✅ Binance, 📲 Mercantil y FIN, en la página y en la tarjeta (la línea dice "elegida por vos"). |
 | ✅ Binance / 📲 Mercantil | página de la pre-orden | Lo mismo que en la tarjeta, pero antes guardan la cuenta marcada o pegada. |
 | 🔁 Rearmar | aviso final | Vuelve a mandar la misma orden al teléfono. Para cuando se frenó o no llegaste a Realizar Orden. |

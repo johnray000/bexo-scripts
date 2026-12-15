@@ -485,7 +485,7 @@ function datosPagoMovil_(data) {
     var d = { ok: true, id: id, nombre: nombreTarjeta_(p.nombre), tipo: c.tipo, partes: p.partes,
               cedula: String(c.cedula).replace(/\D/g, ''), banco: c.banco, monto: p.bs, fin: urlFin_(id) };
     if (c.tipo === 'PM') d.telefono = c.numero;
-    else { d.cuenta = c.numero; d.titular = c.titular || ''; }       // mercantil_transferencia.py
+    else { d.cuenta = c.numero; d.titular = camposCuenta_(c)[4]; }   // mercantil_transferencia.py (sin frases como titular)
     return salida(d);
   } catch (e) {
     logError_('PM_DATOS', e.message || e);

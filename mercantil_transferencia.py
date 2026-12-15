@@ -271,8 +271,8 @@ def elegir_cuenta_propia(ns, que, cuenta, nombre_campo):
 
 
 def revisar(ns, monto, origen, cuenta='', cedula='', nombre='', destino=''):
-    """'Verifica tu operación' (grabado): "¿Transferir | Bs. 1.000,00 | a V12345678 *2152?" (terceros) o
-    "a Ana Pérez *9977 - Banco De Venezuela …?" (otros bancos), "Cuenta a debitar: | Cta. Corriente *1238".
+    """'Verifica tu operación' (grabado): "¿Transferir | Bs. 1.000,00 | a V12345678 *1234?" (terceros) o
+    "a Ana Pérez *5678 - Banco De Venezuela …?" (otros bancos), "Cuenta a debitar: | Cta. Corriente *1238".
     La cuenta del cliente aparece solo con sus últimos 4. Devuelve lo que no coincide."""
     txt = ' | '.join(n.t for n in ns)
     fallas = []

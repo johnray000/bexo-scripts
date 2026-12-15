@@ -38,8 +38,12 @@ var NOMBRES_BANCO = [
   ['plaza', '0138'], ['bnc', '0191'], ['nacional de credito', '0191'], ['venezuela', '0102']
 ];
 // Palabras que no son el nombre del titular
-var NO_TITULAR = ['cuenta', 'corriente', 'ahorro', 'pago', 'movil', 'cedula', 'telefono', 'banco', 'tipo',
-                  'venezuela', 'datos', 'transferencia', 'hola', 'gracias'];
+var NO_TITULAR = ['cuenta', 'corriente', 'ahorro', 'ahorros', 'pago', 'movil', 'cedula', 'telefono', 'banco', 'tipo',
+                  'venezuela', 'datos', 'transferencia', 'hola', 'gracias',
+                  // 15/12: frases que se guardaban como titular ("A esa cta por favor", "Que van a comprar…")
+                  'cta', 'por', 'favor', 'porfa', 'aqui', 'aca', 'esa', 'ese', 'esta', 'este', 'envia', 'envialo',
+                  'enviar', 'manda', 'mandalo', 'que', 'para', 'corazon', 'comprar', 'buenas', 'buenos', 'dias',
+                  'tardes', 'noches', 'correo', 'email', 'numero', 'nro', 'cuentas'];
 
 function soloDigitos_(s) {
   return String(s).replace(/\D/g, '');
@@ -71,6 +75,9 @@ function leerDatosPago_(texto) {
   if (cta) {
     r.tipo = 'TRANSF'; r.numero = soloDigitos_(cta[0]); r.banco = r.numero.slice(0, 4);
     t = t.replace(cta[0], ' ');
+    // 15/12: con la cuenta suelen mandar teléfono y correo: no sirven y el teléfono se confundía con la cédula
+    t = t.replace(/\S+@\S+/g, ' ')
+         .replace(/(?:\+\s?58|\b58|\b0|\(0)[-\s.(]*4(?:12|14|16|22|24|26)\)?(?:[-\s.]?\d){7}\b/g, ' ');
   } else {
     var tel = t.match(/(?:\+\s?58|\b58|\b0|\(0)[-\s.(]*(4(?:12|14|16|22|24|26))\)?((?:[-\s.]?\d){7})\b/);
     if (!tel) return null;
@@ -87,8 +94,11 @@ function leerDatosPago_(texto) {
       if (n.indexOf(NOMBRES_BANCO[i][0]) !== -1) { r.banco = NOMBRES_BANCO[i][1]; break; }
     }
   }
-  var ci = t.match(/\b([VEve])?[-.\s]{0,2}(\d{1,2}[.\s]?\d{3}[.\s]?\d{3})\b/);
-  if (ci) r.cedula = (ci[1] || 'V').toUpperCase() + soloDigitos_(ci[2]);
+  // la primera que parezca una cédula (no "00002961", el RIF de Mercantil que viene en algunas capturas)
+  var reCi = /\b([VEve])?[-.\s]{0,2}(\d{1,2}[.\s]?\d{3}[.\s]?\d{3})\b/g, ci;
+  while ((ci = reCi.exec(t))) {
+    if (Number(soloDigitos_(ci[2])) >= 100000) { r.cedula = (ci[1] || 'V').toUpperCase() + soloDigitos_(ci[2]); break; }
+  }
   if (!r.banco || !r.cedula) return null;
   r.titular = mayusculaInicial_(titularDe_(t));
   r.clave = (r.tipo === 'PM' ? 'PM:' : 'TR:') + r.numero;
@@ -97,18 +107,25 @@ function leerDatosPago_(texto) {
 
 /** Nombre del titular: "cuenta de X" / "a nombre de X", o una línea de solo letras con 2 o más palabras. */
 function titularDe_(t) {
-  var de = t.match(/(?:cuenta de|a nombre de|titular:?)\s+([A-Za-zÁÉÍÓÚáéíóúÑñ ]{3,40})/i);
-  if (de) return de[1].trim();
+  var de = t.match(/(?:cuenta de|a nombre de|titular:?|nombre:)\s+([A-Za-zÁÉÍÓÚáéíóúÑñ ]{3,40})/i);
+  if (de && esTitular_(de[1])) return de[1].trim();
   var lineas = t.split(/\n/);
   for (var i = 0; i < lineas.length; i++) {
-    var l = lineas[i].trim();
+    var l = lineas[i].replace(/^\s*(?:nombre|titular)\s*:\s*/i, '').trim();
     if (!/^[A-Za-zÁÉÍÓÚáéíóúÑñ ]+$/.test(l) || l.split(/\s+/).length < 2) continue;
-    var palabras = sinTildes_(l).split(/\s+/);
-    if (palabras.some(function (p) { return NO_TITULAR.indexOf(p) !== -1; })) continue;
-    if (esNombreBanco_(l)) continue;   // "Venezolano de crédito" no es una persona
-    return l;
+    if (esTitular_(l)) return l.replace(/\s+/g, ' ');
   }
   return '';
+}
+
+/** Parece el nombre de una persona: 2 palabras o más, ninguna de NO_TITULAR y no es un banco ("Venezolano de crédito"). */
+function esTitular_(s) {
+  var l = String(s || '').trim();
+  if (!/^[A-Za-zÁÉÍÓÚáéíóúÑñ ]+$/.test(l)) return false;
+  var palabras = sinTildes_(l).split(/\s+/);
+  if (palabras.length < 2) return false;
+  if (palabras.some(function (p) { return NO_TITULAR.indexOf(p) !== -1; })) return false;
+  return !esNombreBanco_(l);
 }
 
 function esNombreBanco_(s) {
@@ -162,7 +179,7 @@ function guardarCuenta_(cliente, p, cuando) {
   }
   if (p.cedula && c.cedula && p.cedula !== c.cedula) c.avisoCedula = 'cédula distinta a la agendada (' + c.cedula + ')';
   if (c.clientes.indexOf(cliente) === -1) c.clientes.push(cliente);
-  if (!c.titular && p.titular) c.titular = p.titular;
+  if (!esTitular_(c.titular) && p.titular) c.titular = p.titular;   // también si lo guardado era una frase
   var fila = sh.getRange(c.fila, 1, 1, ENC_AGENDA.length).getValues()[0];
   fila[AG.BANCO] = "'" + c.banco;    // el apóstrofo lo guarda como texto: Sheets no se come el 0 (no se ve en la celda)
   fila[AG.NUM] = "'" + c.numero;
@@ -228,7 +245,7 @@ function camposCuenta_(c) {
     c.banco + ' ' + (BANCOS_VE[c.banco] || ''),
     soloDigitos_(c.numero),
     String(c.cedula).replace(/[^VE0-9]/gi, '').toUpperCase(),
-    esNombreBanco_(c.titular) ? '' : mayusculaInicial_(c.titular)   // las viejas pudieron guardar el banco como titular
+    esTitular_(c.titular) ? mayusculaInicial_(c.titular).replace(/\s+/g, ' ') : ''   // las viejas pudieron guardar el banco o una frase
   ].map(function (x) { return String(x).trim(); });
 }
 
@@ -249,6 +266,24 @@ function lineasCuenta_(c) {
 /** Una línea para la columna Destino de Movimientos: PM · 0102 Venezuela · 04121234567 · V12345678 · Ana Pérez */
 function textoCuenta_(c) {
   return camposCuenta_(c).join(' · ');   // siempre 5 campos (titular puede ir vacío) para poder partirla de vuelta
+}
+
+/**
+ * Botón "eliminar" de la página de la pre-orden (15/12): la cuenta deja de ser de este cliente. Si nadie más la usa,
+ * se borra la fila de la Agenda. Devuelve true si la encontró.
+ */
+function eliminarCuentaAgenda_(cliente, clave) {
+  var c = leerAgenda_().filter(function (x) { return x.clave === clave; })[0];
+  if (!c) return false;
+  var sh = hojaAgenda_();
+  var quedan = c.clientes.filter(function (x) { return x !== cliente; });
+  if (quedan.length && quedan.length < c.clientes.length) {
+    sh.getRange(c.fila, AG.CLI + 1).setValue(quedan.join(' | '));
+    if (c.de === cliente) sh.getRange(c.fila, AG.DE + 1).setValue('');   // que no vuelva a salir como "mandó ahora"
+  } else {
+    sh.deleteRow(c.fila);
+  }
+  return true;
 }
 
 /** Deshacer una confirmación: a la cuenta de esa columna Destino le resta un uso. */
