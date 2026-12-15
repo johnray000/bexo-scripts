@@ -74,7 +74,7 @@ const desc = x => !x ? 'nada' : x.tipo === 'una' ? 'una ' + corta(x.cuenta) : x.
   const t = R.tarjetas()[0];
   ver('una línea por pago con la tasa del día', /1\) 50\.000 ARS = 28\.250 Bs → PM Provincial …2233/.test(t.message) &&
       /2\) 100\.000 ARS = 56\.500 Bs → PM Venezuela …8877/.test(t.message), t.message);
-  ver('botones 📲 Pago 1, 📲 Pago 2 y Ok fino', JSON.stringify(t.actions.map(a => a.label)) === '["📲 Pago 1","📲 Pago 2","💬 Ok fino"]' &&
+  ver('botones 📲 PM 1, 📲 PM 2 y Ok fino', JSON.stringify(t.actions.map(a => a.label)) === '["📲 PM 1","📲 PM 2","💬 Ok fino"]' &&
       /p2p=pm&id=MOV-A&parte=2&k=clave123/.test(t.actions[1].url));
   ver('nada completo del cliente en ntfy', !/04141112233|04249998877|11222333|14555666/.test(JSON.stringify(R.cuerpos())));
   ver('otra tanda que no cambia nada: no reenvía', R.ctx.revisarOperacionesDe_(TEL) === 0 && R.tarjetas().length === 1);

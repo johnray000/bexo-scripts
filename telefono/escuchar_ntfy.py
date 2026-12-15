@@ -7,9 +7,9 @@ de Termux (con termux-wake-lock para que Android no lo duerma):
 Entiende tres comandos:
 - el link de un anuncio de Binance (lo manda el botón "Armar en Binance" de la pre-orden en ntfy, apps-script/21_Ntfy.gs)
   → binance_orden.py arma la orden en la app (nunca la coloca);
-- "mercantil <id>" (botón "📲 Mercantil" de la tarjeta) → le pide al Apps Script los datos del Pago Móvil de ese
+- "mercantil <id>" (botones "📲 PM Mercantil" y "🏦 Transf Mercantil" de la tarjeta) → le pide al Apps Script los datos de ese
   comprobante (con WEBAPP_URL y ORDENES_TOKEN de ~/.subir-ordenes.env; por ntfy no viaja ningún dato del cliente) y
-  corre mercantil_pago.py, que llega hasta tu huella. Un comprobante ya pagado no se vuelve a pagar;
+  corre mercantil_pago.py (Pago Móvil) o mercantil_transferencia.py (cuenta), que llegan hasta tu huella. Un comprobante ya pagado no se vuelve a pagar;
 - "subir-ordenes" (lo manda el botón "Actualizar ahora" de la Brújula P2P) → telefono/subir.sh sube ya las órdenes.
 - "anuncios-bybit" (lo manda el VPS cada 10 min) → bybit_ordenes.py --anuncios: el estado de tus anuncios de Bybit,
   para que "Qué anuncio mover ahora" no muestre uno que ya apagaste. Sin notificación.
@@ -106,14 +106,20 @@ def correr_mercantil(mov, pedir=pedir_datos_pm, correr=subprocess.run):
     except ValueError as e:
         publicar('Mercantil: no pude leer los datos', str(e)[:200], 4)
         return 'sin datos'
-    print('%s pago móvil de %s Bs (%s)' % (hora(), d['monto'], mov), flush=True)
+    transf = d.get('tipo') == 'TRANSF'          # 15/12: "🏦 Transf Mercantil" → mercantil_transferencia.py
+    print('%s %s de %s Bs (%s)' % (hora(), 'transferencia' if transf else 'pago móvil', d['monto'], mov), flush=True)
+    comunes = ['--cedula', str(d['cedula']), '--monto', str(d['monto']), '--mov', mov, '--fin', str(d.get('fin') or ''),
+               '--partes', str(d.get('partes') or 0)]
+    if transf:
+        cmd = [sys.executable, os.path.join(RAIZ, 'mercantil_transferencia.py'), '--cuenta', str(d['cuenta']),
+               '--nombre', str(d.get('titular') or '')] + comunes
+    else:
+        cmd = [sys.executable, os.path.join(RAIZ, 'mercantil_pago.py'), '--telefono', str(d['telefono']),
+               '--banco', str(d['banco'])] + comunes
     with open(LOG_MERCANTIL, 'a') as log:
         log.write(time.strftime('--- %d/%m %H:%M (ntfy) ') + mov + '\n')
         log.flush()
-        r = correr([sys.executable, os.path.join(RAIZ, 'mercantil_pago.py'), '--telefono', str(d['telefono']),
-                    '--cedula', str(d['cedula']), '--banco', str(d['banco']), '--monto', str(d['monto']),
-                    '--mov', mov, '--fin', str(d.get('fin') or ''), '--partes', str(d.get('partes') or 0)],
-                   stdout=log, stderr=subprocess.STDOUT)
+        r = correr(cmd, stdout=log, stderr=subprocess.STDOUT)
     print('%s terminó (código %d); detalle en %s' % (hora(), r.returncode, LOG_MERCANTIL), flush=True)
     return 'mercantil'
 

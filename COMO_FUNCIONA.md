@@ -17,7 +17,8 @@ Cliente manda la foto por WhatsApp
   → WAHA (VPS) → Apps Script guarda en Movimientos y lee el comprobante a los 90 s
   → ntfy: TARJETA  "💸 Nombre · 70.000 ARS → 40.950 Bs"  + "→ PM Banesco …4567 · la de siempre"
         [✅ Armar en Binance]  [💬 Ok fino | 💬 Pedir cuenta]  [🧾 Comprobante]
-        si la cuenta del cliente es Pago Móvil:  [✅ Binance]  [📲 Mercantil]  [💬 Ok fino]
+        si la cuenta del cliente es Pago Móvil:  [✅ Binance]  [📲 PM Mercantil]  [💬 Ok fino]
+        si es una cuenta (transferencia):        [✅ Binance]  [🏦 Transf Mercantil]  [💬 Ok fino]
         tocar la notificación abre la PÁGINA de la pre-orden: comprobante, cambiar la cuenta y los mismos botones
   → tocás ✅ Armar en Binance   (o 📲 Mercantil: ver la sección 6)
   → Apps Script elige el anuncio en ese momento y avisa "⌛ Armando · anunciante · Bs" (precio, método, reservas)
@@ -34,7 +35,7 @@ Cliente manda la foto por WhatsApp
 | ✅ Armar en Binance | tarjeta | Dispara el recorrido. Queda visible: sirve para reintentar (90 s de bloqueo contra el doble toque). |
 | 💬 Ok fino | tarjeta | Le manda al cliente "Ok fino te aviso apenas tenga el capturé". Una vez por operación. |
 | 💬 Pedir cuenta | tarjeta, si el cliente no tiene cuenta en la Agenda | "Ok fino…" (si no lo dijiste) + "Confírmame a qué cuenta". |
-| 📲 Mercantil | tarjeta, si la cuenta del cliente es Pago Móvil | Paga por Mercantil los Bs de la tarjeta a esa cuenta, hasta tu huella (sección 6). 10 min de bloqueo contra el doble toque. |
+| 📲 PM Mercantil / 🏦 Transf Mercantil | tarjeta, si la cuenta del cliente es Pago Móvil o una cuenta de 20 dígitos | Paga por Mercantil los Bs de la tarjeta a esa cuenta, hasta tu huella (secciones 6 y 6a). 10 min de bloqueo contra el doble toque. |
 | 🧾 Comprobante | tarjeta (sin Pago Móvil) | Abre la foto en Drive. Con Pago Móvil, la foto está en la página (tocando la notificación). |
 | 👉 Usar esta | página de la pre-orden | Deja la cuenta marcada (o la que pegaste, tal cual te llegó; se guarda en la Agenda) para **esa** operación. Desde ahí la usan ✅ Binance, 📲 Mercantil y FIN, en la página y en la tarjeta (la línea dice "elegida por vos"). |
 | ✅ Binance / 📲 Mercantil | página de la pre-orden | Lo mismo que en la tarjeta, pero antes guardan la cuenta marcada o pegada. |
@@ -169,10 +170,10 @@ llena Tpago, revisa "Verifica tu operación", toca Aceptar e "Identificación Bi
 con **tu huella**. Si algo no coincide, se frena y guarda la pantalla en Descargas (`mercantil_*.xml`). Issue #82.
 Para grabar pantallas de cualquier app: `python ~/bexo-scripts/telefono/grabar_app.py nombre 180`.
 
-## 6a. Transferencias por Mercantil (en armado)
+## 6a. Transferencias por Mercantil (🏦 Transf Mercantil)
 
 `mercantil_transferencia.py`, sobre el mismo recorrido del pago móvil (entra con tu huella, lee los saldos, llega hasta
-tu huella). Reglas: solo se transfiere desde la cuenta **\*1238**; si no alcanza, primero pasa lo que falta (+1 %,
+tu huella). Reglas: solo se transfiere desde la cuenta **\*1238**; si no alcanza, primero pasa lo que falta (+3 %,
 redondeado a 100 Bs) desde la otra cuenta "entre cuentas propias" (con tu huella) y después transfiere. El tipo sale
 de la cuenta: **0105…** = terceros Mercantil (cuenta + cédula); cualquier otra = otros bancos (cuenta + cédula + nombre).
 
@@ -187,7 +188,8 @@ cuenta y la cédula (y el nombre en otros bancos), la del monto y "Verifica tu o
 sus últimos 4; terceros, la cédula; otros bancos, el nombre). Falta ver lo que sale después de Aceptar en terceros y
 otros bancos (se espera la huella, como en Tpago). Si Mercantil dice "no podemos procesar tu operación", cierra el
 cartel, reintenta y si sigue se frena. Ante la duda se frena y guarda la pantalla en Descargas
-(`mercantil_transf_*.xml`). Falta también el botón en la tarjeta (hoy 📲 Mercantil es solo para Pago Móvil). Simulación: `python3 pruebas/simular_mercantil_transferencia.py`.
+(`mercantil_transf_*.xml`). Desde la tarjeta: **🏦 Transf Mercantil** (en un reparto, 🏦 Transf N): el teléfono pide los datos a la planilla
+(cuenta, cédula, titular de la Agenda) y corre este recorrido. Simulación: `python3 pruebas/simular_mercantil_transferencia.py`.
 
 ## 6b. Herramientas sueltas
 

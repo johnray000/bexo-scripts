@@ -54,8 +54,8 @@ const L = 'https://c2c.binance.com/es-LA/adv?code=1295&monto=59000&pago=PagoMovi
   ver('detalle recortado', c.message === 'Mercado Pago · 14:32 · ref …6789 · lectura 98 %\n→ PM Banesco …4567 · mandó ahora',
       JSON.stringify(c.message));
   ver('sin datos de más', !/BEXO|0123456|59899/.test(todo));
-  ver('Pago Móvil: botones cortos "✅ Binance" y "📲 Mercantil", uno al lado del otro, y Ok fino',
-      JSON.stringify(c.actions.map(a => a.label)) === '["✅ Binance","📲 Mercantil","💬 Ok fino"]', c.actions.map(a => a.label));
+  ver('Pago Móvil: botones cortos "✅ Binance" y "📲 PM Mercantil", uno al lado del otro, y Ok fino',
+      JSON.stringify(c.actions.map(a => a.label)) === '["✅ Binance","📲 PM Mercantil","💬 Ok fino"]', c.actions.map(a => a.label));
   ver('botón Armar llama al Apps Script con id y clave', c.actions[0].action === 'http' && c.actions[0].method === 'GET' &&
       c.actions[0].url === 'https://script.google.com/macros/s/X/exec?p2p=armar&id=MOV-77&k=clave123', c.actions[0].url);
   ver('el botón Armar queda después de tocarlo (sirve para reintentar)', c.actions[0].clear === false);
@@ -66,13 +66,16 @@ const L = 'https://c2c.binance.com/es-LA/adv?code=1295&monto=59000&pago=PagoMovi
   ver('tocar la notificación abre la página de la pre-orden (comprobante y cambiar cuenta)',
       c.click === 'https://script.google.com/macros/s/X/exec?p2p=pre&mov=MOV-77&k=clave123', c.click);
 }
-{ // transferencia (Ana): sin Mercantil, como antes
+{ // transferencia (Ana): 15/12, Mercantil también la paga → "🏦 Transf Mercantil"
   const { ctx, pedidos } = cargar();
   ctx.avisarComprobanteNtfy_({ id: 'MOV-78', nombre: 'BEXO Ana', monto: 100000, driveId: 'DRV2', hora: '14:00' }, 0.59);
   const c = JSON.parse(pedidos[0].o.payload);
-  ver('transferencia: Armar en Binance, Ok fino y Comprobante (sin Mercantil)',
-      JSON.stringify(c.actions.map(a => a.label)) === '["✅ Armar en Binance","💬 Ok fino","🧾 Comprobante"]' &&
-      /DRV2/.test(c.actions[2].url), c.actions.map(a => a.label));
+  ver('transferencia: "✅ Binance", "🏦 Transf Mercantil" y Ok fino',
+      JSON.stringify(c.actions.map(a => a.label)) === '["✅ Binance","🏦 Transf Mercantil","💬 Ok fino"]' &&
+      /p2p=pm&id=MOV-78&k=/.test(c.actions[1].url), c.actions.map(a => a.label));
+  ver('Mercantil paga PM y cuentas de 20 dígitos; una cuenta rara, no',
+      ctx.pagaMercantil_({ tipo: 'PM', numero: '04141234567' }) && ctx.pagaMercantil_({ tipo: 'TRANSF', numero: '01020000000000001234' }) &&
+      !ctx.pagaMercantil_({ tipo: 'TRANSF', numero: '0102000000' }) && !ctx.pagaMercantil_(null));
 }
 { // botón "📲 Mercantil" y los datos que pide el teléfono
   const pm = (nombre, moneda) => {
@@ -94,15 +97,21 @@ const L = 'https://c2c.binance.com/es-LA/adv?code=1295&monto=59000&pago=PagoMovi
   ver('Mercantil: doble toque no arma otro pago', r.ctx.pagarPmDesdeNtfy_('MOV-77') === 'ya estaba' &&
       r.cuerpos().filter(c => /-cmd$/.test(c.topic)).length === 1);
   const t = pm('BEXO Ana');
-  ver('Mercantil con transferencia: no lo arma y avisa', t.ctx.pagarPmDesdeNtfy_('MOV-77') === 'no' &&
-      !t.cuerpos().some(c => /-cmd$/.test(c.topic)) && /no es un Pago Móvil/.test(t.cuerpos()[0].message), t.cuerpos()[0].message);
+  ver('Mercantil con transferencia: le manda al teléfono "mercantil <id>" y avisa Transf', t.ctx.pagarPmDesdeNtfy_('MOV-77') === 'ok' &&
+      t.cuerpos().filter(c => /-cmd$/.test(c.topic)).map(c => c.message).join() === 'mercantil MOV-77' &&
+      /Transf Mercantil …9876/.test(JSON.stringify(t.cuerpos())) && !/01050000000000009876/.test(JSON.stringify(t.cuerpos())),
+      JSON.stringify(t.cuerpos().map(c => c.message)));
   ver('Mercantil con comprobante en VES: no lo arma', pm('BEXO Juan Pérez', 'VES').ctx.pagarPmDesdeNtfy_('MOV-77') === 'no');
   const d = pm().ctx.datosPagoMovil_({ pagoMovil: 'MOV-77', token: 'tok' });
   ver('datos para el teléfono: teléfono, cédula, banco, Bs y FIN', d.ok && d.telefono === '04141234567' && d.cedula === '12345678' &&
       d.banco === '0134' && d.monto === 59000 && d.fin === 'https://script.google.com/macros/s/X/exec?p2p=fin&id=MOV-77&k=clave123',
       JSON.stringify(d));
   ver('datos sin token: no autorizado', pm().ctx.datosPagoMovil_({ pagoMovil: 'MOV-77', token: 'otro' }).error === 'no autorizado');
-  ver('datos de una transferencia: error claro', /no es un Pago Móvil/.test(pm('BEXO Ana').ctx.datosPagoMovil_({ pagoMovil: 'MOV-77', token: 'tok' }).error));
+  const dt = pm('BEXO Ana').ctx.datosPagoMovil_({ pagoMovil: 'MOV-77', token: 'tok' });
+  ver('datos de una transferencia: tipo, cuenta, cédula, titular, Bs y FIN (sin teléfono)', dt.ok && dt.tipo === 'TRANSF' &&
+      dt.cuenta === '01050000000000009876' && dt.titular === 'Rosa Diaz' && !dt.telefono && dt.monto === 59000 && /p2p=fin/.test(dt.fin),
+      JSON.stringify(dt));
+  ver('datos de un Pago Móvil dicen tipo PM', d.tipo === 'PM');
 }
 function fila(moneda, nombre) { const d = []; d[2] = nombre || 'BEXO Juan Pérez'; d[3] = 100000; d[4] = moneda; d[5] = 'Mercado Pago'; return d; }
 function armar(moneda, texto, id, nombre) {
@@ -211,7 +220,7 @@ function armar(moneda, texto, id, nombre) {
       r.props['CTA_ELEGIDA_MOV-77'] === 'PM:04141112233' && /guardada en la Agenda/.test(t.msg) && /value="PM:04141112233" checked/.test(t.html),
       t.msg + ' | ' + JSON.stringify(r.guardadas));
   ver('datos pegados que no se entienden: avisa qué falta', /falta teléfono o cuenta/.test(r.ctx.elegirCuentaWeb('clave123', 'MOV-77', '', 'hola', '').msg));
-  ver('Mercantil con una transferencia elegida: no lo arma', !r.ctx.elegirCuentaWeb('clave123', 'MOV-77', 'b', '', 'mercantil').ok);
+  ver('Mercantil con una transferencia elegida: ahora la paga (15/12)', r.ctx.elegirCuentaWeb('clave123', 'MOV-77', 'b', '', 'mercantil').ok);
   ver('sin clave de la página: no autorizado', (() => { try { r.ctx.elegirCuentaWeb('x', 'MOV-77', 'c', '', ''); } catch (e) { return /No autorizado/.test(e.message); } })());
   AGENDA.splice(2);
 }

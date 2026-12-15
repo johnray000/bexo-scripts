@@ -763,7 +763,7 @@ function elegirCuentaWeb(k, id, clave, texto, accion) {
     msg += a === 'ok' ? ' Armando en Binance: mirá el teléfono.' : a === 'ya estaba armando' ? ' Ya estaba armando (esperá 90 s).'
          : ' No se armó (' + a + '): mirá el aviso en ntfy.';
   } else if (accion === 'mercantil') {
-    if (cuenta.tipo !== 'PM') return { ok: false, msg: msg + ' Mercantil paga solo Pago Móvil: esta es una transferencia.' };
+    if (!pagaMercantil_(cuenta)) return { ok: false, msg: msg + ' Esa cuenta no la puedo pagar por Mercantil.' };
     var m = pagarPmDesdeNtfy_(id);
     msg += m === 'ok' ? ' Pagando por Mercantil: mirá el teléfono.' : m === 'ya estaba' ? ' Ya lo mandé hace menos de 10 min.'
          : ' No se armó (' + m + '): mirá el aviso en ntfy.';
