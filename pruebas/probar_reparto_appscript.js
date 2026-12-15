@@ -201,10 +201,11 @@ const desc = x => !x ? 'nada' : x.tipo === 'una' ? 'una ' + corta(x.cuenta) : x.
       '{"k":"R","ref":{"quien":"viejo","nombre":["ramon","ernesto"]}}]',
       JSON.stringify(R.ctx.piezasDeMensaje_('120 usdt a mi cuenta\nY el resto a mi viejo\nRamón Ernesto por favor')));
   const r = R.res();
-  // 120 USDT × 1100 Bs / 0,565 = 233.628 ARS a la suya; el total es 350.000: la primera transferencia entera a la suya,
-  // la segunda 58.628 a la suya y 116.372 al papá (Ramón Lara: mismo grupo, su nombre y el apellido del cliente)
+  // le cotizaste 345.900 por 180 usd a tasa USDT (1.921,67 por dólar) y mandó 350.000 redondeando: 120 USDT = 230.600
+  // a la suya; la primera transferencia entera a la suya, la segunda 55.600 a la suya y 119.400 al papá (Ramón Lara:
+  // mismo grupo, su nombre y el apellido del cliente)
   ver('primera transferencia: toda a su cuenta', desc(r['MOV-1']) === 'una 0105…3344', desc(r['MOV-1']));
-  ver('segunda: el resto de los 120 USDT a la suya y lo demás al papá', desc(r['MOV-2']) === '58628→0105…3344 + 116372→0105…7788',
+  ver('segunda: el resto de los 120 USDT a la suya y lo demás al papá', desc(r['MOV-2']) === '55600→0105…3344 + 119400→0105…7788',
       desc(r['MOV-2']));
   R.ctx.revisarOperacionesDe_(TEL);
   const t = R.tarjetas().filter(x => /÷ 2/.test(x.title)).slice(-1)[0];
@@ -213,7 +214,11 @@ const desc = x => !x ? 'nada' : x.tipo === 'una' ? 'una ' + corta(x.cuenta) : x.
   ver('la cuenta del papá queda en la Agenda del bot, con su nombre', R.agenda.some(c => c.numero === PAPA && c.titular === 'Ramon Lara' && c.clientes.indexOf(CLI) !== -1));
   const d = R.ctx.datosPagoMovil_({ pagoMovil: 'MOV-2#2', token: 'tok' });
   ver('Transf 2 → Mercantil con cuenta, cédula y titular del papá', d.ok && d.tipo === 'TRANSF' && d.cuenta === PAPA && d.cedula === '4567890' &&
-      d.titular === 'Ramon Lara' && d.monto === Math.round(116372 * 0.565), JSON.stringify(d));
+      d.titular === 'Ramon Lara' && d.monto === Math.round(119400 * 0.565), JSON.stringify(d));
+}
+{ // sin cotización en la charla: los USDT van a la tasa de ahora (1100 Bs / 0,565 = 1.946,9 pesos por dólar)
+  const R = cargar([[-20, 'cl', FOTO, true], [-19, 'cl', '20 usdt a esta\n' + A + '\nY el resto a esta\n' + B]], [['MOV-1', -20, 100000]]);
+  ver('20 USDT a la tasa de ahora y el resto', desc(R.res()['MOV-1']) === '38938→0102…2233 + 61062→0134…8877', desc(R.res()['MOV-1']));
 }
 { // el pariente no está en ninguna agenda: lo dice; cuando manda los datos, es esa
   const CLI = 'Bexo Pedro Pérez Lara', SUYA = '01050011220011223344';

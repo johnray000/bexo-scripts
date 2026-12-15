@@ -133,7 +133,10 @@ def abrir_falso(resp):
 CFG = {'WEBAPP_URL': 'https://script.google.com/macros/s/X/exec', 'ORDENES_TOKEN': 'tok'}
 r = rt.reenviar(CFG, abrir_falso({'ok': True, 'msg': 'Tarjeta reenviada: Riki · 50.000 ARS · 12:40'}))
 ver('reenviar tarjeta: pide con el token y muestra el resultado', r == '✅ Tarjeta reenviada: Riki · 50.000 ARS · 12:40' and
-    abrir_falso.cuerpo == {'reenviarTarjeta': True, 'token': 'tok'}, r)
+    abrir_falso.cuerpo == {'reenviarTarjeta': True, 'token': 'tok', 'cuantas': 1}, r)
+rt.reenviar(CFG, abrir_falso({'ok': True, 'msg': 'x'}), cuantas=2)
+ver('reenviar 2: pide las dos', abrir_falso.cuerpo.get('cuantas') == 2)
+ver('el número de la línea de comandos: 1 a 5', [rt.cuantas_de([]), rt.cuantas_de(['2']), rt.cuantas_de(['9']), rt.cuantas_de(['x'])] == [1, 2, 5, 1])
 ver('reenviar sin pendientes: lo dice', rt.reenviar(CFG, abrir_falso({'ok': False, 'msg': 'No hay comprobantes en ARS sin confirmar.'})).startswith('⚠️ No hay'))
 ver('reenviar sin ~/.subir-ordenes.env: motivo claro', 'subir-ordenes.env' in rt.reenviar({}))
 
