@@ -201,20 +201,33 @@ const desc = x => !x ? 'nada' : x.tipo === 'una' ? 'una ' + corta(x.cuenta) : x.
       '{"k":"R","ref":{"quien":"viejo","nombre":["ramon","ernesto"]}}]',
       JSON.stringify(R.ctx.piezasDeMensaje_('120 usdt a mi cuenta\nY el resto a mi viejo\nRamón Ernesto por favor')));
   const r = R.res();
-  // le cotizaste 345.900 por 180 usd a tasa USDT (1.921,67 por dólar) y mandó 350.000 redondeando: 120 USDT = 230.600
-  // a la suya; la primera transferencia entera a la suya, la segunda 55.600 a la suya y 119.400 al papá (Ramón Lara:
-  // mismo grupo, su nombre y el apellido del cliente)
-  ver('primera transferencia: toda a su cuenta', desc(r['MOV-1']) === 'una 0105…3344', desc(r['MOV-1']));
-  ver('segunda: el resto de los 120 USDT a la suya y lo demás al papá', desc(r['MOV-2']) === '55600→0105…3344 + 119400→0105…7788',
-      desc(r['MOV-2']));
+  // una operación de 350.000 (2 × 175.000) y 2 transferencias en Bs, no 3: 120 USDT × 1100 Bs (tu USDT VES) =
+  // 132.000 Bs = 233.628 pesos a tu tasa 0,565 para él; el resto (116.372 pesos = 65.750 Bs) al papá (Ramón Lara:
+  // mismo grupo, su nombre y el apellido del cliente). La primera tarjeta lleva todo; la segunda va con ella.
+  ver('la primera lleva la operación entera: 2 pagos', desc(r['MOV-1']) === '233628→0105…3344 + 116372→0105…7788' &&
+      JSON.stringify(r['MOV-1'].junto) === '["MOV-2"]', desc(r['MOV-1']));
+  ver('la segunda va junto con la primera', r['MOV-2'].tipo === 'junto' && r['MOV-2'].con === 'MOV-1', JSON.stringify(r['MOV-2']));
+  const rp = R.ctx.repartoDe_('MOV-1');
+  ver('120 USDT × tu tasa USDT exactos para él y el resto de 350.000 × 0,565 al papá',
+      rp.partes[0].bs === 132000 && rp.partes[1].bs === 65750 && rp.partes[0].bs + rp.partes[1].bs === Math.round(350000 * 0.565),
+      rp.partes.map(p => p.bs).join(' + '));
   R.ctx.revisarOperacionesDe_(TEL);
   const t = R.tarjetas().filter(x => /÷ 2/.test(x.title)).slice(-1)[0];
-  ver('tarjeta de la segunda: 🏦 Transf 1 y 🏦 Transf 2', t && JSON.stringify(t.actions.map(a => a.label)) === '["🏦 Transf 1","🏦 Transf 2","💬 Ok fino"]',
-      t && JSON.stringify(t.actions.map(a => a.label)));
+  ver('tarjeta de la operación: 350.000 ARS, 🏦 Transf 1 y 🏦 Transf 2', t && /350\.000 ARS \(2 comprobantes\) ÷ 2 → 197\.750 Bs/.test(t.title) &&
+      JSON.stringify(t.actions.map(a => a.label)) === '["🏦 Transf 1","🏦 Transf 2","💬 Ok fino"]' &&
+      /1\) 233\.628 ARS = 132\.000 Bs/.test(t.message) && /2\) 116\.372 ARS = 65\.750 Bs/.test(t.message), t && (t.title + '\n' + t.message));
+  const tj = R.cuerpos().filter(c => /va con la de/.test(c.title || '')).slice(-1)[0];
+  ver('tarjeta de la segunda: "va con la de …", sin pagar nada', tj && /175\.000 ARS · va con la de/.test(tj.title) &&
+      JSON.stringify(tj.actions.map(a => a.label)) === '["💬 Ok fino"]', tj && JSON.stringify(tj));
+  ver('la segunda no se paga sola por Mercantil', R.ctx.pagoMovilDe_('MOV-2').error === 'Va junto con la de 10:36: pagala desde esa tarjeta');
   ver('la cuenta del papá queda en la Agenda del bot, con su nombre', R.agenda.some(c => c.numero === PAPA && c.titular === 'Ramon Lara' && c.clientes.indexOf(CLI) !== -1));
-  const d = R.ctx.datosPagoMovil_({ pagoMovil: 'MOV-2#2', token: 'tok' });
+  const d = R.ctx.datosPagoMovil_({ pagoMovil: 'MOV-1#2', token: 'tok' });
   ver('Transf 2 → Mercantil con cuenta, cédula y titular del papá', d.ok && d.tipo === 'TRANSF' && d.cuenta === PAPA && d.cedula === '4567890' &&
-      d.titular === 'Ramon Lara' && d.monto === Math.round(119400 * 0.565), JSON.stringify(d));
+      d.titular === 'Ramon Lara' && d.monto === 65750, JSON.stringify(d));
+  ver('página de la segunda: es la misma operación', /misma operación que la de 10:36/.test(R.ctx.htmlReparto_('MOV-2')));
+  const c = R.ctx.confirmarPreOrdenWeb('clave123', 'MOV-1', 175000, '', '');
+  ver('Confirmar la primera confirma las dos', /Confirmada \(con 1 comprobante más/.test(c.msg) && R.celdas['3,31'] === 'Junto con MOV-1' &&
+      R.celdas['3,' + R.ctx.C.ESTADO] === R.ctx.E_CONT, c.msg + ' / ' + R.celdas['3,31']);
 }
 { // sin cotización en la charla: los USDT van a la tasa de ahora (1100 Bs / 0,565 = 1.946,9 pesos por dólar)
   const R = cargar([[-20, 'cl', FOTO, true], [-19, 'cl', '20 usdt a esta\n' + A + '\nY el resto a esta\n' + B]], [['MOV-1', -20, 100000]]);

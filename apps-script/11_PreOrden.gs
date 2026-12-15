@@ -652,8 +652,11 @@ function confirmarPreOrdenWeb(k, id, monto, clave, texto) {
     if (String(r.datos[col - 1]).indexOf(PRE_APROBADA) === 0) throw new Error('Ya estaba confirmada');
     var nombre = String(r.datos[C.NOMBRE - 1] || r.datos[C.TELEFONO - 1]);
     var rep = texto ? null : repartoDe_(id);   // 24_Reparto.gs
-    var cuenta, destino;
-    if (rep && rep.partes) {
+    var cuenta, destino, juntos = [];
+    if (rep && rep.con) {                     // misma operación que otro comprobante: la cuenta va en ese
+      cuenta = null;
+      destino = 'Junto con ' + rep.con;
+    } else if (rep && rep.partes) {
       rep.partes.forEach(function (p) { guardarCuenta_(nombre, p.cuenta, 'uso'); });
       cuenta = null;
       destino = textoReparto_(rep);
@@ -674,11 +677,25 @@ function confirmarPreOrdenWeb(k, id, monto, clave, texto) {
     var props = propsBot_();
     props.deleteProperty('CTA_ELEGIDA_' + id);   // ya quedó en Destino
     borrarOp_(id);   // 24_Reparto.gs
+    // 15/12: los comprobantes de la misma operación se confirman con este
+    ((rep && rep.junto) || []).forEach(function (otro) {
+      var o = filaPorId_(sh, otro);
+      if (!o || String(o.datos[col - 1]).indexOf(PRE_APROBADA) === 0) return;
+      sh.getRange(o.fila, colEncabezado_(sh, COL_DESTINO)).setValue('Junto con ' + id);
+      sh.getRange(o.fila, C.ESTADO).setValue(E_CONT);
+      sh.getRange(o.fila, col).setValue(marca);
+      props.deleteProperty('CTA_ELEGIDA_' + otro);
+      borrarOp_(otro);
+      juntos.push(otro);
+    });
+    if (juntos.length) SpreadsheetApp.flush();
     return {
-      msg: 'Confirmada.' + (cuenta && cuenta.avisoCedula ? ' ⚠️ ' + cuenta.avisoCedula : ''),
+      msg: 'Confirmada' + (juntos.length ? ' (con ' + juntos.length + ' comprobante' + (juntos.length > 1 ? 's' : '') + ' más de la misma operación)' : '') +
+           '.' + (cuenta && cuenta.avisoCedula ? ' ⚠️ ' + cuenta.avisoCedula : ''),
       estado: E_CONT + ' · ' + marca,
       html: cuenta ? '<div class="dt"><div style="flex:1;min-width:0">' + bloqueDatos_(lineasCuenta_(cuenta)) + '</div></div>'
                    : rep && rep.partes ? '<p class="s">Confirmada dividida: ' + escHtml_(destino) + '</p>'
+                   : rep && rep.con ? '<p class="s">Confirmada junto con la otra de la misma operación.</p>'
                    : '<p class="s">Confirmada sin datos de pago.</p>'
     };
   } finally {
@@ -707,7 +724,18 @@ function deshacerPreOrdenWeb(k, id) {
     var props = propsBot_();
     props.deleteProperty('CTA_ELEGIDA_' + id);   // ya quedó en Destino
     borrarOp_(id);   // 24_Reparto.gs
-    return { msg: 'Deshecha: corregí monto o datos y confirmá de nuevo.', estado: E_LEID + ' · ' + marca };
+    // los de la misma operación que se confirmaron con este vuelven también
+    var todos = sh.getDataRange().getValues(), juntos = 0;
+    for (var i = 1; i < todos.length; i++) {
+      if (String(todos[i][colDest - 1]) !== 'Junto con ' + id) continue;
+      sh.getRange(i + 1, colDest).setValue('');
+      sh.getRange(i + 1, C.ESTADO).setValue(E_LEID);
+      sh.getRange(i + 1, col).setValue(marca);
+      borrarOp_(String(todos[i][C.ID - 1]));
+      juntos++;
+    }
+    return { msg: 'Deshecha' + (juntos ? ' (con ' + juntos + ' más de la misma operación)' : '') + ': corregí monto o datos y confirmá de nuevo.',
+             estado: E_LEID + ' · ' + marca };
   } finally {
     lock.releaseLock();
   }

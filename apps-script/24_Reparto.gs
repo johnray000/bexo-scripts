@@ -359,12 +359,13 @@ function resolverPiezas_(piezas, mitad) {
 function ajustarReparto_(r, total, tasa) {
   var partes = r.partes, n = partes.length;
   var tasas = typeof tasa === 'object' && tasa ? tasa : { neta: tasa }, neta = tasas.neta;
-  // Pesos por dólar: primero lo que le cotizaste en la charla ("345.900 pesos a tasa USDT" para 180 usd = 1.921,67
-  // por dólar), si no la tasa de ahora. "120 usdt" va a la de USDT; "$" a la que eligió el cliente ("usdt"/"bcv").
+  // Pesos por dólar con TUS tasas de ahora: "120 usdt" = 120 × tu USDT VES en Bs, pasado a pesos con tu tasa neta
+  // (así la ganancia queda en el total: el resto se lleva lo que sobra de total × neta). Sin esa tasa, lo que le
+  // cotizaste en la charla. "$" va a la tasa que eligió el cliente ("usdt"/"bcv").
   var arsPor = function (u) {
     var cual = u === 'usdt' ? 'USDT' : tasas.base;
-    if (cual === 'USDT') return tasas.arsUsdt || (tasas.usdt > 0 && neta > 0 ? tasas.usdt / neta : 0);
-    if (cual === 'BCV') return tasas.arsBcv || (tasas.usd > 0 && neta > 0 ? tasas.usd / neta : 0);
+    if (cual === 'USDT') return tasas.usdt > 0 && neta > 0 ? tasas.usdt / neta : tasas.arsUsdt || 0;
+    if (cual === 'BCV') return tasas.usd > 0 && neta > 0 ? tasas.usd / neta : tasas.arsBcv || 0;
     return tasas.arsUsd || 0;                                      // una sola cotización, sin decir a qué tasa
   };
   var proporcion = function (pesos) {
@@ -402,8 +403,9 @@ function ajustarReparto_(r, total, tasa) {
 /**
  * Todo junto, sin planilla: eventos + fotos de comprobantes + montos → { id → resultado }. buscar(ref) da la cuenta
  * que el cliente nombró sin mandar los datos ("a mi cuenta", "a mi viejo"), o null.
- * Varios comprobantes de la misma operación con montos ("120 usdt a mi cuenta y el resto a mi viejo" con dos
- * transferencias de 175 mil): se reparte el total de la operación y se van llenando en orden.
+ * Varios comprobantes de la misma operación que se divide ("120 usdt a mi cuenta y el resto a mi viejo" con dos
+ * transferencias de 175 mil): se reparte el TOTAL en el primero ({ tipo: 'reparto', partes, junto: [ids] }) y los
+ * demás quedan { tipo: 'junto', con: id del primero }: un pago por cuenta, no uno por comprobante.
  */
 function analizarEventos_(eventos, fotos, montos, tasa, buscar) {
   var segs = segmentosConversacion_(eventos, fotos), r = {}, hechos = {};
@@ -441,18 +443,11 @@ function analizarEventos_(eventos, fotos, montos, tasa, buscar) {
                    : { tipo: 'reparto', partes: aj.partes };
     }
     if (x.tipo !== 'reparto' || seg.ids.length === 1) { seg.ids.forEach(function (i) { r[i] = x; }); return; }
-    // el reparto de la operación, comprobante por comprobante
-    var partes = x.partes.map(function (p) { return { cuenta: p.cuenta, ars: p.ars }; }), k = 0;
-    seg.ids.forEach(function (i) {
-      var falta = montos[i] || 0, suyas = [];
-      while (falta > 0 && k < partes.length) {
-        var toma = Math.min(falta, partes[k].ars);
-        if (toma > 0) suyas.push({ cuenta: partes[k].cuenta, ars: toma });
-        falta -= toma; partes[k].ars -= toma;
-        if (partes[k].ars <= 0) k++;
-      }
-      r[i] = suyas.length === 1 ? { tipo: 'una', cuenta: suyas[0].cuenta } : { tipo: 'reparto', partes: suyas };
-    });
+    // 15/12: una sola operación, un solo reparto: la primera tarjeta lleva el total y los pagos ("120 usdt a mi
+    // cuenta y el resto a mi viejo" con 2 × 175 mil = 2 transferencias, no 3); las demás van con ella
+    x.junto = seg.ids.slice(1);
+    r[seg.ids[0]] = x;
+    seg.ids.slice(1).forEach(function (i) { r[i] = { tipo: 'junto', con: seg.ids[0] }; });
   });
   return r;
 }
@@ -541,9 +536,8 @@ function analizarTelefono_(tel) {
 }
 
 /**
- * Tasas para pasar dólares a pesos: neta, Bs por USDT y BCV, la que eligió el cliente en la charla ("Usdt") y lo
- * que le cotizaste: "necesito enviar 180 usd" → vos "345.900 pesos a tasa USDT" = 1.921,67 pesos por dólar.
- * Así "120 usdt" son 230.600 aunque la tasa haya cambiado o haya redondeado (mandó 350.000).
+ * Tasas para pasar dólares a pesos: neta, Bs por USDT y BCV, la que eligió el cliente en la charla ("Usdt") y, de
+ * respaldo si falta una tasa, lo que le cotizaste ("180 usd" → "345.900 pesos a tasa USDT" = 1.921,67 por dólar).
  */
 function tasasReparto_(eventos) {
   var t = { neta: tasaNetaActual_() };
@@ -639,9 +633,20 @@ function repartoDe_(id) {
   if (!x) return null;
   if (x.tipo === 'error') return { error: x.error };
   if (x.tipo === 'dudosa') return { dudosa: x.cuentas, cambio: x.motivo === 'cambio' };
+  if (x.tipo === 'junto') return { con: x.con };
   if (x.tipo !== 'reparto') return null;
   var tasa = tasaNetaActual_();
-  return { partes: x.partes.map(function (p, i) { return { n: i + 1, cuenta: p.cuenta, ars: p.ars, bs: Math.round(p.ars * tasa) }; }) };
+  var r = { partes: x.partes.map(function (p, i) { return { n: i + 1, cuenta: p.cuenta, ars: p.ars, bs: Math.round(p.ars * tasa) }; }) };
+  if (x.junto && x.junto.length) r.junto = x.junto;
+  return r;
+}
+
+/** "16:47" del comprobante (Recibido), o su id si no lo encuentro. */
+function horaComprobante_(id) {
+  try {
+    var f = filaPorId_(hojaMovimientos_(), id), d = f && f.datos[C.RECIBIDO - 1];
+    return d instanceof Date ? Utilities.formatDate(d, Session.getScriptTimeZone(), 'HH:mm') : String(id);
+  } catch (e) { return String(id); }
 }
 
 /** Una parte del reparto (n desde 1), o null. */
@@ -701,11 +706,15 @@ function htmlReparto_(id) {
   var esc = escHtml_;
   if (r.error) return '<div class="c"><p class="av">⚠️ No pude dividir: ' + esc(r.error) + '. Elegí la cuenta abajo o ' +
                       'pegá el reparto en "Otra cuenta".</p></div>';
+  if (r.con) return '<div class="c"><p class="av">Es la misma operación que la de ' + esc(horaComprobante_(r.con)) +
+                    ': se paga entera desde esa pre-orden (un pago por cuenta). Confirmala allá y esta se confirma sola.</p></div>';
   if (r.dudosa) return '<div class="c"><p class="av">⚠️ ' + (r.cambio
       ? 'Pediste otra cuenta y todavía no llegó (la de antes: ' + r.dudosa.map(cortaCuenta_).map(esc).join(', ') + ').'
       : 'Mandó ' + r.dudosa.length + ' cuentas sin decir cuánto a cada una (' + r.dudosa.map(cortaCuenta_).map(esc).join(', ') +
         '). Elegí una abajo, o pegá en "Otra cuenta" el reparto con los montos.') + '</p></div>';
   return '<div class="c out"><p class="t">DIVIDIDO EN ' + r.partes.length + ' PAGOS</p>' +
+    (r.junto ? '<p class="s">Junta este comprobante con ' + r.junto.map(horaComprobante_).map(function (h) { return 'el de ' + esc(h); }).join(', ') +
+               ' (misma operación): ' + fmtEntero_(r.partes.reduce(function (s, p) { return s + p.ars; }, 0)) + ' ARS en total.</p>' : '') +
     r.partes.map(function (p) {
       return '<div class="dt" style="display:block"><p style="margin:4px 0;font-size:20px"><b>' + p.n + ') ' +
         fmtEntero_(p.bs) + ' Bs</b> <span class="s">(' + fmtEntero_(p.ars) + ' ARS)</span></p>' + bloqueDatos_(lineasCuenta_(p.cuenta)) +
