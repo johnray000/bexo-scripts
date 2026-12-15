@@ -273,7 +273,8 @@ function leerComprobante_(b64) {
     '- institucion: banco o billetera emisora, por el logo o encabezado ' +
     '(ej: Cuenta DNI, Mercado Pago, Brubank). Copia el nombre tal cual.\n' +
     '- destino_identificador: CVU, CBU o ALIAS de QUIEN RECIBE, nunca del remitente. ' +
-    'Copialo completo, digito por digito, sin espacios ni guiones.\n' +
+    'Copialo completo, digito por digito, sin espacios ni guiones. Un CBU o CVU tiene 22 digitos: ' +
+    'si se corta en dos renglones (los ultimos digitos quedan solos abajo), junta los dos renglones.\n' +
     '- destino_tipo: "CVU", "CBU" o "ALIAS".\n' +
     '- Si un dato no se ve con claridad, null. No inventes.\n' +
     '- confianza menor a 0.7 si la imagen esta borrosa, cortada o dudosa.';
@@ -343,6 +344,7 @@ var MAPA_CUENTAS = {
   '4158': 'BTJ',
   '1529': 'G66J',
   '0563': 'ARQJ',
+  '9894': 'BBD',
   // faltan: E, RBJ, UJ, BBJ, UD, APB
 
   // --- alias (los puntos dan igual, se normalizan) ---
@@ -414,7 +416,19 @@ function inferirCuenta_(identificador) {
   var digitos = raw.replace(/\D/g, '');
 
   // Numerico largo → CVU/CBU, comparamos ultimos 4
-  if (digitos.length >= 10) return MAPA_CUENTAS[digitos.slice(-4)] || null;
+  if (digitos.length >= 10) {
+    if (MAPA_CUENTAS[digitos.slice(-4)]) return MAPA_CUENTAS[digitos.slice(-4)];
+    // 21 dígitos: el CVU venía partido en dos renglones y se perdió el último (15/12, Santander: el último
+    // dígito quedó solo abajo). Vale solo si una única cuenta empieza con los 3 últimos leídos.
+    if (digitos.length === 21) {
+      var fin = digitos.slice(-3), una = null, cuantas = 0;
+      for (var c4 in MAPA_CUENTAS) {
+        if (/^\d{4}$/.test(c4) && c4.slice(0, 3) === fin && MAPA_CUENTAS[c4] !== una) { una = MAPA_CUENTAS[c4]; cuantas++; }
+      }
+      if (cuantas === 1) return una;
+    }
+    return null;
+  }
 
   // Alias → normalizamos los DOS lados
   var k = normAlias_(raw);
