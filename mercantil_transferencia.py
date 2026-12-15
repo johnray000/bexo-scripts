@@ -18,12 +18,16 @@ Qué hace: abre Mercantil (tu huella para entrar), lee los saldos en "Cuentas", 
 *1238, va a Transferencias → el tipo, llena el formulario releyendo cada campo, revisa "Verifica tu operación",
 toca Aceptar e "Identificación Biométrica" y la plata sale recién con TU huella.
 
-Pantallas grabadas el 15/12 (grabación mercantil_transf): el menú de Transferencias, "A mis cuentas" completo
-(formulario, Verifica y ¡Listo!: entre cuentas propias Aceptar no pidió huella) y la primera hoja de
-"A otras cuentas Mercantil" (Nro. de cuenta + Documento de identidad + Continuar). NO grabadas: la segunda hoja de
-terceros (monto y cuenta) y todo "A otros bancos nacionales" (ese día Mercantil dijo "En este momento no podemos
-procesar tu operación"). Ahí se busca por palabras y ante cualquier duda se frena y guarda la pantalla en Descargas
-(mercantil_*.xml/.png). Por eso conviene la primera vez con --ensayo.
+Pantallas grabadas el 15/12 (grabaciones mercantil_transf y mercantil_transf2):
+  - el menú: "A mis cuentas Mercantil | A otras cuentas Mercantil | A otros bancos nacionales";
+  - A mis cuentas: Transferir Bs. / Desde mi cuenta o tarjeta prepagada / A mi cuenta / Transferir → Verifica →
+    Aceptar → ¡Listo! (entre cuentas propias no pidió huella);
+  - terceros y otros bancos: "Selecciona el beneficiario" (la lista guardada y el botón "Agregar") → Nro. de cuenta,
+    Documento de identidad (y Nombre del beneficiario en otros bancos) → Continuar → Transferir Bs. / A: / Desde mi
+    cuenta / Transferir → Verifica ("a V… *1234?" en terceros, "a Nombre *1234 - Banco …?" en otros bancos).
+No grabado: lo que sale después de Aceptar en terceros y otros bancos (se espera lo mismo que en Tpago: "Método de
+seguridad" → Identificación Biométrica → tu huella). Ante cualquier duda se frena y guarda la pantalla en Descargas
+(mercantil_*.xml/.png). La primera vez conviene con --ensayo.
 """
 import argparse
 import math
@@ -48,10 +52,10 @@ OPCIONES = {    # el menú: "A mis cuentas Mercantil | A otras cuentas Mercantil
 }
 ROTULOS = {
     'monto': ('transferir bs', 'monto', 'enviar bs', 'importe'),
-    'cuenta': ('nro. de cuenta', 'numero de cuenta', 'cuenta destino', 'cuenta del beneficiario', 'cuenta beneficiario'),
-    'cedula': ('documento de identidad', 'cedula', 'documento'),
-    'nombre': ('nombre', 'beneficiario'),
-    'origen': ('desde mi cuenta', 'cuenta origen', 'cuenta a debitar'),
+    'cuenta': ('nro. de cuenta', 'numero de cuenta'),
+    'cedula': ('documento de identidad',),
+    'nombre': ('nombre del beneficiario',),
+    'origen': ('desde mi cuenta',),
     'destino_propia': ('a mi cuenta', 'hacia mi cuenta'),
 }
 BOTONES_A_VERIFICA = ('transferir', 'continuar', 'siguiente')   # grabado: "Transferir" en A mis cuentas
@@ -266,7 +270,9 @@ def elegir_cuenta_propia(ns, que, cuenta, nombre_campo):
 
 
 def revisar(ns, monto, origen, cuenta='', cedula='', nombre='', destino=''):
-    """'Verifica tu operación': todo lo que se cargó tiene que estar. Devuelve lo que no coincide."""
+    """'Verifica tu operación' (grabado): "¿Transferir | Bs. 1.000,00 | a V12345678 *2152?" (terceros) o
+    "a Ana Pérez *9977 - Banco De Venezuela …?" (otros bancos), "Cuenta a debitar: | Cta. Corriente *1238".
+    La cuenta del cliente aparece solo con sus últimos 4. Devuelve lo que no coincide."""
     txt = ' | '.join(n.t for n in ns)
     fallas = []
     if not any(mp.bs(n.t) is not None and abs(mp.bs(n.t) - monto) < 0.01 for n in ns):
@@ -275,12 +281,13 @@ def revisar(ns, monto, origen, cuenta='', cedula='', nombre='', destino=''):
         fallas.append('cuenta de origen')
     if destino and destino not in txt:
         fallas.append('cuenta destino')
-    # la cuenta del cliente: completa, o al menos los últimos 4 con el banco (si la app la muestra tapada)
-    if cuenta and cuenta not in digitos(txt) and not (cuenta[-4:] in txt and cuenta[:4] in txt):
+    if cuenta and '*' + cuenta[-4:] not in txt:
         fallas.append('cuenta')
-    if cedula and not any(digitos(n.t) == cedula for n in ns):
+    a_quien = ' '.join(n.t for n in ns if compacto(n.t).startswith('a ') and n.t.rstrip().endswith('?'))
+    if cedula and not nombre and not re.search(r'(?<!\d)%s(?!\d)' % cedula, re.sub(r'[.\-]', '', a_quien or txt)):
         fallas.append('cédula')
-    if nombre and compacto(nombre) not in compacto(txt):
+    # otros bancos: el nombre que muestra puede ser el guardado o el del banco; alcanza con una palabra del nombre
+    if nombre and not any(p in compacto(a_quien or txt) for p in compacto(nombre).split() if len(p) >= 3):
         fallas.append('nombre')
     return fallas
 
@@ -359,9 +366,27 @@ def boton(ns, textos):
     return b[0] if b else None
 
 
+def nuevo_beneficiario(ns):
+    """Terceros y otros bancos abren en "Selecciona el beneficiario" (la lista guardada): el botón "Agregar" lleva al
+    formulario con la cuenta y la cédula. No se elige uno guardado: la cuenta se escribe siempre."""
+    if campo_de(ns, 'cuenta'):
+        return ns
+    T = mp.T
+    if not boton(ns, ('agregar',)):
+        mp.frenar('En "Selecciona el beneficiario" no encontré "Agregar"', 'transf_beneficiario')
+
+    def toca(v):
+        b = boton(v, ('agregar',))
+        if b:
+            T.tocar(b.x, b.y)
+    return mp.paso(toca, lambda v: campo_de(v, 'cuenta') is not None, 'transf_beneficiario',
+                   'Toqué "Agregar" y no apareció dónde escribir la cuenta',
+                   antes=lambda v: boton(v, ('agregar',)) is not None and campo_de(v, 'cuenta') is None)
+
+
 def continuar_a_monto(ns):
-    """Terceros (grabado): la primera hoja es el beneficiario (cuenta + documento) y "Continuar". La segunda (no
-    grabada) tiene que traer el campo del monto; si no, se frena y guarda la pantalla."""
+    """Terceros y otros bancos (grabado): la hoja del beneficiario termina en "Continuar"; la siguiente trae
+    "Transferir Bs." y "Desde mi cuenta"."""
     T = mp.T
     T.ocultar_teclado()
     ns = T.pantalla()
@@ -400,6 +425,7 @@ def una_transferencia(ns, tipo, monto, origen, cuenta='', cedula='', nombre='', 
     Identificación Biométrica si la pide). Devuelve 'listo' si ya salió (propias) o 'huella' si espera tu huella."""
     ns = ir_a_transferencias(ns, tipo)
     if tipo != 'propias':
+        ns = nuevo_beneficiario(ns)
         ns = escribir_campo(ns, 'cuenta', cuenta, 'número de cuenta')
         ns = escribir_campo(ns, 'cedula', cedula, 'cédula')
         if tipo == 'otros':
