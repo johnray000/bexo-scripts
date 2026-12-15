@@ -222,6 +222,23 @@ function armar(moneda, texto, id, nombre) {
   ver('datos pegados que no se entienden: avisa qué falta', /falta teléfono o cuenta/.test(r.ctx.elegirCuentaWeb('clave123', 'MOV-77', '', 'hola', '').msg));
   ver('Mercantil con una transferencia elegida: ahora la paga (15/12)', r.ctx.elegirCuentaWeb('clave123', 'MOV-77', 'b', '', 'mercantil').ok);
   ver('sin clave de la página: no autorizado', (() => { try { r.ctx.elegirCuentaWeb('x', 'MOV-77', 'c', '', ''); } catch (e) { return /No autorizado/.test(e.message); } })());
+  // 15/12: el botón de Mercantil de la página dice PM o Transf según la marcada, y cada cuenta tiene "eliminar"
+  const h2 = r.ctx.htmlCuentasPend_('BEXO Juan Pérez', 'MOV-77');
+  ver('cada cuenta lleva qué dice Mercantil (PM) y un "eliminar"', /data-m="📲 PM Mercantil" value="c"/.test(h2) &&
+      (h2.match(/class="del" data-c="/g) || []).length === (h2.match(/name="cta"/g) || []).length);
+  AGENDA.push({ clave: 'TR:01020000000000005555', tipo: 'TRANSF', banco: '0102', numero: '01020000000000005555', cedula: 'V21000333',
+                titular: 'Lucia Mendez', clientes: ['BEXO Juan Pérez'], veces: 0, msj: new Date(ahora - 50 * 864e5), de: 'BEXO Juan Pérez' });
+  ver('una cuenta de transferencia: el botón dice Transf Mercantil',
+      /data-m="🏦 Transf Mercantil" value="TR:01020000000000005555"/.test(r.ctx.htmlCuentasPend_('BEXO Juan Pérez', 'MOV-77')));
+  const borradas = [];
+  r.ctx.eliminarCuentaAgenda_ = (cli, clave) => { borradas.push([cli, clave]); AGENDA.splice(AGENDA.findIndex(c => c.clave === clave), 1); return true; };
+  r.props['CTA_ELEGIDA_MOV-77'] = 'c';
+  const e = r.ctx.eliminarCuentaWeb('clave123', 'MOV-77', 'c');
+  ver('eliminar la elegida: la borra de la Agenda del cliente, la desmarca y redibuja sin ella', e.ok &&
+      e.msg === 'Eliminada: PM Venezuela …8877.' && borradas[0].join() === 'BEXO Juan Pérez,c' && !r.props['CTA_ELEGIDA_MOV-77'] &&
+      !/value="c"/.test(e.html), e.msg);
+  ver('eliminar una que ya no está: avisa', !r.ctx.eliminarCuentaWeb('clave123', 'MOV-77', 'zzz').ok);
+  ver('eliminar sin clave de la página: no autorizado', (() => { try { r.ctx.eliminarCuentaWeb('x', 'MOV-77', 'a'); } catch (er) { return /No autorizado/.test(er.message); } })());
   AGENDA.splice(2);
 }
 { // reenviar la tarjeta desde el teléfono (telefono/reenviar_tarjeta.py)
