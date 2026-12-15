@@ -359,11 +359,13 @@ function resolverPiezas_(piezas, mitad) {
 function ajustarReparto_(r, total, tasa) {
   var partes = r.partes, n = partes.length;
   var tasas = typeof tasa === 'object' && tasa ? tasa : { neta: tasa }, neta = tasas.neta;
-  // Bs por dólar: "120 usdt" va a tu tasa USDT; "$" a la que eligió en la charla (dijo "usdt" o "bcv"), si la dijo
-  var bsPor = function (u) {
-    if (u === 'usdt' || (u === 'usd' && tasas.base === 'USDT')) return tasas.usdt;
-    if (u === 'usd' && tasas.base === 'BCV') return tasas.usd;
-    return 0;
+  // Pesos por dólar: primero lo que le cotizaste en la charla ("345.900 pesos a tasa USDT" para 180 usd = 1.921,67
+  // por dólar), si no la tasa de ahora. "120 usdt" va a la de USDT; "$" a la que eligió el cliente ("usdt"/"bcv").
+  var arsPor = function (u) {
+    var cual = u === 'usdt' ? 'USDT' : tasas.base;
+    if (cual === 'USDT') return tasas.arsUsdt || (tasas.usdt > 0 && neta > 0 ? tasas.usdt / neta : 0);
+    if (cual === 'BCV') return tasas.arsBcv || (tasas.usd > 0 && neta > 0 ? tasas.usd / neta : 0);
+    return tasas.arsUsd || 0;                                      // una sola cotización, sin decir a qué tasa
   };
   var proporcion = function (pesos) {
     var tot = pesos.reduce(function (s, v) { return s + v; }, 0), acum = 0;
@@ -380,7 +382,7 @@ function ajustarReparto_(r, total, tasa) {
   var enArs = function (x, mil) {
     if (!x) return null;
     if (x.u === 'bs') return neta > 0 ? x.v / neta : -1;
-    if (x.u === 'usd' || x.u === 'usdt') return bsPor(x.u) > 0 && neta > 0 ? Math.round(x.v * bsPor(x.u) / neta) : -1;
+    if (x.u === 'usd' || x.u === 'usdt') return arsPor(x.u) > 0 ? Math.round(x.v * arsPor(x.u)) : -1;
     return mil && x.v < 1000 ? x.v * 1000 : x.v;
   };
   var ok = cerrar(vals.map(function (x) { return enArs(x, false); })) ||
@@ -538,16 +540,31 @@ function analizarTelefono_(tel) {
   return analizarEventos_(ev, fotosDeComprobantes_(ev, comps), montos, tasasReparto_(ev), buscar);
 }
 
-/** Tasas para pasar dólares a pesos: neta, Bs por USDT y BCV, y la que eligió el cliente en la charla ("Usdt"). */
+/**
+ * Tasas para pasar dólares a pesos: neta, Bs por USDT y BCV, la que eligió el cliente en la charla ("Usdt") y lo
+ * que le cotizaste: "necesito enviar 180 usd" → vos "345.900 pesos a tasa USDT" = 1.921,67 pesos por dólar.
+ * Así "120 usdt" son 230.600 aunque la tasa haya cambiado o haya redondeado (mandó 350.000).
+ */
 function tasasReparto_(eventos) {
   var t = { neta: tasaNetaActual_() };
   var dolares = (eventos || []).some(function (e) { return !e.yo && /\b(usdt?|usdc|dolar(es)?|verdes)\b|\$/i.test(e.texto); });
   if (!dolares) return t;
   try { t.usdt = tasaUsdtActual_(); } catch (e) { /* 22_Intake.gs */ }
   try { var x = tasasIntake_(); t.usd = x.usd; if (!t.usdt) t.usdt = x.usdt; } catch (e) { /* sin BCV */ }
+  var pedido = 0;
   (eventos || []).forEach(function (e) {
-    if (e.yo) return;
     var l = sinTildes_(e.texto);
+    if (e.yo) {
+      if (!pedido) return;
+      var re = /(\d{1,3}(?:\.\d{3})+|\d{4,})\s*pesos(?:\s*\(?a tasa (usdt|bcv)\)?)?/g, m;
+      while ((m = re.exec(l))) {
+        var ars = Number(m[1].replace(/\./g, '')) / pedido;
+        if (m[2] === 'usdt') t.arsUsdt = ars; else if (m[2] === 'bcv') t.arsBcv = ars; else t.arsUsd = ars;
+      }
+      return;
+    }
+    var d = l.match(/(\d{1,5}(?:[.,]\d{1,2})?)\s*(usdt|usdc|usd|dolares|dolar|verdes|\$)/) || l.match(/\$\s*(\d{1,5})(?![\d.,])/);
+    if (d && Number(d[1].replace(',', '.')) > 0) pedido = Number(d[1].replace(',', '.'));
     if (/usdt|binance|paralelo/.test(l)) t.base = 'USDT';
     else if (/\bbcv\b|oficial/.test(l)) t.base = 'BCV';
   });

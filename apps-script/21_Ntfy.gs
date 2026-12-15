@@ -257,21 +257,24 @@ function avisarComprobanteNtfy_(n, tasa, prueba) {
  * arriba). soloPendientes: solo los que siguen en LEIDO (sin Confirmar). Devuelve el objeto de la tarjeta o null.
  */
 function ultimoComprobanteArs_(soloPendientes) {
-  var datos = hojaMovimientos_().getDataRange().getValues();
-  var mejor = null, fechaMejor = -1;
+  return ultimosComprobantesArs_(soloPendientes, 1)[0] || null;
+}
+
+/** Los cuantos comprobantes en ARS más recientes (el más nuevo primero), con las mismas reglas. */
+function ultimosComprobantesArs_(soloPendientes, cuantos) {
+  var datos = hojaMovimientos_().getDataRange().getValues(), lista = [];
   for (var i = 1; i < datos.length; i++) {
     var d = datos[i];
     if (String(d[C.MONEDA - 1]).trim().toUpperCase() !== 'ARS' || !(Number(d[C.MONTO - 1]) > 0) || !d[C.ID - 1]) continue;
     if (soloPendientes && String(d[C.ESTADO - 1]).trim() !== E_LEID) continue;
     var f = d[C.RECIBIDO - 1] instanceof Date ? d[C.RECIBIDO - 1].getTime() : 0;
-    if (f <= fechaMejor) continue;
-    fechaMejor = f;
-    mejor = { id: String(d[C.ID - 1]), nombre: String(d[C.NOMBRE - 1] || d[C.TELEFONO - 1]), monto: Number(d[C.MONTO - 1]),
-              institucion: String(d[C.INSTITUCION - 1] || ''), ref: d[C.REFERENCIA - 1], confianza: d[C.CONFIANZA - 1],
-              driveId: String(d[C.DRIVE_ID - 1] || ''),
-              hora: f ? Utilities.formatDate(d[C.RECIBIDO - 1], Session.getScriptTimeZone(), 'HH:mm') : '' };
+    lista.push({ t: f, id: String(d[C.ID - 1]), nombre: String(d[C.NOMBRE - 1] || d[C.TELEFONO - 1]), monto: Number(d[C.MONTO - 1]),
+                 institucion: String(d[C.INSTITUCION - 1] || ''), ref: d[C.REFERENCIA - 1], confianza: d[C.CONFIANZA - 1],
+                 driveId: String(d[C.DRIVE_ID - 1] || ''),
+                 hora: f ? Utilities.formatDate(d[C.RECIBIDO - 1], Session.getScriptTimeZone(), 'HH:mm') : '' });
   }
-  return mejor;
+  return lista.sort(function (a, b) { return b.t - a.t; }).slice(0, cuantos || 1)
+    .map(function (x) { delete x.t; return x; });
 }
 
 /**
@@ -299,6 +302,7 @@ function reenviarTarjetaPendiente() {
 
 /**
  * Lo mismo que reenviarTarjetaPendiente, desde el teléfono (telefono/reenviar_tarjeta.py, doPost con ORDENES_TOKEN).
+ * data.cuantas (1 a 5): las últimas N sin confirmar (la más vieja primero, así la más nueva queda arriba).
  * Devuelve { ok, msg } para mostrarlo en Termux.
  */
 function reenviarTarjetaWeb_(data) {
@@ -308,11 +312,19 @@ function reenviarTarjetaWeb_(data) {
   var token = propsBot_().getProperty('ORDENES_TOKEN');
   if (!token || data.token !== token) return salida({ error: 'no autorizado' });
   try {
-    var n = ultimoComprobanteArs_(true);
-    if (!n) return salida({ ok: false, msg: 'No hay comprobantes en ARS sin confirmar.' });
-    var ok = avisarComprobanteNtfy_(n, tasaNetaActual_(), false);
-    return salida({ ok: ok, msg: ok ? 'Tarjeta reenviada: ' + nombreTarjeta_(n.nombre) + ' · ' + fmtEntero_(n.monto) + ' ARS · ' + n.hora
-                                    : 'ntfy no la aceptó (mirá Debug_Errores, NTFY)' });
+    var cuantas = Math.max(1, Math.min(5, Number(data.cuantas) || 1));
+    var lista = ultimosComprobantesArs_(true, cuantas).reverse();
+    if (!lista.length) return salida({ ok: false, msg: 'No hay comprobantes en ARS sin confirmar.' });
+    var tasa = tasaNetaActual_(), malas = 0;
+    var lineas = lista.map(function (n) {
+      // lo calculado se vuelve a calcular (con lo último de la charla); lo que decidiste vos en la página, no
+      try { if (!esTuya_(n.id)) CacheService.getScriptCache().remove('REPARTO_' + n.id); } catch (e) { /* sin caché */ }
+      var ok = avisarComprobanteNtfy_(n, tasa, false);
+      if (!ok) malas++;
+      return (ok ? '' : '(no salió) ') + nombreTarjeta_(n.nombre) + ' · ' + fmtEntero_(n.monto) + ' ARS · ' + n.hora;
+    });
+    if (malas === lista.length) return salida({ ok: false, msg: 'ntfy no la aceptó (mirá Debug_Errores, NTFY)' });
+    return salida({ ok: !malas, msg: (lista.length === 1 ? 'Tarjeta reenviada: ' : 'Tarjetas reenviadas:\n') + lineas.join('\n') });
   } catch (e) {
     logError_('NTFY_REENVIAR', e.message || e);
     return salida({ error: String(e.message || e) });

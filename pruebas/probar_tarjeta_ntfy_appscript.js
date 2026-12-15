@@ -246,11 +246,18 @@ function armar(moneda, texto, id, nombre) {
   r.props.ORDENES_TOKEN = 'tok';
   r.ctx.tasaNetaActual_ = () => 0.59;
   r.ctx.ContentService = { MimeType: { JSON: 'j' }, createTextOutput: t => ({ setMimeType: () => JSON.parse(t) }) };
-  r.ctx.ultimoComprobanteArs_ = solo => solo ? { id: 'MOV-77', nombre: 'BEXO Juan Pérez', monto: 50000, driveId: 'D', hora: '12:40' } : null;
+  const pend = [{ id: 'MOV-77', nombre: 'BEXO Juan Pérez', monto: 50000, driveId: 'D', hora: '12:40' },
+                { id: 'MOV-76', nombre: 'BEXO Juan Pérez', monto: 30000, driveId: 'E', hora: '12:39' }];
+  r.ctx.ultimosComprobantesArs_ = (solo, k) => solo ? pend.slice(0, k || 1) : [];
   const x = r.ctx.reenviarTarjetaWeb_({ reenviarTarjeta: true, token: 'tok' });
   const c = JSON.parse(r.pedidos[0].o.payload);
   ver('reenviar: manda la tarjeta de verdad con la página al tocar', x.ok && x.msg === 'Tarjeta reenviada: Juan Pérez · 50.000 ARS · 12:40' &&
       /p2p=pre&mov=MOV-77/.test(c.click) && c.tags[0] === 'moneybag', x.msg);
+  r.pedidos.length = 0;
+  const y = r.ctx.reenviarTarjetaWeb_({ reenviarTarjeta: true, token: 'tok', cuantas: 2 });
+  const ids = r.pedidos.map(p => (JSON.parse(p.o.payload).click || '').match(/mov=(MOV-\d+)/)[1]);
+  ver('reenviar 2: las dos, la más vieja primero', y.ok && ids.join() === 'MOV-76,MOV-77' &&
+      y.msg === 'Tarjetas reenviadas:\nJuan Pérez · 30.000 ARS · 12:39\nJuan Pérez · 50.000 ARS · 12:40', y.msg + ' ' + ids);
   ver('reenviar sin token: no autorizado', r.ctx.reenviarTarjetaWeb_({ reenviarTarjeta: true, token: 'no' }).error === 'no autorizado');
 }
 console.log(bien + ' de ' + n + ' bien');
