@@ -211,7 +211,22 @@ function avisarComprobanteNtfy_(n, tasa, prueba) {
   } catch (e) {
     logError_('NTFY_REPARTO', e.message || e);
   }
+  if (rep && rep.con) {
+    // misma operación que otro comprobante que lleva el reparto: acá no se paga nada
+    var horaCon = horaComprobante_(rep.con);                    // 24_Reparto.gs
+    var accJ = [{ action: 'http', label: '💬 Ok fino', url: urlIntake_('okfino', n.id), method: 'GET', clear: false }];
+    if (n.driveId) accJ.push({ action: 'view', label: '🧾 Comprobante', url: 'https://drive.google.com/file/d/' + n.driveId + '/view' });
+    return avisarNtfy_(titulo.replace(/ → .*$/, ' · va con la de ' + horaCon),
+                       (detalle ? detalle + '\n' : '') + 'Misma operación: se paga entera desde la tarjeta de ' + horaCon + '.',
+                       { prioridad: 3, tags: [prueba ? 'test_tube' : 'link'], acciones: accJ, click: linkPreOrden_(n.id) });
+  }
   if (rep && rep.partes) {
+    if (rep.junto) {                                            // la operación entera: este y los que van con él
+      var totalOp = rep.partes.reduce(function (s, p) { return s + p.ars; }, 0);
+      titulo = (prueba ? 'PRUEBA · ' : '') + nombreTarjeta_(n.nombre) + ' · ' + fmtEntero_(totalOp) + ' ARS (' +
+               (rep.junto.length + 1) + ' comprobantes) → ' + fmtEntero_(totalOp * tasa) + ' Bs';
+      detalle = (detalle ? detalle + '\n' : '') + 'Junta este con ' + rep.junto.map(horaComprobante_).join(', ') + ' (misma operación).';
+    }
     // dividida: un botón por pago (hasta 2; con más, desde la página) y Ok fino
     var acc = rep.partes.slice(0, 2).map(function (p) {
       return pagaMercantil_(p.cuenta) ? botonMercantil_(p.cuenta, n.id, p.n)
@@ -358,6 +373,12 @@ function armarDesdeNtfy_(id, parte) {
       return 'no ARS';
     }
     var sug = destinoDelCliente_(nombre, id);                 // la cuenta del cliente (o la que elegiste en la página)
+    var junto = parte ? null : repartoDe_(id);
+    if (junto && junto.con) {
+      avisarNtfy_('No lo armo · ' + nombreTarjeta_(nombre), 'Va junto con la de ' + horaComprobante_(junto.con) + ': armalo desde esa tarjeta',
+                  { prioridad: 4, tags: ['warning'] });
+      return 'junto';
+    }
     if (parte) {
       var pa = parteReparto_(id, parte);
       if (!pa) {
@@ -429,6 +450,8 @@ function pagoMovilDe_(id, parte) {
     return { error: 'No es un comprobante en ARS', nombre: nombre };
   }
   var sug = destinoDelCliente_(nombre, id), partes = 0;
+  var junto = parte ? null : repartoDe_(id);
+  if (junto && junto.con) return { error: 'Va junto con la de ' + horaComprobante_(junto.con) + ': pagala desde esa tarjeta', nombre: nombre };
   if (parte) {                                                 // 24_Reparto.gs
     var r = repartoDe_(id);
     var pa = r && r.partes && r.partes[parte - 1];

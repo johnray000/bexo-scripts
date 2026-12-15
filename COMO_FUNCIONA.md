@@ -145,8 +145,8 @@ historial:
 | "mitad y mitad" + dos cuentas | mitad y mitad |
 | dos cuentas sin ningún monto (Nathaly) | tarjeta normal con "Mandó 2 cuentas sin montos: … Elegí en la página" |
 | montos que no cierran con el comprobante | tarjeta normal con el porqué |
-| "120 usdt a mi cuenta / Y el resto a mi viejo / Ramón … por favor", sin datos (15/12) | busca las cuentas nombradas: "a mi cuenta" es la suya; "mi viejo/mamá/hermana…" + nombre se busca en sus cuentas y en tu **AGENDA** de Registro Bexo (primero las del mismo grupo, con su nombre y el apellido del cliente). "120 usdt" va a tu tasa USDT |
-| dos transferencias de la misma operación con montos | reparte el total de la operación y llena en orden: la 1ª toda a la suya, la 2ª el resto de la suya + lo del papá |
+| "120 usdt a mi cuenta / Y el resto a mi viejo / Ramón … por favor", sin datos (15/12) | busca las cuentas nombradas: "a mi cuenta" es la suya; "mi viejo/mamá/hermana…" + nombre se busca en sus cuentas y en tu **AGENDA** de Registro Bexo (primero las del mismo grupo, con su nombre y el apellido del cliente). "120 usdt" = 120 × tu USDT VES en Bs para él; el resto del total × tu tasa neta para el otro |
+| dos transferencias de la misma operación que se divide | una sola operación: la primera tarjeta lleva el total (350.000 ARS, 2 comprobantes) y un pago por cuenta (🏦 Transf 1 / 2); la otra dice "va con la de 16:47" y no paga nada. Confirmar/FIN de la primera confirma las dos |
 | nombra una cuenta que no está en ninguna agenda | tarjeta con "no tengo la cuenta de su hermana Lucía en la Agenda: pedile los datos"; cuando los manda, es esa |
 
 Dividida, la tarjeta trae **📲 Pago 1 / 📲 Pago 2** (Mercantil; "✅ Bin N" si es transferencia) y Ok fino. El
