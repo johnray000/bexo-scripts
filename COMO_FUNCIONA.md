@@ -169,6 +169,22 @@ llena Tpago, revisa "Verifica tu operación", toca Aceptar e "Identificación Bi
 con **tu huella**. Si algo no coincide, se frena y guarda la pantalla en Descargas (`mercantil_*.xml`). Issue #82.
 Para grabar pantallas de cualquier app: `python ~/bexo-scripts/telefono/grabar_app.py nombre 180`.
 
+## 6a. Transferencias por Mercantil (en armado)
+
+`mercantil_transferencia.py`, sobre el mismo recorrido del pago móvil (entra con tu huella, lee los saldos, llega hasta
+tu huella). Reglas: solo se transfiere desde la cuenta **\*1238**; si no alcanza, primero pasa lo que falta (+1 %,
+redondeado a 100 Bs) desde la otra cuenta "entre cuentas propias" (con tu huella) y después transfiere. El tipo sale
+de la cuenta: **0105…** = terceros Mercantil (cuenta + cédula); cualquier otra = otros bancos (cuenta + cédula + nombre).
+
+A mano (con `--ensayo` llega a "Verifica tu operación" y se frena **sin** tocar Aceptar):
+`python ~/bexo-scripts/mercantil_transferencia.py --cuenta 0105XXXXXXXXXXXXXXXX --cedula NNNNNNNN --monto NNNN --ensayo`
+`python ~/bexo-scripts/mercantil_transferencia.py --cuenta 01XXXXXXXXXXXXXXXXXX --cedula NNNNNNNN --nombre "Nombre Apellido" --monto NNNN --ensayo`
+`python ~/bexo-scripts/mercantil_transferencia.py --propias --monto NNNN --ensayo`
+
+Las pantallas de Transferencias **todavía no están grabadas**: busca los campos por palabras y ante la duda se frena y
+guarda la pantalla en Descargas (`mercantil_transf_*.xml`). Falta: grabarlas, ajustar los textos y sumar el botón en
+la tarjeta (hoy 📲 Mercantil es solo para Pago Móvil). Simulación: `python3 pruebas/simular_mercantil_transferencia.py`.
+
 ## 6b. Herramientas sueltas
 
 - `python ~/bexo-scripts/telefono/reenviar_tarjeta.py`: vuelve a mandar la tarjeta del último comprobante en ARS sin
