@@ -9,7 +9,8 @@ const A = '0102 04141112233 11222333', B = '0134 04249998877 14555666', Cta = '0
 const FOTO = '[Mensaje sin texto]';
 
 // conv: [[minutos desde ahora (negativo), 'cl'|'vos', texto, foto?]]; comps: [[id, minutos, monto, estado?]]
-function cargar(conv, comps) {
+function cargar(conv, comps, nombre) {
+  nombre = nombre || 'Bexo Cliente';
   const props = { NTFY_TOPIC: 'bexo-prueba', P2P_CLAVE: 'clave123', WEBAPP_URL: 'https://script.google.com/macros/s/X/exec', ORDENES_TOKEN: 'tok' };
   const cache = {}, pedidos = [], agenda = [], celdas = {};
   const ctx = { console, Logger: { log: () => {} }, Session: { getScriptTimeZone: () => 'America/Montevideo' },
@@ -28,6 +29,8 @@ function cargar(conv, comps) {
     vm.runInContext(fs.readFileSync('apps-script/' + f + '.gs', 'utf8'), ctx);
   const F = vm.runInContext('Date', ctx), ahora = Date.now();
   ctx.tasaNetaActual_ = () => 0.565;
+  ctx.tasaUsdtActual_ = () => 1100;
+  ctx.agendaJohn_ = () => [];
   ctx.leerAgenda_ = () => agenda.map(c => Object.assign({}, c));
   ctx.guardarCuenta_ = (cli, p, cuando) => {
     let c = agenda.filter(x => x.clave === p.clave)[0];
@@ -37,13 +40,13 @@ function cargar(conv, comps) {
     return Object.assign({}, c);
   };
   const intake = [];
-  const agregar = (min, quien, texto, foto) => intake.push([new F(ahora + min * 60000), TEL, 'Bexo Cliente', quien === 'vos' ? 'vos' : 'cliente', texto, !!foto]);
+  const agregar = (min, quien, texto, foto) => intake.push([new F(ahora + min * 60000), TEL, nombre, quien === 'vos' ? 'vos' : 'cliente', texto, !!foto]);
   conv.forEach(c => agregar(c[0], c[1], c[2], c[3]));
   ctx.hojaIntake_ = () => ({ getLastRow: () => intake.length + 1, getRange: () => ({ getValues: () => intake.slice() }) });
   const filas = comps.map(c => {
     const f = [];
     f[ctx.C.ESTADO - 1] = c[3] || ctx.E_LEID; f[ctx.C.RECIBIDO - 1] = new F(ahora + c[1] * 60000);
-    f[ctx.C.NOMBRE - 1] = 'Bexo Cliente'; f[ctx.C.TELEFONO - 1] = TEL; f[ctx.C.MONTO - 1] = c[2]; f[ctx.C.MONEDA - 1] = 'ARS';
+    f[ctx.C.NOMBRE - 1] = nombre; f[ctx.C.TELEFONO - 1] = TEL; f[ctx.C.MONTO - 1] = c[2]; f[ctx.C.MONEDA - 1] = 'ARS';
     f[ctx.C.ID - 1] = c[0]; f[ctx.C.INSTITUCION - 1] = 'BNA+';
     return f;
   });
@@ -177,6 +180,62 @@ const desc = x => !x ? 'nada' : x.tipo === 'una' ? 'una ' + corta(x.cuenta) : x.
   const x = P.ctx.elegirCuentaWeb('clave123', 'MOV-1', '', 'Son 50 mil para este\n' + A + '\nSon 100 para este\n' + B, '');
   ver('pegar el reparto en la página divide', x.ok && /Dividido en 2/.test(x.msg) && P.ctx.repartoDe_('MOV-1').partes.map(p => p.ars).join() === '50000,100000', x.msg);
   ver('y no lo pisa el cálculo', P.ctx.revisarOperacionesDe_(TEL) === 0 && P.ctx.repartoDe_('MOV-1').partes.length === 2);
+}
+{ // 15/12: dos transferencias, "120 usdt a mi cuenta / Y el resto a mi viejo / <nombre> por favor", sin
+  // mandar los datos: las dos cuentas están en tu AGENDA de Registro Bexo (mismo grupo) y la suya en la del bot
+  const CLI = 'Bexo Pedro Pérez Lara', SUYA = '01050011220011223344', PAPA = '01050055660055667788';
+  const filasJohn = [['tito', SUYA + ' Pedro lara 12345678 '], ['tito', PAPA + ' ramon lara 4567890 '],
+                     ['otro', '01020099880000112233 Ramón Ernesto Gil 9988776'], ['luis', '01340000111122223333 lara gomez 7654321']];
+  const conv = [[-200, 'cl', 'Hola\nMe pasas la tasa necesito enviar 180 usd'], [-190, 'vos', '345.900 pesos a tasa USDT'],
+                [-120, 'cl', 'Usdt'], [-20, 'cl', FOTO + '\n' + FOTO + '\n120 usdt a mi cuenta\nY el resto a mi viejo\nRamón Ernesto por favor', true]];
+  const comps = [['MOV-1', -21, 175000], ['MOV-2', -20.5, 175000]];
+  const R = cargar(conv, comps, CLI);
+  R.agenda.push({ clave: 'TR:' + SUYA, tipo: 'TRANSF', banco: '0105', numero: SUYA, cedula: 'V12345678', titular: '', clientes: [CLI], veces: 3 });
+  R.ctx.agendaJohn_ = () => R.ctx.cuentasAgendaJohn_(filasJohn);
+  const j = R.ctx.cuentasAgendaJohn_(filasJohn);
+  ver('tu AGENDA: cuenta, cédula y nombre de "cuenta nombre cédula"', j.length === 4 && j[1].cuenta.numero === PAPA &&
+      j[1].cuenta.cedula === 'V4567890' && j[1].cuenta.titular === 'Ramon Lara' && j[1].grupo === 'tito', JSON.stringify(j[1]));
+  ver('"120 usdt a mi cuenta" y "el resto a mi viejo" + el nombre abajo',
+      JSON.stringify(R.ctx.piezasDeMensaje_('120 usdt a mi cuenta\nY el resto a mi viejo\nRamón Ernesto por favor')) ===
+      '[{"k":"M","valor":120,"unidad":"usdt","resto":false},{"k":"R","ref":{"propia":true}},{"k":"M","resto":true},' +
+      '{"k":"R","ref":{"quien":"viejo","nombre":["ramon","ernesto"]}}]',
+      JSON.stringify(R.ctx.piezasDeMensaje_('120 usdt a mi cuenta\nY el resto a mi viejo\nRamón Ernesto por favor')));
+  const r = R.res();
+  // 120 USDT × 1100 Bs / 0,565 = 233.628 ARS a la suya; el total es 350.000: la primera transferencia entera a la suya,
+  // la segunda 58.628 a la suya y 116.372 al papá (Ramón Lara: mismo grupo, su nombre y el apellido del cliente)
+  ver('primera transferencia: toda a su cuenta', desc(r['MOV-1']) === 'una 0105…3344', desc(r['MOV-1']));
+  ver('segunda: el resto de los 120 USDT a la suya y lo demás al papá', desc(r['MOV-2']) === '58628→0105…3344 + 116372→0105…7788',
+      desc(r['MOV-2']));
+  R.ctx.revisarOperacionesDe_(TEL);
+  const t = R.tarjetas().filter(x => /÷ 2/.test(x.title)).slice(-1)[0];
+  ver('tarjeta de la segunda: 🏦 Transf 1 y 🏦 Transf 2', t && JSON.stringify(t.actions.map(a => a.label)) === '["🏦 Transf 1","🏦 Transf 2","💬 Ok fino"]',
+      t && JSON.stringify(t.actions.map(a => a.label)));
+  ver('la cuenta del papá queda en la Agenda del bot, con su nombre', R.agenda.some(c => c.numero === PAPA && c.titular === 'Ramon Lara' && c.clientes.indexOf(CLI) !== -1));
+  const d = R.ctx.datosPagoMovil_({ pagoMovil: 'MOV-2#2', token: 'tok' });
+  ver('Transf 2 → Mercantil con cuenta, cédula y titular del papá', d.ok && d.tipo === 'TRANSF' && d.cuenta === PAPA && d.cedula === '4567890' &&
+      d.titular === 'Ramon Lara' && d.monto === Math.round(116372 * 0.565), JSON.stringify(d));
+}
+{ // el pariente no está en ninguna agenda: lo dice; cuando manda los datos, es esa
+  const CLI = 'Bexo Pedro Pérez Lara', SUYA = '01050011220011223344';
+  const R = cargar([[-20, 'cl', FOTO, true], [-19, 'cl', '50 mil a mi cuenta\nY el resto a mi hermana Lucía']], [['MOV-1', -20, 80000]], CLI);
+  R.agenda.push({ clave: 'TR:' + SUYA, tipo: 'TRANSF', banco: '0105', numero: SUYA, cedula: 'V12345678', titular: '', clientes: [CLI], veces: 1 });
+  ver('no está: "no tengo la cuenta de su hermana Lucia"', R.res()['MOV-1'].tipo === 'error' &&
+      /no tengo la cuenta de su hermana Lucia en la Agenda: pedile los datos/.test(R.res()['MOV-1'].error), desc(R.res()['MOV-1']));
+  R.ctx.revisarOperacionesDe_(TEL);
+  ver('la tarjeta lo avisa', /No pude dividir: no tengo la cuenta de su hermana Lucia/.test((R.tarjetas().slice(-1)[0] || {}).message || ''));
+  R.agregar(-5, 'cl', B);
+  ver('manda los datos: 50 mil a la suya y 30 mil a esa', desc(R.res()['MOV-1']) === '50000→0105…3344 + 30000→0134…8877', desc(R.res()['MOV-1']));
+}
+{ // "a mi cuenta" solo: su cuenta (8/12: "A mi cuenta" + la foto)
+  const CLI = 'Bexo Pedro Pérez Lara', SUYA = '01050011220011223344';
+  const R = cargar([[-20, 'cl', 'A mi cuenta\n' + FOTO + '\nPor favor', true]], [['MOV-1', -20, 30000]], CLI);
+  R.agenda.push({ clave: 'TR:' + SUYA, tipo: 'TRANSF', banco: '0105', numero: SUYA, cedula: 'V12345678', titular: '', clientes: [CLI], veces: 1 });
+  ver('"A mi cuenta": la suya', desc(R.res()['MOV-1']) === 'una 0105…3344', desc(R.res()['MOV-1']));
+  const { ctx } = R;
+  ver('"a esta", "a esa cuenta" y "mi viejo me dijo" no nombran cuentas', ctx.referenciaDe_('20.000 a esta') === null &&
+      ctx.referenciaDe_('A esa cuenta') === null && ctx.referenciaDe_('mi viejo me dijo que te pase') === null);
+  ver('un nombre suelto de otro cliente no alcanza', ctx.buscarReferencia_({ quien: 'tio', nombre: ['ramon'] }, CLI, [],
+      ctx.cuentasAgendaJohn_([['otro', '01020099880000112233 Ramón Gil 9988776']])) === null);
 }
 { // los montos: lo que no es monto
   const { ctx } = cargar([], []);

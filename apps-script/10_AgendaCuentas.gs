@@ -16,6 +16,7 @@
 // Usa de otros archivos: logError_ (2).
 // ==========================================
 var HOJA_AGENDA = 'Agenda';
+var HOJA_AGENDA_JOHN = 'AGENDA';   // tu agenda de la planilla Registro Bexo (CONFIG.REGISTRO_BEXO_ID): A de quién, B los datos
 var ENC_AGENDA = ['Clave', 'Tipo', 'Banco', 'Número', 'Cédula', 'Titular', 'Clientes',
                   'Estado', 'Veces', 'Último uso', 'Último mensaje', 'Mensaje de'];
 var AG = { CLAVE: 0, TIPO: 1, BANCO: 2, NUM: 3, CI: 4, TIT: 5, CLI: 6, EST: 7, VECES: 8, USO: 9, MSJ: 10, DE: 11 };
