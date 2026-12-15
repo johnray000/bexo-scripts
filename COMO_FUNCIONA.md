@@ -181,9 +181,11 @@ A mano (con `--ensayo` llega a "Verifica tu operación" y se frena **sin** tocar
 `python ~/bexo-scripts/mercantil_transferencia.py --cuenta 01XXXXXXXXXXXXXXXXXX --cedula NNNNNNNN --nombre "Nombre Apellido" --monto NNNN --ensayo`
 `python ~/bexo-scripts/mercantil_transferencia.py --propias --monto NNNN --ensayo`
 
-Las pantallas de Transferencias **todavía no están grabadas**: busca los campos por palabras y ante la duda se frena y
-guarda la pantalla en Descargas (`mercantil_transf_*.xml`). Falta: grabarlas, ajustar los textos y sumar el botón en
-la tarjeta (hoy 📲 Mercantil es solo para Pago Móvil). Simulación: `python3 pruebas/simular_mercantil_transferencia.py`.
+Grabado el 15/12: el menú, "A mis cuentas Mercantil" completo (entre propias, Aceptar sale sin huella) y la primera
+hoja de "A otras cuentas Mercantil" (cuenta + cédula + Continuar). Falta grabar la segunda hoja de terceros y "A otros
+bancos nacionales" (ese día Mercantil dijo "no podemos procesar tu operación": el recorrido cierra el cartel, reintenta
+y si sigue se frena). Ante la duda se frena y guarda la pantalla en Descargas (`mercantil_transf_*.xml`). Falta
+también el botón en la tarjeta (hoy 📲 Mercantil es solo para Pago Móvil). Simulación: `python3 pruebas/simular_mercantil_transferencia.py`.
 
 ## 6b. Herramientas sueltas
 

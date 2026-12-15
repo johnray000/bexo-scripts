@@ -34,7 +34,8 @@ REINICIOS_APP = 2       # veces que se cierra y abre Mercantil cuando no carga o
 # Carteles de error de la app (01/12: "Se ha producido un error iniciando sesión. Intenta nuevamente." + Aceptar).
 # Se cierran con su botón; nunca se toca Aceptar sin uno de estos textos en pantalla.
 ERRORES = ('se ha producido un error', 'ha ocurrido un error', 'intenta nuevamente', 'intente nuevamente',
-           'no pudimos', 'no se pudo', 'tiempo de espera', 'sin conexion', 'ha expirado', 'no disponible')
+           'no pudimos', 'no se pudo', 'tiempo de espera', 'sin conexion', 'ha expirado', 'no disponible',
+           'no podemos procesar', 'intenta mas tarde')   # 15/12, al abrir "A otros bancos nacionales"
 BOTONES_ERROR = ('Aceptar', 'Ok', 'Cerrar', 'Entendido', 'Reintentar', 'Intentar nuevamente')
 ESPERA_LISTO_S = 240
 PAUSA = 0.8

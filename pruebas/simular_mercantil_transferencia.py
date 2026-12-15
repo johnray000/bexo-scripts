@@ -1,11 +1,13 @@
 #!/usr/bin/env python3
-"""Simula mercantil_transferencia.py sobre pantallas INVENTADAS (las de Transferencias todavía no están grabadas).
+"""Simula mercantil_transferencia.py con los textos de las pantallas grabadas el 15/12 (grabación mercantil_transf).
 
   python3 pruebas/simular_mercantil_transferencia.py
 
-Todo es inventado: cuentas, saldos, cédulas, nombres y los textos de las pantallas de Transferencias. Sirve para
-revisar las reglas (cuenta *1238, recarga desde la otra, qué datos pide cada tipo) y que ante la duda se frene.
-Cuando llegue la grabación, estas pantallas se cambian por las reales.
+Grabado (textos y posiciones copiados, sin datos reales): el menú de Transferencias, "A mis cuentas" (formulario,
+Verifica, ¡Listo! sin huella), la primera hoja de "A otras cuentas Mercantil" (con la lista de beneficiarios que el
+volcado trae escondida) y el cartel "En este momento no podemos procesar tu operación" de "A otros bancos nacionales".
+INVENTADO: la segunda hoja de terceros, su Verifica y todo "A otros bancos". Cuentas, saldos, cédulas y nombres son
+inventados.
 """
 import os
 import sys
@@ -26,28 +28,39 @@ def t(texto, x, y, clase='TextView'):
     return N(texto, x, y, clase, '', True, None)
 
 
+MENU = ('A mis cuentas Mercantil', 'A otras cuentas Mercantil', 'A otros bancos nacionales​')   # grabado
+CARTEL = 'En este momento no podemos procesar tu operación, por favor intenta más tarde.'           # grabado
+
+
 class Fake:
-    def __init__(self, saldos=None, textos_menu=('Cuentas propias', 'Terceros Mercantil', 'Otros bancos'),
-                 huella=True, verifica_cambia=None, sin_nombre=False, borrar_nombre_tildes=False):
-        self.saldos = dict(saldos or {'*1238': 50000.0, '*4321': 90000.0})
+    def __init__(self, saldos=None, textos_menu=MENU, huella=True, verifica_cambia=None, sin_nombre=False,
+                 otros_no_abre=0, sin_hoja2=False):
+        self.saldos = dict(saldos or {'*1238': 50000.0, '*0698': 90000.0})
         self.menu, self.huella, self.verifica_cambia, self.sin_nombre = textos_menu, huella, verifica_cambia, sin_nombre
+        self.otros_no_abre, self.sin_hoja2 = otros_no_abre, sin_hoja2
         self.p, self.tipo, self.lista, self.foco, self.avisos, self.hechas = 'cerrada', None, None, None, [], []
-        self.toco_aceptar = 0
+        self.toco_aceptar, self.cartel = 0, None
         self.limpiar()
 
     def limpiar(self):
         cuentas = list(self.saldos)
-        self.f = dict(monto='0,00', origen=cuentas[0], destino=cuentas[-1], cuenta='Ingresa el número de cuenta',
+        self.f = dict(monto='0,00', origen=cuentas[0], destino=cuentas[0], cuenta='Número de cuenta o Tarjeta Efectivo',
                       cedula='Número de documento', nombre='Nombre y apellido')
 
     def fila(self, k):
         return 'Cta. Corriente %s - Bs. %s' % (k, mp.fmt(self.saldos[k]))
 
     def barra(self):
-        return [t('Resumen', 114, 2230), t('Transferencias', 341, 2230), t('Recargas', 741, 2230)]
+        return [t('Resumen', 114, 2228), t('Transferencias', 341, 2229), t('Recargas', 741, 2229)]
 
     # --- pantallas ---
     def pantalla(self):
+        p = self.p
+        if self.cartel:
+            return [t(self.cartel, 540, 849), t('Aceptar', 540, 1006, 'Button')] + self.pantalla_sin_cartel()
+        return self.pantalla_sin_cartel()
+
+    def pantalla_sin_cartel(self):
         p = self.p
         if p == 'resumen':
             return [t('Resumen financiero', 300, 300), t('Cuentas', 200, 500)] + self.barra()
@@ -57,34 +70,41 @@ class Fake:
                 ns += [t('Cuenta Corriente ' + k, 200, 600 + 150 * i), t(mp.fmt(v), 850, 600 + 150 * i)]
             return ns
         if p == 'menu':
-            return [t('Transferencias', 540, 200)] + [t(x, 540, 600 + 200 * i) for i, x in enumerate(self.menu)]
+            return ([t(x, 467, 737 + 225 * i) for i, x in enumerate(self.menu)] +
+                    [t('Límites diarios', 540, 1352, 'Button'), t('Transferencias', 540, 193)] + self.barra())
+        if p == 'benef':                             # grabado (con la lista escondida que trae el volcado)
+            ns = [t('Selecciona el beneficiario', 540, 441), t('Transferencias', 540, 193),
+                  t('Buscar...', 494, 670, 'EditText'), t('Fulano Inventado *2730', 512, 823),
+                  t('Nro. de cuenta o Tarjeta Efectivo', 543, 695), t(self.f['cuenta'], 543, 810, 'EditText'),
+                  t('Documento de identidad', 543, 989), t('V', 102, 1090), t(self.f['cedula'], 597, 1090, 'EditText')]
+            if self.tipo == 'otros' and not self.sin_nombre:            # INVENTADO
+                ns += [t('Nombre del beneficiario', 543, 1180), t(self.f['nombre'], 543, 1260, 'EditText')]
+            return ns + [t('Guardar beneficiario', 215, 1367), t('Continuar', 543, 1470, 'Button')] + self.barra()
         if p == 'form':
             if self.lista:
                 return [t(self.fila(k), 540, 1500 + 120 * i) for i, k in enumerate(self.saldos)]
-            ns = [t('Ingresa los datos', 540, 200), t('Monto:', 200, 400), t(self.f['monto'], 540, 480, 'EditText'),
-                  t('Desde mi cuenta:', 200, 600), t(self.fila(self.f['origen']), 540, 680)]
+            ns = [t('A mis cuentas' if self.tipo == 'propias' else 'Transferir', 540, 441), t('Transferencias', 540, 193),
+                  t('Transferir Bs.', 543, 695), t(self.f['monto'], 435, 792, 'EditText'),
+                  t('Saldo restante (Bs.):1,00', 435, 881), t('Calcular', 942, 872),
+                  t('Desde mi cuenta o tarjeta prepagada:', 543, 1084), t(self.fila(self.f['origen']), 516, 1200)]
             if self.tipo == 'propias':
-                ns += [t('Hacia mi cuenta:', 200, 800), t(self.fila(self.f['destino']), 540, 880)]
-            else:
-                ns += [t('Número de cuenta:', 200, 800), t(self.f['cuenta'], 540, 880, 'EditText'),
-                       t('Documento de identidad:', 200, 1000), t(self.f['cedula'], 540, 1080, 'EditText')]
-                if self.tipo == 'otros' and not self.sin_nombre:
-                    ns += [t('Nombre del beneficiario:', 200, 1200), t(self.f['nombre'], 540, 1280, 'EditText')]
-            return ns + [t('Continuar', 540, 2000, 'Button')]
+                ns += [t('A mi cuenta:', 543, 1394), t(self.fila(self.f['destino']), 516, 1510)]
+            return ns + [t('Transferir', 543, 1733, 'Button')] + self.barra()
         if p == 'verifica':
             f = self.f
-            ns = [t('Verifica tu operación', 540, 200), t('Bs. ' + f['monto'], 540, 400),
-                  t('Desde: Cta. Corriente ' + f['origen'], 540, 500)]
-            if self.tipo == 'propias':
-                ns.append(t('Hacia: Cta. Corriente ' + f['destino'], 540, 600))
-            else:
-                ns += [t('Cuenta: ' + f['cuenta'], 540, 600), t('V-' + '{:,}'.format(int(f['cedula'])).replace(',', '.'), 540, 700)]
+            ns = [t('Verifica tu operación', 540, 441), t('¿Transferir', 543, 626), t('Bs. ' + f['monto'], 543, 702)]
+            if self.tipo == 'propias':                                  # grabado
+                ns.append(t('a mi Cta. Corriente %s?' % f['destino'], 543, 778))
+            else:                                                       # INVENTADO
+                ns += [t('a %s?' % f['cuenta'], 543, 778),
+                       t('V-' + '{:,}'.format(int(f['cedula'])).replace(',', '.'), 543, 820)]
                 if self.tipo == 'otros':
-                    ns.append(t(f['nombre'], 540, 800))
+                    ns.append(t(f['nombre'], 543, 840))
+            ns += [t('Desde mi cuenta o tarjeta prepagada:', 538, 869), t('Cta. Corriente ' + f['origen'], 538, 925)]
             if self.verifica_cambia:
                 ns = [n._replace(t=n.t.replace(*self.verifica_cambia)) for n in ns]
-            return ns + [t('Aceptar', 540, 2000, 'Button')]
-        if p == 'metodo':
+            return ns + [t('Cancelar', 289, 1197, 'Button'), t('Aceptar', 797, 1197, 'Button')] + self.barra()
+        if p == 'metodo':                                               # como en Tpago
             return [t('Método de seguridad', 540, 300), t('Clave de operaciones', 540, 600),
                     t('Identificación Biométrica', 540, 800)]
         if p == 'huella':
@@ -92,9 +112,10 @@ class Fake:
                 self.acreditar()
                 self.p = 'listo'
             return [t('Toca el sensor de huellas digitales', 540, 1800)]
-        if p == 'listo':
-            return [t('¡Listo!', 540, 300), t('Tu transferencia fue exitosa', 540, 400), t('Nro. de referencia:', 300, 600),
-                    t('555444333', 300, 660), t('Finalizar', 540, 2000, 'Button')]
+        if p == 'listo':                                                # grabado
+            return [t('Transferencias', 464, 192), t('¡Listo!', 540, 633), t('Tu transferencia fue exitosa', 540, 694),
+                    t('Monto (Bs.):', 540, 765), t(self.f['monto'], 540, 817), t('Nro. de referencia:', 540, 868),
+                    t('0062000555444', 540, 920)] + self.barra()
         return []
 
     def acreditar(self):
@@ -110,31 +131,48 @@ class Fake:
         hit = min(ns, key=lambda n: abs(n.x - x) + abs(n.y - y)) if ns else None
         tx = hit.t if hit else ''
         p = self.p
-        if p in ('resumen', 'cuentas') and tx == 'Cuentas':
+        if self.cartel:
+            if tx == 'Aceptar':
+                self.cartel = None
+            return
+        if tx == 'Transferencias' and hit.y > 2000:
+            self.p, self.lista = 'menu', None
+        elif p == 'resumen' and tx == 'Cuentas':
             self.p = 'cuentas'
-        elif p in ('resumen', 'cuentas') and tx == 'Transferencias':
-            self.p = 'menu'
+        elif tx == 'Resumen' and hit.y > 2000:
+            self.p = 'resumen'
         elif p == 'menu' and tx in self.menu:
             self.tipo = ('propias', 'mercantil', 'otros')[self.menu.index(tx)]
-            self.p = 'form'
+            if self.tipo == 'otros' and self.otros_no_abre:
+                self.otros_no_abre -= 1
+                self.cartel = CARTEL
+                return
             self.limpiar()
+            self.p = 'form' if self.tipo == 'propias' else 'benef'
+        elif p == 'benef':
+            if hit.clase == 'EditText':
+                self.foco = {810: 'cuenta', 1090: 'cedula', 1260: 'nombre', 670: 'buscar'}[hit.y]
+            elif tx == 'Continuar' and not self.sin_hoja2:
+                self.p = 'form'
         elif p == 'form':
             if self.lista:
                 self.f[self.lista] = tx.split()[2]
                 self.lista = None
             elif tx.startswith('Cta. Corriente'):
-                self.lista = 'origen' if hit.y == 680 else 'destino'
+                self.lista = 'origen' if hit.y == 1200 else 'destino'
             elif hit.clase == 'EditText':
-                self.foco = {480: 'monto', 880: 'cuenta', 1080: 'cedula', 1280: 'nombre'}[hit.y]
-            elif tx == 'Continuar':
+                self.foco = 'monto'
+            elif tx == 'Transferir' and hit.clase == 'Button':
                 self.p = 'verifica'
         elif p == 'verifica' and tx == 'Aceptar':
             self.toco_aceptar += 1
-            self.p = 'metodo'
+            if self.tipo == 'propias':                                  # grabado: sin huella
+                self.acreditar()
+                self.p = 'listo'
+            else:
+                self.p = 'metodo'
         elif p == 'metodo' and tx == 'Identificación Biométrica':
             self.p = 'huella'
-        elif p == 'listo' and tx == 'Finalizar':
-            self.p = 'resumen'
 
     def escribir(self, texto):
         k = self.foco
@@ -143,7 +181,7 @@ class Fake:
             self.f['monto'] = mp.fmt(int(previo + texto) / 100)
         elif k == 'nombre':
             self.f['nombre'] = texto.replace('%s', ' ')
-        elif k:
+        elif k in ('cuenta', 'cedula'):
             self.f[k] = texto
 
     def escribir_lento(self, texto, pausa=0):
@@ -164,7 +202,7 @@ class Fake:
         pass
 
     def atras(self):
-        pass
+        self.cartel = None
 
     def ocultar_teclado(self):
         self.foco = None
@@ -210,12 +248,12 @@ def extra(nombre, ok, detalle=''):
 
 # --- reglas, sin teléfono ---
 extra('0105… es terceros Mercantil; otra cuenta, otros bancos', mt.tipo_de(CTA_MERC) == 'mercantil' and mt.tipo_de(CTA_OTRO) == 'otros')
-extra('la *1238 alcanza: no recarga', mt.planear({'*1238': 20000.0, '*4321': 1.0}, 15000) == (0, None))
+extra('la *1238 alcanza: no recarga', mt.planear({'*1238': 20000.0, '*0698': 1.0}, 15000) == (0, None))
 extra('no alcanza: recarga lo que falta + 1 %, redondeado a 100, desde la otra',
-      mt.planear({'*1238': 2000.0, '*4321': 90000.0}, 10000) == (8100, '*4321'), mt.planear({'*1238': 2000.0, '*4321': 90000.0}, 10000))
+      mt.planear({'*1238': 2000.0, '*0698': 90000.0}, 10000) == (8100, '*0698'), mt.planear({'*1238': 2000.0, '*0698': 90000.0}, 10000))
 extra('con el margen no alcanza pero justo sí: recarga lo justo',
-      mt.planear({'*1238': 2000.0, '*4321': 8000.0}, 10000) == (8000, '*4321'))
-for nom, args, esperado in (('entre las dos no alcanza', ({'*1238': 2000.0, '*4321': 5000.0}, 10000), 'No alcanza'),
+      mt.planear({'*1238': 2000.0, '*0698': 8000.0}, 10000) == (8000, '*0698'))
+for nom, args, esperado in (('entre las dos no alcanza', ({'*1238': 2000.0, '*0698': 5000.0}, 10000), 'No alcanza'),
                             ('no está la *1238', ({'*9999': 50000.0}, 100), 'No vi la cuenta *1238')):
     try:
         mt.planear(*args)
@@ -236,31 +274,40 @@ extra('Mercantil: el nombre no se usa aunque venga', mt.validar(CTA_MERC, 'V-12.
 extra('para adb: sin tildes y con %s', mt.para_adb('Ana María Núñez') == 'Ana%sMaria%sNunez', mt.para_adb('Ana María Núñez'))
 
 # --- recorridos (pantallas inventadas) ---
-caso('terceros Mercantil: cuenta + cédula, desde *1238, hasta la huella', 'ok 555444333',
+caso('terceros Mercantil: cuenta + cédula, desde *1238, hasta la huella', 'ok 0062000555444',
      revisar=lambda f: f.hechas == [('mercantil', 10000.0, '*1238', CTA_MERC)])
-caso('otros bancos: cuenta + cédula + nombre (con tildes)', 'ok 555444333', cuenta=CTA_OTRO, nombre_tit=NOMBRE,
+caso('otros bancos: cuenta + cédula + nombre (con tildes)', 'ok 0062000555444', cuenta=CTA_OTRO, nombre_tit=NOMBRE,
      revisar=lambda f: f.hechas == [('otros', 10000.0, '*1238', CTA_OTRO)])
-caso('la *1238 no alcanza: primero recarga desde la otra y después transfiere', 'ok 555444333',
-     saldos={'*4321': 90000.0, '*1238': 2000.0},
-     revisar=lambda f: f.hechas == [('propias', 8100.0, '*4321', '*1238'), ('mercantil', 10000.0, '*1238', CTA_MERC)])
-caso('aunque la app ponga otra cuenta de origen, elige la *1238', 'ok', saldos={'*4321': 90000.0, '*1238': 20000.0},
+caso('la *1238 no alcanza: primero recarga desde la otra y después transfiere', 'ok 0062000555444',
+     saldos={'*0698': 90000.0, '*1238': 2000.0},
+     revisar=lambda f: f.hechas == [('propias', 8100.0, '*0698', '*1238'), ('mercantil', 10000.0, '*1238', CTA_MERC)])
+caso('aunque la app ponga otra cuenta de origen, elige la *1238', 'ok', saldos={'*0698': 90000.0, '*1238': 20000.0},
      revisar=lambda f: f.hechas[-1][2] == '*1238')
-caso('entre las dos no alcanza: se frena sin tocar nada', 'No alcanza', saldos={'*1238': 2000.0, '*4321': 3000.0},
+caso('entre las dos no alcanza: se frena sin tocar nada', 'No alcanza', saldos={'*1238': 2000.0, '*0698': 3000.0},
      revisar=lambda f: f.toco_aceptar == 0)
 caso('a mano --propias: pasa Bs a la *1238', 'ok recarga', propias=True, monto=5000.0, cuenta='', cedula='',
-     revisar=lambda f: f.hechas == [('propias', 5000.0, '*4321', '*1238')])
+     revisar=lambda f: f.hechas == [('propias', 5000.0, '*0698', '*1238')])
 caso('ensayo: llega a Verifica y NO toca Aceptar', 'Ensayo: llegué', ensayo=True, revisar=lambda f: f.toco_aceptar == 0)
 caso('ensayo con recarga: ensaya la recarga y no mueve nada', 'Ensayo: llegué', ensayo=True,
-     saldos={'*1238': 2000.0, '*4321': 90000.0}, revisar=lambda f: f.toco_aceptar == 0 and not f.hechas)
-caso('el menú dice otra cosa (no grabado): se frena', 'no encontré la opción de terceros Mercantil',
+     saldos={'*1238': 2000.0, '*0698': 90000.0}, revisar=lambda f: f.toco_aceptar == 0 and not f.hechas)
+caso('el menú dice otra cosa: se frena', 'no encontré la opción de terceros Mercantil',
      textos_menu=('Mis cuentas', 'A otra persona', 'Otro banco'))
+caso('15/12: otros bancos da "no podemos procesar" una vez: cierra el cartel, vuelve a tocar y sigue', 'ok',
+     cuenta=CTA_OTRO, nombre_tit=NOMBRE, otros_no_abre=1)
+caso('otros bancos no abre nunca: se frena con lo que dijo Mercantil', 'Mercantil dijo: "En este momento no podemos',
+     cuenta=CTA_OTRO, nombre_tit=NOMBRE, otros_no_abre=99, revisar=lambda f: f.toco_aceptar == 0)
+caso('terceros: Continuar no lleva al monto (hoja 2 no grabada): se frena', 'no apareció dónde poner el monto',
+     sin_hoja2=True)
+f = caso('recarga entre propias: Aceptar sale sin huella y no pide "poné tu huella" para la recarga', 'ok',
+         saldos={'*1238': 2000.0, '*0698': 90000.0})
+extra('avisos de la recarga', not any('recarga revisada' in a for a in f.avisos), [a[:50] for a in f.avisos])
 caso('otros bancos y el formulario no pide nombre: se frena', 'No encontré el campo nombre', cuenta=CTA_OTRO,
      nombre_tit=NOMBRE, sin_nombre=True)
 caso('Verifica muestra otra cédula: se frena y dice NO toques Aceptar', 'NO toques Aceptar',
      verifica_cambia=('12.345.678', '12.345.679'), revisar=lambda f: f.toco_aceptar == 0)
 caso('no ponés la huella: avisa que no vio la transferencia exitosa', 'sin listo', huella=False)
-caso('recarga sin tu huella: no hace la transferencia', 'La recarga de la *1238 no terminó bien',
-     saldos={'*1238': 2000.0, '*4321': 90000.0}, huella=False, revisar=lambda f: f.toco_aceptar == 1)
+caso('recarga hecha pero sin tu huella en la transferencia: avisa sin listo', 'sin listo',
+     saldos={'*1238': 2000.0, '*0698': 90000.0}, huella=False, revisar=lambda f: len(f.hechas) == 1)
 f = caso('a ntfy no van la cuenta ni la cédula completas', 'ok')
 extra('avisos tapados', not any(CED in a or CTA_MERC in a for a in f.avisos), f.avisos[-1])
 

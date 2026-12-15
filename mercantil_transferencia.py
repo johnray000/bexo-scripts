@@ -18,8 +18,11 @@ Qué hace: abre Mercantil (tu huella para entrar), lee los saldos en "Cuentas", 
 *1238, va a Transferencias → el tipo, llena el formulario releyendo cada campo, revisa "Verifica tu operación",
 toca Aceptar e "Identificación Biométrica" y la plata sale recién con TU huella.
 
-OJO: las pantallas de Transferencias todavía NO están grabadas (las de Tpago sí). Los campos se buscan por palabras
-("monto", "cuenta", "cédula", "nombre"…) y ante cualquier duda se frena y guarda la pantalla en Descargas
+Pantallas grabadas el 15/12 (grabación mercantil_transf): el menú de Transferencias, "A mis cuentas" completo
+(formulario, Verifica y ¡Listo!: entre cuentas propias Aceptar no pidió huella) y la primera hoja de
+"A otras cuentas Mercantil" (Nro. de cuenta + Documento de identidad + Continuar). NO grabadas: la segunda hoja de
+terceros (monto y cuenta) y todo "A otros bancos nacionales" (ese día Mercantil dijo "En este momento no podemos
+procesar tu operación"). Ahí se busca por palabras y ante cualquier duda se frena y guarda la pantalla en Descargas
 (mercantil_*.xml/.png). Por eso conviene la primera vez con --ensayo.
 """
 import argparse
@@ -36,21 +39,22 @@ MERCANTIL = '0105'
 MARGEN_RECARGA = 0.01            # la recarga lleva 1 % de más y se redondea a 100 Bs (por si cobran comisión)
 PAGADOS = mp.PAGADOS             # el mismo archivo: un comprobante pagado no se paga de nuevo, por Tpago ni acá
 
-# Palabras para reconocer cada cosa en pantalla (sin tildes ni mayúsculas). NO GRABADO: ajustar con la grabación.
-OPCIONES = {
-    'propias': (('propias',), ('mis cuentas',), ('entre cuentas',)),
-    'mercantil': (('terceros', 'mercantil'), ('mismo banco',), ('otras cuentas mercantil',)),
-    'otros': (('otros bancos',), ('otro banco',), ('otras instituciones',)),
+# Palabras para reconocer cada cosa en pantalla (sin tildes ni mayúsculas). Primero lo grabado el 15/12; lo demás
+# son alternativas por si "A otros bancos nacionales" (no grabado) usa otros rótulos.
+OPCIONES = {    # el menú: "A mis cuentas Mercantil | A otras cuentas Mercantil | A otros bancos nacionales"
+    'propias': (('a mis cuentas mercantil',),),
+    'mercantil': (('a otras cuentas mercantil',),),
+    'otros': (('a otros bancos',),),
 }
 ROTULOS = {
-    'monto': ('monto', 'enviar bs', 'transferir bs', 'importe'),
-    'cuenta': ('cuenta destino', 'numero de cuenta', 'cuenta beneficiario', 'cuenta del beneficiario',
-               'cuenta a acreditar', 'nro. de cuenta'),
-    'cedula': ('documento de identidad', 'cedula', 'documento', 'identificacion'),
+    'monto': ('transferir bs', 'monto', 'enviar bs', 'importe'),
+    'cuenta': ('nro. de cuenta', 'numero de cuenta', 'cuenta destino', 'cuenta del beneficiario', 'cuenta beneficiario'),
+    'cedula': ('documento de identidad', 'cedula', 'documento'),
     'nombre': ('nombre', 'beneficiario'),
-    'origen': ('desde mi cuenta', 'cuenta origen', 'cuenta a debitar', 'desde', 'origen'),
-    'destino_propia': ('hacia mi cuenta', 'cuenta destino', 'hacia', 'destino', 'a mi cuenta'),
+    'origen': ('desde mi cuenta', 'cuenta origen', 'cuenta a debitar'),
+    'destino_propia': ('a mi cuenta', 'hacia mi cuenta'),
 }
+BOTONES_A_VERIFICA = ('transferir', 'continuar', 'siguiente')   # grabado: "Transferir" en A mis cuentas
 EXITO = ('exitosa', 'exitoso', 'fue exitos', '¡listo!', 'listo!')
 
 
@@ -116,8 +120,10 @@ def opcion(ns, tipo):
 
 
 def ir_a_transferencias(ns, tipo):
-    """Barra de abajo → "Transferencias" (grabado: está en la barra del Resumen) → la opción del tipo (no grabado)."""
-    tra = nodo(ns, 'Transferencias')
+    """Barra de abajo → "Transferencias" → la opción del tipo (grabado 15/12). El de la barra es el de más abajo
+    (en el menú también es el título)."""
+    tras = [n for n in ns if compacto(n.t) == 'transferencias']
+    tra = max(tras, key=lambda n: n.y) if tras else None
     if not tra:
         mp.frenar('No encontré "Transferencias" en la barra de abajo', 'transf_barra')
     T = mp.T
@@ -133,6 +139,7 @@ def ir_a_transferencias(ns, tipo):
     con_campos = lambda v: any(n.clase == 'EditText' for n in v)
     return mp.paso(toca_tipo, con_campos, 'transf_form', 'Toqué "%s" y no apareció el formulario' % NOMBRE_TIPO[tipo],
                    antes=lambda v: opcion(v, tipo) is not None and not con_campos(v))
+
 
 NOMBRE_TIPO = {'propias': 'entre cuentas propias', 'mercantil': 'terceros Mercantil', 'otros': 'otros bancos'}
 
@@ -290,11 +297,14 @@ def aceptar_y_pedir_huella():
                              any(h in n.t for n in v for h in mp.HUELLA_SISTEMA), mp.ESPERA_PASO_S)
     if not ns:
         mp.frenar('Toqué Aceptar y no apareció "Método de seguridad" ni la huella', 'transf_metodo')
+    if exito(ns):
+        return 'listo'       # 15/12: entre cuentas propias Aceptar pasó directo al ¡Listo!, sin huella
     if hay(ns, 'Método de seguridad'):
         bio = nodo(ns, 'Identificación Biométrica')
         if not bio:
             mp.frenar('En "Método de seguridad" no está "Identificación Biométrica": elegí vos', 'transf_metodo')
         T.tocar(bio.x, bio.y)
+    return 'huella'
 
 
 def exito(ns):
@@ -344,21 +354,63 @@ def volver_al_resumen():
     return mp.entrar()
 
 
+def boton(ns, textos):
+    b = [n for n in ns if n.clase == 'Button' and compacto(n.t) in textos]
+    return b[0] if b else None
+
+
+def continuar_a_monto(ns):
+    """Terceros (grabado): la primera hoja es el beneficiario (cuenta + documento) y "Continuar". La segunda (no
+    grabada) tiene que traer el campo del monto; si no, se frena y guarda la pantalla."""
+    T = mp.T
+    T.ocultar_teclado()
+    ns = T.pantalla()
+    if not boton(ns, ('continuar',)):
+        T.bajar()
+        ns = T.pantalla()
+    if not boton(ns, ('continuar',)):
+        mp.frenar('No encontré "Continuar" después de la cuenta y la cédula', 'transf_beneficiario')
+
+    def toca(v):
+        b = boton(v, ('continuar',))
+        if b:
+            T.tocar(b.x, b.y)
+    return mp.paso(toca, lambda v: campo_de(v, 'monto') is not None, 'transf_hoja2',
+                   'Toqué "Continuar" y no apareció dónde poner el monto',
+                   antes=lambda v: boton(v, ('continuar',)) is not None and campo_de(v, 'monto') is None)
+
+
+def a_verifica(ns):
+    """El botón del final ("Transferir" en A mis cuentas) hasta "Verifica tu operación"."""
+    T = mp.T
+    T.ocultar_teclado()
+    if not boton(ns, BOTONES_A_VERIFICA):
+        T.bajar()
+        ns = T.pantalla()
+    b = boton(ns, BOTONES_A_VERIFICA)
+    if not b:
+        mp.frenar('No encontré el botón para seguir (Transferir) al final del formulario', 'transf_boton')
+    return mp.paso(lambda v: T.tocar(b.x, b.y), lambda v: hay(v, 'Verifica tu operación'), 'transf_seguir',
+                   'Toqué "%s" y no apareció "Verifica tu operación"' % b.t,
+                   antes=lambda v: boton(v, BOTONES_A_VERIFICA) is not None and not hay(v, 'Verifica tu operación'))
+
+
 def una_transferencia(ns, tipo, monto, origen, cuenta='', cedula='', nombre='', destino='', ensayo=False):
-    """Desde el Resumen: arma la transferencia hasta Verifica y (si no es ensayo) Aceptar + Identificación Biométrica.
-    Devuelve la pantalla de Verifica."""
+    """Desde el Resumen: arma la transferencia hasta Verifica y (si no es ensayo) toca Aceptar (y elige
+    Identificación Biométrica si la pide). Devuelve 'listo' si ya salió (propias) o 'huella' si espera tu huella."""
     ns = ir_a_transferencias(ns, tipo)
-    ns = poner_monto(ns, monto)
-    if tipo == 'propias':
-        ns = elegir_cuenta_propia(ns, 'origen', origen, 'la cuenta de origen')
-        ns = elegir_cuenta_propia(ns, 'destino_propia', destino, 'la cuenta destino')
-    else:
-        ns = elegir_cuenta_propia(ns, 'origen', origen, 'la cuenta de origen')
+    if tipo != 'propias':
         ns = escribir_campo(ns, 'cuenta', cuenta, 'número de cuenta')
         ns = escribir_campo(ns, 'cedula', cedula, 'cédula')
         if tipo == 'otros':
             ns = escribir_campo(ns, 'nombre', nombre, 'nombre', comparar=compacto)
-    ns = mp.seguir(ns)
+        if campo_de(ns, 'monto') is None:
+            ns = continuar_a_monto(ns)
+    ns = poner_monto(ns, monto)
+    ns = elegir_cuenta_propia(ns, 'origen', origen, 'la cuenta de origen')
+    if tipo == 'propias':
+        ns = elegir_cuenta_propia(ns, 'destino_propia', destino, 'la cuenta destino')
+    ns = a_verifica(ns)
     fallas = revisar(ns, monto, origen, cuenta, cedula, nombre, destino)
     if fallas:
         mp.frenar('En "Verifica tu operación" no coincide: %s. NO toques Aceptar' % ', '.join(fallas), 'transf_verifica')
@@ -366,8 +418,7 @@ def una_transferencia(ns, tipo, monto, origen, cuenta='', cedula='', nombre='', 
         base = mp.T.guardar('ensayo_' + tipo)
         raise Frenado('Ensayo: llegué a "Verifica tu operación" (%s) y todo coincide. No toqué Aceptar: '
                       'cancelalo vos. Pantalla en Descargas/%s' % (NOMBRE_TIPO[tipo], base))
-    aceptar_y_pedir_huella()
-    return ns
+    return aceptar_y_pedir_huella()
 
 
 def recargar(ns, recarga, desde, ensayo=False):
@@ -375,9 +426,9 @@ def recargar(ns, recarga, desde, ensayo=False):
     T = mp.T
     T.avisar('Mercantil: primero recargo la %s' % CUENTA_TRANSFERIR,
              'Paso Bs %s desde %s (no alcanzaba para la transferencia).' % (fmt(recarga), desde), 3)
-    una_transferencia(ns, 'propias', recarga, desde, destino=CUENTA_TRANSFERIR, ensayo=ensayo)
-    T.avisar('Mercantil: recarga revisada ✅ · poné tu huella',
-             'Bs %s de %s a %s. Después sigo con la transferencia.' % (fmt(recarga), desde, CUENTA_TRANSFERIR), 5)
+    if una_transferencia(ns, 'propias', recarga, desde, destino=CUENTA_TRANSFERIR, ensayo=ensayo) == 'huella':
+        T.avisar('Mercantil: recarga revisada ✅ · poné tu huella',
+                 'Bs %s de %s a %s. Después sigo con la transferencia.' % (fmt(recarga), desde, CUENTA_TRANSFERIR), 5)
     ref = esperar_listo()
     if ref is None or isinstance(ref, tuple):
         raise Frenado('La recarga de la %s no terminó bien (%s). Revisá en la app si salió; la transferencia no la '
@@ -413,10 +464,10 @@ def transferir(cuenta='', cedula='', nombre='', monto=0, tel=None, mov='', fin='
         if saldos.get(CUENTA_TRANSFERIR, 0) < monto:
             raise Frenado('Después de la recarga la %s tiene Bs %s y hacen falta Bs %s'
                           % (CUENTA_TRANSFERIR, fmt(saldos.get(CUENTA_TRANSFERIR, 0)), fmt(monto)))
-    una_transferencia(ns, tipo, monto, CUENTA_TRANSFERIR, cuenta, cedula, nombre, ensayo=ensayo)
     a_quien = '%s …%s (%s)' % (NOMBRE_TIPO[tipo], cuenta[-4:], tapar(cedula))
-    T.avisar('Mercantil: transferencia revisada ✅ · poné tu huella', 'Bs %s a %s desde %s'
-             % (fmt(monto), a_quien, CUENTA_TRANSFERIR), 5)
+    if una_transferencia(ns, tipo, monto, CUENTA_TRANSFERIR, cuenta, cedula, nombre, ensayo=ensayo) == 'huella':
+        T.avisar('Mercantil: transferencia revisada ✅ · poné tu huella', 'Bs %s a %s desde %s'
+                 % (fmt(monto), a_quien, CUENTA_TRANSFERIR), 5)
     ref = esperar_listo()
     if isinstance(ref, tuple):
         T.avisar('Mercantil mostró un error ⚠️', '"%s". Revisá en la app si salió; si salió, tocá FIN.'
