@@ -12,6 +12,7 @@ function onOpen() {
     .addItem('💵 Procesar comprobantes', 'revisarComprobantes')
     .addItem('✅ Contar los LEIDOS', 'contarTodosLosLeidos')
     .addItem('📋 Solo resumen', 'soloResumen')
+    .addItem('🔎 Buscar fotos de un cliente', 'buscarFotosCliente')   // Escaner.gs
     .addToUi();
 }
 

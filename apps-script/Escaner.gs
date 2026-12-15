@@ -323,3 +323,114 @@ function agregarFilaRecuperada_(f, driveId, i) {
     if (conLock) lock.releaseLock();
   }
 }
+
+// ==========================================
+// BUSCAR LAS FOTOS DE UN CLIENTE (menú 🤖 Caimán → 🔎 Buscar fotos de un cliente)
+// ==========================================
+// Para recuperar un comprobante viejo que no está en Drive (p. ej. los cargados a mano desde CONTROL).
+// Pide el nombre (como está en el Directorio, alcanza con una parte) y el rango de días. Baja de WAHA
+// todas las fotos y PDF que mandó ESE cliente en esos días, las guarda en la carpeta de comprobantes
+// con la fecha y hora en que las mandó, y te muestra los links (también te los manda por WhatsApp).
+// Solo lectura sobre las hojas: no toca Movimientos ni le manda nada al cliente.
+// Si WhatsApp ya borró la imagen de sus servidores, lo dice ("sin imagen") y muestra el texto que vino con ella.
+
+var BUSCAR_MAX_FOTOS = 30;   // tope por búsqueda
+
+function buscarFotosCliente() {
+  var ui = SpreadsheetApp.getUi();
+  var r1 = ui.prompt('🔎 Buscar fotos de un cliente', 'Nombre como está en el Directorio (alcanza con una parte):', ui.ButtonSet.OK_CANCEL);
+  if (r1.getSelectedButton() !== ui.Button.OK) return;
+  var r2 = ui.prompt('🔎 Buscar fotos de un cliente', 'Días, desde y hasta (por ejemplo: 28/9 3/10). Un solo día también vale: 1/10', ui.ButtonSet.OK_CANCEL);
+  if (r2.getSelectedButton() !== ui.Button.OK) return;
+  var texto;
+  try { texto = buscarFotosCliente_(r1.getResponseText(), r2.getResponseText()); }
+  catch (e) { texto = '❌ ' + (e.message || e); }
+  ui.alert(texto);
+}
+
+// "28/9 3/10" → [desde, hasta] en segundos (hasta = fin del último día). Año: el actual, o el anterior si queda en el futuro.
+function rangoDias_(txt) {
+  var ds = String(txt || '').match(/\d{1,2}\s*[\/\-]\s*\d{1,2}/g);
+  if (!ds) throw new Error('No entendí los días. Escribilos así: 28/9 3/10');
+  var hoy = new Date();
+  var aFecha = function (s) {
+    var p = s.split(/[\/\-]/).map(function (x) { return Number(x.trim()); });
+    var f = new Date(hoy.getFullYear(), p[1] - 1, p[0]);
+    if (f > hoy) f.setFullYear(f.getFullYear() - 1);
+    return f;
+  };
+  var d = aFecha(ds[0]), h = aFecha(ds[ds.length - 1]);
+  h.setDate(h.getDate() + 1);
+  return [Math.floor(d.getTime() / 1000), Math.floor(h.getTime() / 1000) - 1];
+}
+
+function buscarFotosCliente_(nombre, dias) {
+  var buscado = String(nombre || '').trim().toLowerCase();
+  if (!buscado) throw new Error('Falta el nombre.');
+  var rango = rangoDias_(dias);
+  var tz = Session.getScriptTimeZone();
+
+  // 1. Cliente en el Directorio
+  var dir = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(DIR_SHEET).getDataRange().getValues().slice(1)
+    .filter(function (f) { return String(f[1] || '').toLowerCase().indexOf(buscado) > -1 && tel8_(f[0]); });
+  if (!dir.length) throw new Error('No encontré "' + nombre + '" en el Directorio.');
+  if (dir.length > 1) throw new Error('Hay ' + dir.length + ' clientes con "' + nombre + '": ' +
+    dir.map(function (f) { return f[1]; }).join(', ') + '. Escribí más del nombre.');
+  var cliente = String(dir[0][1]), k = tel8_(dir[0][0]);
+
+  // 2. Su chat en WAHA (puede estar como número o como @lid)
+  var lidAPn = {};
+  try { (escGet_('/api/' + ESC_SESION + '/lids?limit=5000') || []).forEach(function (x) { if (x && x.lid && x.pn) lidAPn[String(x.lid)] = String(x.pn); }); } catch (e) {}
+  var chatIds = [];
+  (escGet_('/api/' + ESC_SESION + '/chats?limit=5000') || []).forEach(function (c) {
+    var id = typeof c.id === 'string' ? c.id : (c.id && c.id._serialized) || '';
+    var tel = /@lid$/.test(id) ? (lidAPn[id] || '') : id;
+    if (id && tel8_(tel.split('@')[0]) === k) chatIds.push(id);
+  });
+  if (!chatIds.length) throw new Error('WAHA no tiene el chat de ' + cliente + '.');
+
+  // 3. Fotos y PDF que mandó en esos días
+  var fotos = [];
+  chatIds.forEach(function (id) {
+    (escGet_('/api/' + ESC_SESION + '/chats/' + encodeURIComponent(id) + '/messages?limit=1000&downloadMedia=false' +
+             '&filter.fromMe=false&filter.timestamp.gte=' + rango[0] + '&filter.timestamp.lte=' + rango[1]) || [])
+      .forEach(function (m) {
+        var ts = Number(m.timestamp);
+        if (m.fromMe || ts < rango[0] || ts > rango[1] || !esComprobanteMedia_(m)) return;
+        fotos.push({ chatId: id, ts: ts, texto: String(m.body || ''),
+                     msgId: typeof m.id === 'string' ? m.id : (m.id && m.id._serialized) || '' });
+      });
+  });
+  fotos.sort(function (a, b) { return a.ts - b.ts; });
+
+  // 4. Bajarlas a Drive con la fecha en que las mandó
+  var it = DriveApp.getFoldersByName(CARPETA_COMPROBANTES);
+  var carpeta = it.hasNext() ? it.next() : DriveApp.createFolder(CARPETA_COMPROBANTES);
+  var tel = String(dir[0][0]).replace(/\D/g, '');
+  var L = ['🔎 *Fotos de ' + cliente + '* · ' + Utilities.formatDate(new Date(rango[0] * 1000), tz, 'dd/MM') +
+           ' al ' + Utilities.formatDate(new Date(rango[1] * 1000), tz, 'dd/MM'), ''];
+  if (!fotos.length) L.push('No mandó ninguna foto ni PDF en esos días (o WAHA no guardó esos mensajes).');
+  fotos.slice(0, BUSCAR_MAX_FOTOS).forEach(function (f) {
+    var cuando = Utilities.formatDate(new Date(f.ts * 1000), tz, 'dd/MM HH:mm');
+    var link = '';
+    try {
+      var m = escGet_('/api/' + ESC_SESION + '/chats/' + encodeURIComponent(f.chatId) +
+                      '/messages/' + encodeURIComponent(f.msgId) + '?downloadMedia=true');
+      if (m && m.media && m.media.url && !m.media.error) {
+        var mt = String(m.media.mimetype || '').split(';')[0].trim().toLowerCase();
+        var res = UrlFetchApp.fetch(m.media.url, { headers: { 'X-Api-Key': WAHA_API_KEY }, muteHttpExceptions: true });
+        if (res.getResponseCode() === 200) {
+          var ext = mt === 'application/pdf' ? 'pdf' : (mt.split('/')[1] || 'jpeg');
+          var nom = tel + '_' + Utilities.formatDate(new Date(f.ts * 1000), 'GMT-3', 'yyyyMMdd_HHmmss') + '_recuperada.' + ext;
+          link = linkDrive_(carpeta.createFile(res.getBlob().setName(nom)).getId());
+        }
+      }
+    } catch (e) { logError_('BUSCAR_FOTOS', cliente + ' ' + cuando + ' | ' + (e.message || e)); }
+    L.push('• ' + cuando + ' → ' + (link || 'sin imagen (WhatsApp ya no la tiene)') + (f.texto ? ' · "' + f.texto.substring(0, 60) + '"' : ''));
+  });
+  if (fotos.length > BUSCAR_MAX_FOTOS) L.push('', 'Hay ' + (fotos.length - BUSCAR_MAX_FOTOS) + ' más: achicá el rango de días.');
+  var texto = L.join('\n');
+  Logger.log(texto);
+  try { sendWhatsAppMessage_(MI_TELEFONO, texto.substring(0, ESC_MAX_CHARS)); } catch (e) {}
+  return texto;
+}
