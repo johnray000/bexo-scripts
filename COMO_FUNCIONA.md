@@ -145,6 +145,9 @@ historial:
 | "mitad y mitad" + dos cuentas | mitad y mitad |
 | dos cuentas sin ningún monto (Nathaly) | tarjeta normal con "Mandó 2 cuentas sin montos: … Elegí en la página" |
 | montos que no cierran con el comprobante | tarjeta normal con el porqué |
+| "120 usdt a mi cuenta / Y el resto a mi viejo / Segundo … por favor", sin datos (Juan Carlos, 15/12) | busca las cuentas nombradas: "a mi cuenta" es la suya; "mi viejo/mamá/hermana…" + nombre se busca en sus cuentas y en tu **AGENDA** de Registro Bexo (primero las del mismo grupo, con su nombre y el apellido del cliente). "120 usdt" va a tu tasa USDT |
+| dos transferencias de la misma operación con montos | reparte el total de la operación y llena en orden: la 1ª toda a la suya, la 2ª el resto de la suya + lo del papá |
+| nombra una cuenta que no está en ninguna agenda | tarjeta con "no tengo la cuenta de su hermana Lucía en la Agenda: pedile los datos"; cuando los manda, es esa |
 
 Dividida, la tarjeta trae **📲 Pago 1 / 📲 Pago 2** (Mercantil; "✅ Bin N" si es transferencia) y Ok fino. El
 "pago hecho" del primero dice "Falta el pago 2" sin FIN; el del último trae FIN. En la página: cada pago con

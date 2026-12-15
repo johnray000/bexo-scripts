@@ -36,7 +36,7 @@ function numeroMonto_(num, mil) {
  */
 function montoDeLinea_(linea) {
   var l = sinTildes_(String(linea || '')).toLowerCase();
-  var re = /(\$\s*)?(\d{1,3}(?:[.,]\d{3})+|\d+(?:[.,]\d+)?)\s*(mil\b|k\b|lucas\b)?\s*(pesos|ars|\$|usd|dolares|dolar|verdes|bss?\b|bolivares|bolos)?/g, m;
+  var re = /(\$\s*)?(\d{1,3}(?:[.,]\d{3})+|\d+(?:[.,]\d+)?)\s*(mil\b|k\b|lucas\b)?\s*(pesos|ars|\$|usdt|usdc|usd|dolares|dolar|verdes|bss?\b|bolivares|bolos)?/g, m;
   while ((m = re.exec(l))) {
     var digitos = m[2].replace(/\D/g, '');
     if (digitos.length >= 7 || /^0[14]\d{2}$/.test(m[2])) continue;            // teléfono, cédula o banco
@@ -48,7 +48,8 @@ function montoDeLinea_(linea) {
     var v = numeroMonto_(m[2], !!m[3]);
     if (!v) continue;
     var u = m[4] || '';
-    var unidad = /usd|dolar|verdes/.test(u) || (u === '$' && !m[1] && v < 1000) ? 'usd'
+    var unidad = /usdt|usdc/.test(u) ? 'usdt'
+               : /usd|dolar|verdes/.test(u) || (u === '$' && !m[1] && v < 1000) ? 'usd'
                : /^bs|bolivares|bolos/.test(u) ? 'bs' : 'ars';
     return { valor: v, unidad: unidad };
   }
@@ -66,6 +67,139 @@ function esCorreccion_(t, tuyo) {
   var l = sinTildes_(String(t || '')).toLowerCase();
   if (tuyo) return /bloquead|que mande otra|mandame otra|pasame otra|otra cuenta|numeros? de cuenta|no (me )?(deja|acepta) (enviar|pasar|transferir)|limite/.test(l);
   return /\bmejor\b.*\b(a|para|en|esta|este|esa|ese)\b|\ben vez de\b|equivoqu|\bcorrijo\b|\bno,? (a )?esa\b|\b(otra|esta otra) cuenta\b|\bcambi(a|ala|alo|o) (la|de) cuenta\b/.test(l);
+}
+
+// ---------- cuentas nombradas sin datos: "a mi cuenta", "el resto a mi viejo Segundo Rafael" (Juan Carlos, 15/12) ----------
+// El cliente no manda los números: nombra la cuenta. Se busca en la Agenda del bot (sus cuentas) y en tu AGENDA de la
+// planilla Registro Bexo (columna A: de quién, B: "cuenta nombre cédula"). Solo se lee lo que se nombra: no se importa.
+
+var PARENTESCOS = ['viejo', 'vieja', 'papa', 'papi', 'mama', 'mami', 'padre', 'madre', 'hermano', 'hermana', 'hijo', 'hija',
+                   'esposo', 'esposa', 'senora', 'mujer', 'marido', 'tio', 'tia', 'abuelo', 'abuela', 'suegro', 'suegra',
+                   'primo', 'prima', 'sobrino', 'sobrina', 'cunado', 'cunada', 'nieto', 'nieta', 'novio', 'novia',
+                   'amigo', 'amiga', 'comadre', 'compadre'];
+var NO_FAMILIA = ['amigo', 'amiga', 'comadre', 'compadre', 'novio', 'novia'];   // estos no llevan tu apellido
+var NO_NOMBRE = ['a', 'al', 'y', 'e', 'el', 'la', 'los', 'las', 'mi', 'su', 'de', 'del', 'resto', 'demas', 'otro', 'otra',
+                 'por', 'favor', 'porfa', 'porfavor', 'pls', 'gracias', 'ok', 'dale', 'que', 'q', 'es', 'son', 'va', 'van',
+                 'cuenta', 'mercantil', 'banco', 'pago', 'movil', 'transferencia', 'senor', 'don', 'dona', 'bexo'];
+
+/** Palabras de nombre de un texto, en minúscula y sin tildes ("Segundo Rafael por favor" → ['segundo', 'rafael']). */
+function palabrasNombre_(t) {
+  return sinTildes_(String(t || '')).replace(/[^a-zñ ]/g, ' ').split(/\s+/).filter(function (w) {
+    return w.length >= 2 && NO_NOMBRE.indexOf(w) === -1 && PARENTESCOS.indexOf(w) === -1 && NO_TITULAR.indexOf(w) === -1;
+  });
+}
+
+/**
+ * Una cuenta nombrada en la línea, o null: { propia: true } ("a mi cuenta", "a mi nombre", "la de siempre") o
+ * { quien: 'viejo', nombre: ['segundo'] } ("el resto a mi viejo", "para mi mamá Carmen"). "a esta/esa" no: esa
+ * cuenta viene en el mensaje.
+ */
+function referenciaDe_(linea) {
+  var l = sinTildes_(String(linea || '')).toLowerCase();
+  if (/\b(a|para|pa|en)\s+mi\s+(cuenta|nombre)\b|\bla mia\b|\bla de siempre\b|\bmisma cuenta\b|\bmis datos\b/.test(l)) return { propia: true };
+  var m = l.match(new RegExp('\\b(?:a|al|para|pa|de)\\s+(?:mi|su)\\s+(' + PARENTESCOS.join('|') + ')\\b'));
+  if (!m) return null;
+  return { quien: m[1], nombre: palabrasNombre_(l.slice(m.index + m[0].length)) };
+}
+
+/** "Bexo Juan Carlos Mora 2025" → ['juan', 'carlos', 'mora']. */
+function palabrasCliente_(cliente) {
+  return palabrasNombre_(String(cliente || '').replace(/^\s*bexo\s+/i, ''));
+}
+
+/**
+ * Tu AGENDA (Registro Bexo): [{ grupo, cuenta }] con cuenta como la de leerDatosPago_ y el titular del texto
+ * ("01050758821758005165 segundo mora 4580522" → Segundo Mora). Caché de 1 h; sin planilla configurada, [].
+ */
+function agendaJohn_() {
+  var cache = CacheService.getScriptCache(), g = cache.get('AGENDA_JOHN');
+  if (g) return JSON.parse(g);
+  var r = [];
+  try {
+    if (!CONFIG.REGISTRO_BEXO_ID) return [];
+    var sh = SpreadsheetApp.openById(CONFIG.REGISTRO_BEXO_ID).getSheetByName(HOJA_AGENDA_JOHN);
+    if (!sh || sh.getLastRow() < 1) return [];
+    r = cuentasAgendaJohn_(sh.getRange(1, 1, sh.getLastRow(), 2).getDisplayValues());
+  } catch (e) {
+    logError_('AGENDA', 'no pude leer la AGENDA de Registro Bexo: ' + (e.message || e));
+    return [];
+  }
+  try { cache.put('AGENDA_JOHN', JSON.stringify(r), 3600); } catch (e) { /* muy grande: se lee cada vez */ }
+  return r;
+}
+
+function cuentasAgendaJohn_(filas) {
+  var r = [];
+  filas.forEach(function (f) {
+    var c = leerDatosPago_(f[1]);
+    if (!c) return;
+    if (!c.titular) {
+      var nombre = String(f[1]).replace(/\([^)]*\)/g, ' ').replace(/\S*\d\S*/g, ' ').replace(/\b(pm|ci|v|j|e|bnc|bod)\b/gi, ' ');
+      var palabras = nombre.split(/\s+/).filter(function (w) {
+        return /^[A-Za-zÁÉÍÓÚáéíóúÑñ]{2,}$/.test(w) && !esNombreBanco_(w) && NO_NOMBRE.indexOf(sinTildes_(w)) === -1 &&
+               NO_TITULAR.indexOf(sinTildes_(w)) === -1;
+      });
+      c.titular = mayusculaInicial_(palabras.slice(0, 4).join(' '));
+    }
+    r.push({ grupo: sinTildes_(String(f[0] || '')).trim(), cuenta: c });
+  });
+  return r;
+}
+
+/**
+ * La cuenta que nombra el cliente, o null. suyas: sus cuentas en la Agenda del bot (las más usadas primero);
+ * john: agendaJohn_(). Propia: la de su nombre (2 palabras en común) o, si no, la que más usa. De un pariente: la que
+ * tenga su nombre ("Segundo") y, si es familia, tu apellido; si solo dijo "mi viejo", una sola con tu apellido entre
+ * sus cuentas y las de tu mismo grupo en tu AGENDA. Las de su grupo van primero que un nombre igual de otro cliente.
+ */
+function buscarReferencia_(ref, cliente, suyas, john) {
+  var yo = palabrasCliente_(cliente), apellido = yo.length >= 2 ? yo[yo.length - 1] : '';
+  var mias = {}; (suyas || []).forEach(function (c) { mias[c.numero] = 1; });
+  // tus grupos donde está alguna de sus cuentas ("Enil" tiene la de Juan y la de su papá)
+  var grupos = {};
+  (john || []).forEach(function (x) { if (mias[x.cuenta.numero] && x.grupo) grupos[x.grupo] = 1; });
+  var cands = (suyas || []).map(function (c) { return { cuenta: c, cerca: true }; });
+  (john || []).forEach(function (x) {
+    if (mias[x.cuenta.numero]) { cands.forEach(function (k) { if (k.cuenta.numero === x.cuenta.numero && !esTitular_(k.cuenta.titular)) k.cuenta = Object.assign({}, k.cuenta, { titular: x.cuenta.titular }); }); return; }
+    cands.push({ cuenta: x.cuenta, cerca: !!grupos[x.grupo] });
+  });
+  var comun = function (c, palabras) {
+    var t = palabrasNombre_(c.titular);
+    return palabras.filter(function (w) { return t.indexOf(w) !== -1; }).length;
+  };
+  var mejor = function (puntaje) {
+    var top = null, empate = false;
+    cands.forEach(function (k) {
+      var p = puntaje(k);
+      if (!(p > 0)) return;
+      if (!top || p > top.p) { top = { p: p, c: k.cuenta }; empate = false; }
+      else if (p === top.p && top.c.numero !== k.cuenta.numero) empate = true;
+    });
+    return top && !empate ? top.c : null;
+  };
+  if (ref.propia) {
+    var porNombre = mejor(function (k) { var n = comun(k.cuenta, yo); return n >= 2 ? n * 2 + (k.cerca ? 1 : 0) : 0; });
+    return porNombre || (suyas && suyas[0]) || null;
+  }
+  var familia = NO_FAMILIA.indexOf(ref.quien) === -1 && apellido;
+  var esYo = function (c) { return yo.length >= 2 && comun(c, yo) >= 2; };
+  if (ref.nombre && ref.nombre.length) {
+    return mejor(function (k) {
+      if (esYo(k.cuenta)) return 0;
+      var n = comun(k.cuenta, ref.nombre);
+      if (!n) return 0;
+      var conApellido = familia && comun(k.cuenta, [apellido]) ? 1 : 0;
+      if (!k.cerca && !conApellido && n < 2) return 0;                 // un nombre suelto de otro cliente: no
+      return (k.cerca ? 8 : 0) + n * 4 + conApellido * 2;             // primero las de su grupo
+    });
+  }
+  if (!familia) return null;
+  return mejor(function (k) { return k.cerca && !esYo(k.cuenta) && comun(k.cuenta, [apellido]) ? 1 : 0; });
+}
+
+/** Cómo se dice la cuenta nombrada en un aviso: "mi viejo Segundo Rafael", "su cuenta". */
+function textoReferencia_(ref) {
+  return ref.propia ? 'su cuenta' : 'su ' + ref.quien + (ref.nombre && ref.nombre.length ? ' ' + mayusculaInicial_(ref.nombre.join(' ')) : '');
 }
 
 // ---------- la conversación ----------
@@ -105,22 +239,31 @@ function piezasDeMensaje_(texto) {
     if (bloque.join('').trim()) {
       var partes = bloque.join('\n').split(/\n\s*\n/).map(leerDatosPago_).filter(Boolean);
       var una = leerDatosPago_(bloque.join('\n'));
-      (partes.length >= 2 ? partes : una ? [una] : []).forEach(function (c) { piezas.push({ k: 'A', cuenta: c }); });
+      var cuentas = partes.length >= 2 ? partes : una ? [una] : [];
+      cuentas.forEach(function (c) { piezas.push({ k: 'A', cuenta: c }); });
+      // "Y el resto a mi viejo" / "Segundo Rafael por favor": el nombre llega en el renglón de abajo
+      var ultima = piezas[piezas.length - 1];
+      if (!cuentas.length && ultima && ultima.k === 'R' && ultima.ref.quien && !/\d/.test(bloque.join(' '))) {
+        ultima.ref.nombre = (ultima.ref.nombre || []).concat(palabrasNombre_(bloque.join(' ')));
+      }
     }
     bloque = [];
   };
   String(texto || '').split('\n').forEach(function (l) {
-    var m = montoDeLinea_(l), c = esCorreccion_(l, false);
-    if (!m && !c) { bloque.push(l); return; }
+    var m = montoDeLinea_(l), c = esCorreccion_(l, false), ref = leerDatosPago_(l) ? null : referenciaDe_(l);
+    if (!m && !c && !ref) { bloque.push(l); return; }
     cerrarBloque();
     var enLinea = leerDatosPago_(l);                              // "30.000 para María 0102 0414… 123…"
     if (c) piezas.push({ k: 'C', cliente: true });
     if (m) piezas.push({ k: 'M', valor: m.valor, unidad: m.unidad, resto: !!m.resto });
     if (enLinea) piezas.push({ k: 'A', cuenta: enLinea });
+    else if (ref) piezas.push({ k: 'R', ref: ref });                // "120 usdt a mi cuenta", "el resto a mi viejo"
   });
   cerrarBloque();
   return piezas;
 }
+
+function esCuentaPieza_(x) { return x.k === 'A' || x.k === 'R'; }
 
 /**
  * Reparte la conversación entre los comprobantes. fotos: { índice del evento → id del comprobante } (solo las fotos que
@@ -152,14 +295,14 @@ function segmentosConversacion_(eventos, fotos) {
       actual.piezas = actual.piezas.concat(p);
       if (esMitad_(e.texto)) actual.mitad = true;
     } else {
-      previas = previas.concat(p.filter(function (x) { return x.k === 'A'; }));
+      previas = previas.concat(p.filter(esCuentaPieza_));
     }
   });
   var r = {};
   segs.forEach(function (s) {
-    var piezas = s.piezas.some(function (x) { return x.k === 'A'; }) ? s.piezas
+    var piezas = s.piezas.some(esCuentaPieza_) ? s.piezas
                : s.previas.slice(-1).concat(s.piezas);
-    s.ids.forEach(function (id) { r[id] = { piezas: piezas, mitad: s.mitad }; });
+    s.ids.forEach(function (id) { r[id] = { piezas: piezas, mitad: s.mitad, ids: s.ids }; });
   });
   return r;
 }
@@ -215,6 +358,13 @@ function resolverPiezas_(piezas, mitad) {
  */
 function ajustarReparto_(r, total, tasa) {
   var partes = r.partes, n = partes.length;
+  var tasas = typeof tasa === 'object' && tasa ? tasa : { neta: tasa }, neta = tasas.neta;
+  // Bs por dólar: "120 usdt" va a tu tasa USDT; "$" a la que eligió en la charla (dijo "usdt" o "bcv"), si la dijo
+  var bsPor = function (u) {
+    if (u === 'usdt' || (u === 'usd' && tasas.base === 'USDT')) return tasas.usdt;
+    if (u === 'usd' && tasas.base === 'BCV') return tasas.usd;
+    return 0;
+  };
   var proporcion = function (pesos) {
     var tot = pesos.reduce(function (s, v) { return s + v; }, 0), acum = 0;
     return pesos.map(function (v, i) { var a = i < n - 1 ? Math.round(total * v / tot) : total - acum; acum += a; return a; });
@@ -229,36 +379,78 @@ function ajustarReparto_(r, total, tasa) {
   };
   var enArs = function (x, mil) {
     if (!x) return null;
-    if (x.u === 'bs') return tasa > 0 ? x.v / tasa : -1;
-    if (x.u === 'usd') return -1;
+    if (x.u === 'bs') return neta > 0 ? x.v / neta : -1;
+    if (x.u === 'usd' || x.u === 'usdt') return bsPor(x.u) > 0 && neta > 0 ? Math.round(x.v * bsPor(x.u) / neta) : -1;
     return mil && x.v < 1000 ? x.v * 1000 : x.v;
   };
   var ok = cerrar(vals.map(function (x) { return enArs(x, false); })) ||
            cerrar(vals.map(function (x) { return enArs(x, true); }));            // "100 pesos" = 100 mil
   if (ok && Math.abs(suma(ok) - total) >= 1) ok[n - 1] += total - suma(ok);       // redondeo de Bs → ARS
-  if (!ok && vals.every(Boolean) && vals.every(function (x) { return x.u === 'usd'; })) {
+  if (!ok && vals.every(Boolean) && vals.every(function (x) { return x.u === 'usd' || x.u === 'usdt'; })) {
     ok = proporcion(vals.map(function (x) { return x.v; }));                     // "20$ a esta y 10$ a esta"
   }
   if (!ok) {
     return { error: 'mandó ' + n + ' cuentas con ' + vals.map(function (x) {
-      return x ? fmtEntero_(x.v) + (x.u === 'usd' ? ' $' : x.u === 'bs' ? ' Bs' : '') : '?';
+      return x ? fmtEntero_(x.v) + (x.u === 'usd' ? ' $' : x.u === 'usdt' ? ' USDT' : x.u === 'bs' ? ' Bs' : '') : '?';
     }).join(' + ') + ' y el comprobante es de ' + fmtEntero_(total) + ' ARS' };
   }
   return { partes: partes.map(function (p, i) { return { cuenta: p.cuenta, ars: ok[i] }; }) };
 }
 
-/** Todo junto, sin planilla: eventos + fotos de comprobantes + montos → { id → resultado }. */
-function analizarEventos_(eventos, fotos, montos, tasa) {
-  var segs = segmentosConversacion_(eventos, fotos), r = {};
+/**
+ * Todo junto, sin planilla: eventos + fotos de comprobantes + montos → { id → resultado }. buscar(ref) da la cuenta
+ * que el cliente nombró sin mandar los datos ("a mi cuenta", "a mi viejo"), o null.
+ * Varios comprobantes de la misma operación con montos ("120 usdt a mi cuenta y el resto a mi viejo" con dos
+ * transferencias de 175 mil): se reparte el total de la operación y se van llenando en orden.
+ */
+function analizarEventos_(eventos, fotos, montos, tasa, buscar) {
+  var segs = segmentosConversacion_(eventos, fotos), r = {}, hechos = {};
   Object.keys(segs).forEach(function (id) {
-    var x = resolverPiezas_(segs[id].piezas, segs[id].mitad);
+    var seg = segs[id];
+    if (hechos[id]) return;
+    seg.ids.forEach(function (i) { hechos[i] = 1; });
+    var faltan = [], piezas = [];
+    seg.piezas.forEach(function (x) {
+      if (x.k !== 'R') { piezas.push(x); return; }
+      var c = buscar ? buscar(x.ref) : null;
+      if (c) piezas.push({ k: 'A', cuenta: c, nombrada: true });
+      else { faltan.push(x.ref); piezas.push({ k: 'F', ref: x.ref }); }
+    });
+    // la que nombró y no está: si después mandó una cuenta sin monto, es esa
+    piezas.forEach(function (x, i) {
+      if (x.k !== 'F') return;
+      for (var j = i + 1; j < piezas.length; j++) {
+        if (piezas[j].k === 'M') return;
+        if (piezas[j].k === 'A' && !piezas[j].nombrada) { x.k = 'A'; x.cuenta = piezas[j].cuenta; piezas.splice(j, 1); faltan.splice(faltan.indexOf(x.ref), 1); return; }
+      }
+    });
+    var x = resolverPiezas_(piezas.filter(function (p) { return p.k !== 'F'; }), seg.mitad);
+    var hayMontos = piezas.some(function (p) { return p.k === 'M'; });
+    if (faltan.length && (hayMontos || (x && x.tipo !== 'una'))) {
+      var conocidas = x ? (x.cuenta ? [x.cuenta] : (x.partes || []).map(function (p) { return p.cuenta; }).concat(x.cuentas || [])) : [];
+      x = { tipo: 'error', cuentas: conocidas,
+            error: 'no tengo la cuenta de ' + faltan.map(textoReferencia_).join(' ni de ') + ' en la Agenda: pedile los datos' };
+    }
     if (!x) return;
+    var total = seg.ids.reduce(function (s, i) { return s + (montos[i] || 0); }, 0);
     if (x.tipo === 'varias') {
-      var aj = ajustarReparto_(x, montos[id], tasa);
+      var aj = ajustarReparto_(x, total, tasa);
       x = aj.error ? { tipo: 'error', error: aj.error, cuentas: x.partes.map(function (p) { return p.cuenta; }) }
                    : { tipo: 'reparto', partes: aj.partes };
     }
-    r[id] = x;
+    if (x.tipo !== 'reparto' || seg.ids.length === 1) { seg.ids.forEach(function (i) { r[i] = x; }); return; }
+    // el reparto de la operación, comprobante por comprobante
+    var partes = x.partes.map(function (p) { return { cuenta: p.cuenta, ars: p.ars }; }), k = 0;
+    seg.ids.forEach(function (i) {
+      var falta = montos[i] || 0, suyas = [];
+      while (falta > 0 && k < partes.length) {
+        var toma = Math.min(falta, partes[k].ars);
+        if (toma > 0) suyas.push({ cuenta: partes[k].cuenta, ars: toma });
+        falta -= toma; partes[k].ars -= toma;
+        if (partes[k].ars <= 0) k++;
+      }
+      r[i] = suyas.length === 1 ? { tipo: 'una', cuenta: suyas[0].cuenta } : { tipo: 'reparto', partes: suyas };
+    });
   });
   return r;
 }
@@ -337,7 +529,29 @@ function analizarTelefono_(tel) {
   if (!comps.length) return {};
   var ev = eventosDeIntake_(filasIntakeDe_(tel)), montos = {};
   comps.forEach(function (c) { montos[c.id] = c.monto; });
-  return analizarEventos_(ev, fotosDeComprobantes_(ev, comps), montos, tasaNetaActual_());
+  var cliente = comps[comps.length - 1].nombre, suyas = null, john = null;
+  var buscar = function (ref) {                                   // se lee solo si el cliente nombra una cuenta
+    if (!suyas) { var cs = cuentasDelCliente_(cliente); suyas = (cs.reciente ? [cs.reciente] : []).concat(cs.otras); }
+    if (!john) john = agendaJohn_();
+    return buscarReferencia_(ref, cliente, suyas, john);
+  };
+  return analizarEventos_(ev, fotosDeComprobantes_(ev, comps), montos, tasasReparto_(ev), buscar);
+}
+
+/** Tasas para pasar dólares a pesos: neta, Bs por USDT y BCV, y la que eligió el cliente en la charla ("Usdt"). */
+function tasasReparto_(eventos) {
+  var t = { neta: tasaNetaActual_() };
+  var dolares = (eventos || []).some(function (e) { return !e.yo && /\b(usdt?|usdc|dolar(es)?|verdes)\b|\$/i.test(e.texto); });
+  if (!dolares) return t;
+  try { t.usdt = tasaUsdtActual_(); } catch (e) { /* 22_Intake.gs */ }
+  try { var x = tasasIntake_(); t.usd = x.usd; if (!t.usdt) t.usdt = x.usdt; } catch (e) { /* sin BCV */ }
+  (eventos || []).forEach(function (e) {
+    if (e.yo) return;
+    var l = sinTildes_(e.texto);
+    if (/usdt|binance|paralelo/.test(l)) t.base = 'USDT';
+    else if (/\bbcv\b|oficial/.test(l)) t.base = 'BCV';
+  });
+  return t;
 }
 
 /**
@@ -424,7 +638,7 @@ function repartoPegado_(id, texto, total) {
   var x = resolverPiezas_(piezasDeMensaje_(texto), esMitad_(texto));
   if (!x || x.tipo === 'una') return null;
   if (x.tipo === 'dudosa') return { tipo: 'error', error: 'veo ' + x.cuentas.length + ' cuentas pero ningún monto' };
-  var aj = ajustarReparto_(x, total, tasaNetaActual_());
+  var aj = ajustarReparto_(x, total, tasasReparto_([{ yo: false, texto: texto }]));
   var r = aj.error ? { tipo: 'error', error: aj.error, cuentas: x.partes.map(function (p) { return p.cuenta; }) }
                    : { tipo: 'reparto', partes: aj.partes };
   if (!aj.error) guardarOp_(id, r, true);
