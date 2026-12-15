@@ -205,7 +205,7 @@ function avisarComprobanteNtfy_(n, tasa, prueba) {
                 .filter(String).join(' · ');
   // el comprobante no mostraba a qué cuenta fue: se dedujo (4_LeerComprobantes.gs, cuentaSupuesta_)
   if (n.supuesta) detalle += (detalle ? '\n' : '') + '⚠️ No dice a qué cuenta: supuse ' + n.cuenta + ' (' + n.supuesta + ')';
-  var sinCuenta = false, pm = false, rep = null;
+  var sinCuenta = false, merc = null, rep = null;
   try {
     rep = repartoDe_(n.id);                                     // 24_Reparto.gs: lo que dice la conversación
   } catch (e) {
@@ -214,8 +214,8 @@ function avisarComprobanteNtfy_(n, tasa, prueba) {
   if (rep && rep.partes) {
     // dividida: un botón por pago (hasta 2; con más, desde la página) y Ok fino
     var acc = rep.partes.slice(0, 2).map(function (p) {
-      return p.cuenta.tipo === 'PM' ? { action: 'http', label: '📲 Pago ' + p.n, url: urlPagarPm_(n.id, p.n), method: 'GET', clear: false }
-                                    : { action: 'http', label: '✅ Bin ' + p.n, url: urlArmar_(n.id, p.n), method: 'GET', clear: false };
+      return pagaMercantil_(p.cuenta) ? botonMercantil_(p.cuenta, n.id, p.n)
+                                      : { action: 'http', label: '✅ Bin ' + p.n, url: urlArmar_(n.id, p.n), method: 'GET', clear: false };
     });
     acc.push({ action: 'http', label: '💬 Ok fino', url: urlIntake_('okfino', n.id), method: 'GET', clear: false });
     detalle = (detalle ? detalle + '\n' : '') + 'Dividido en ' + rep.partes.length + ':\n' +
@@ -226,7 +226,7 @@ function avisarComprobanteNtfy_(n, tasa, prueba) {
   try {
     var sug = destinoDelCliente_(n.nombre, n.id);
     sinCuenta = !sug.cuenta;
-    pm = esPagoMovil_(sug);
+    merc = pagaMercantil_(sug.cuenta) ? sug.cuenta : null;
     detalle = (detalle ? detalle + '\n' : '') + lineaDestino_(sug);
   } catch (e) {
     logError_('NTFY_DESTINO', e.message || e);
@@ -236,11 +236,11 @@ function avisarComprobanteNtfy_(n, tasa, prueba) {
                                                : '\n⚠️ Mandó ' + rep.dudosa.length + ' cuentas sin montos: ' +
                                                  rep.dudosa.map(cortaCuenta_).join(' / ') + '. Elegí en la página';
   // clear: false → el botón queda y sirve para volver a armar (con 90 s de bloqueo contra el doble toque).
-  // ntfy muestra hasta 3 botones: con Pago Móvil van "✅ Binance" y "📲 Mercantil" (cortos, entran los dos).
-  // Tocar la notificación abre la página de la pre-orden: comprobante, cambiar o pegar la cuenta, y los mismos botones.
-  var acciones = pm ? [{ action: 'http', label: '✅ Binance', url: urlArmar_(n.id), method: 'GET', clear: false },
-                       { action: 'http', label: '📲 Mercantil', url: urlPagarPm_(n.id), method: 'GET', clear: false }]
-                    : [{ action: 'http', label: '✅ Armar en Binance', url: urlArmar_(n.id), method: 'GET', clear: false }];
+  // ntfy muestra hasta 3 botones: si Mercantil la paga van "✅ Binance" y "📲 PM Mercantil" o "🏦 Transf Mercantil"
+  // (15/12: Pago Móvil o transferencia a una cuenta). Tocar la notificación abre la página de la pre-orden.
+  var acciones = merc ? [{ action: 'http', label: '✅ Binance', url: urlArmar_(n.id), method: 'GET', clear: false },
+                         botonMercantil_(merc, n.id)]
+                      : [{ action: 'http', label: '✅ Armar en Binance', url: urlArmar_(n.id), method: 'GET', clear: false }];
   // 23_IntakeVivo.gs: sin datos de cuenta, el botón además pregunta "Confírmame a qué cuenta" (lo que hacés vos)
   acciones.push(sinCuenta ? { action: 'http', label: '💬 Pedir cuenta', url: urlIntake_('cuenta', n.id), method: 'GET', clear: false }
                           : { action: 'http', label: '💬 Ok fino', url: urlIntake_('okfino', n.id), method: 'GET', clear: false });
@@ -386,9 +386,21 @@ function armarDesdeNtfy_(id, parte) {
 // ==========================================
 var PM_BLOQUEO_S = 600;   // 10 min: un segundo toque no arma otro pago (desde el teléfono, "🔁 Reintentar" sí)
 
-/** La cuenta sugerida del cliente es un Pago Móvil (lo único que paga mercantil_pago.py). */
+/** La cuenta sugerida del cliente es un Pago Móvil (lo paga mercantil_pago.py). */
 function esPagoMovil_(sug) {
   return !!(sug && sug.cuenta && sug.cuenta.tipo === 'PM');
+}
+
+/** Mercantil la paga: Pago Móvil, o transferencia a una cuenta de 20 dígitos (mercantil_transferencia.py, 15/12). */
+function pagaMercantil_(cuenta) {
+  return !!cuenta && (cuenta.tipo === 'PM' || (cuenta.tipo === 'TRANSF' && /^01\d{18}$/.test(String(cuenta.numero || ''))));
+}
+
+/** El botón de Mercantil según la cuenta: "📲 PM Mercantil" o "🏦 Transf Mercantil" (en un reparto, "📲 PM 1"…). */
+function botonMercantil_(cuenta, id, parte) {
+  var pm = cuenta.tipo === 'PM';
+  var label = parte ? (pm ? '📲 PM ' : '🏦 Transf ') + parte : (pm ? '📲 PM Mercantil' : '🏦 Transf Mercantil');
+  return { action: 'http', label: label, url: urlPagarPm_(id, parte), method: 'GET', clear: false };
 }
 
 /** Bs a pagar: monto en ARS × tasa neta, en Bs enteros (igual que el monto del link de Binance). */
@@ -413,7 +425,10 @@ function pagoMovilDe_(id, parte) {
     monto = pa.ars;
     partes = r.partes.length;
   }
-  if (!esPagoMovil_(sug)) return { error: 'La cuenta del cliente no es un Pago Móvil', nombre: nombre, sug: sug };
+  if (!pagaMercantil_(sug && sug.cuenta)) {
+    return { error: sug && sug.cuenta ? 'Esa cuenta no la puedo pagar por Mercantil' : 'No tengo los datos de cuenta del cliente',
+             nombre: nombre, sug: sug };
+  }
   return { nombre: nombre, montoArs: monto, bs: montoBsPm_(monto), sug: sug, partes: partes };
 }
 
@@ -447,7 +462,7 @@ function pagarPmDesdeNtfy_(id, parte) {
     return 'ok';
   } catch (e) {
     logError_('NTFY_PM', id + ' | ' + (e.message || e));
-    avisarNtfy_('Error al armar el pago móvil', String(e.message || e).slice(0, 200), { prioridad: 4, tags: ['warning'] });
+    avisarNtfy_('Error al armar el pago por Mercantil', String(e.message || e).slice(0, 200), { prioridad: 4, tags: ['warning'] });
     return 'error';
   }
 }
@@ -467,8 +482,11 @@ function datosPagoMovil_(data) {
     var p = pagoMovilDe_(id, parte);
     if (p.error) return salida({ error: p.error });
     var c = p.sug.cuenta;
-    return salida({ ok: true, id: id, nombre: nombreTarjeta_(p.nombre), telefono: c.numero, partes: p.partes,
-                    cedula: String(c.cedula).replace(/\D/g, ''), banco: c.banco, monto: p.bs, fin: urlFin_(id) });
+    var d = { ok: true, id: id, nombre: nombreTarjeta_(p.nombre), tipo: c.tipo, partes: p.partes,
+              cedula: String(c.cedula).replace(/\D/g, ''), banco: c.banco, monto: p.bs, fin: urlFin_(id) };
+    if (c.tipo === 'PM') d.telefono = c.numero;
+    else { d.cuenta = c.numero; d.titular = c.titular || ''; }       // mercantil_transferencia.py
+    return salida(d);
   } catch (e) {
     logError_('PM_DATOS', e.message || e);
     return salida({ error: String(e.message || e) });

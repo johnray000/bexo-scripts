@@ -478,8 +478,9 @@ function htmlReparto_(id) {
     r.partes.map(function (p) {
       return '<div class="dt" style="display:block"><p style="margin:4px 0;font-size:20px"><b>' + p.n + ') ' +
         fmtEntero_(p.bs) + ' Bs</b> <span class="s">(' + fmtEntero_(p.ars) + ' ARS)</span></p>' + bloqueDatos_(lineasCuenta_(p.cuenta)) +
-        '<div class="row">' + (p.cuenta.tipo === 'PM'
-          ? '<button type="button" class="b bm" onclick="parte(this,' + p.n + ',\'mercantil\')">📲 Mercantil ' + p.n + '</button>' : '') +
+        '<div class="row">' + (pagaMercantil_(p.cuenta)
+          ? '<button type="button" class="b bm" onclick="parte(this,' + p.n + ',\'mercantil\')">' +
+            (p.cuenta.tipo === 'PM' ? '📲 PM ' : '🏦 Transf ') + p.n + '</button>' : '') +
         '<button type="button" class="b bn" onclick="parte(this,' + p.n + ',\'binance\')">✅ Binance ' + p.n + '</button></div>' +
         '</div>';
     }).join('') +

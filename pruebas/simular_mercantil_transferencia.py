@@ -270,8 +270,8 @@ def extra(nombre, ok, detalle=''):
 # --- reglas, sin teléfono ---
 extra('0105… es terceros Mercantil; otra cuenta, otros bancos', mt.tipo_de(CTA_MERC) == 'mercantil' and mt.tipo_de(CTA_OTRO) == 'otros')
 extra('la *1238 alcanza: no recarga', mt.planear({'*1238': 20000.0, '*0698': 1.0}, 15000) == (0, None))
-extra('no alcanza: recarga lo que falta + 1 %, redondeado a 100, desde la otra',
-      mt.planear({'*1238': 2000.0, '*0698': 90000.0}, 10000) == (8100, '*0698'), mt.planear({'*1238': 2000.0, '*0698': 90000.0}, 10000))
+extra('no alcanza: recarga lo que falta + 3 %, redondeado a 100, desde la otra',
+      mt.planear({'*1238': 2000.0, '*0698': 90000.0}, 10000) == (8300, '*0698'), mt.planear({'*1238': 2000.0, '*0698': 90000.0}, 10000))
 extra('con el margen no alcanza pero justo sí: recarga lo justo',
       mt.planear({'*1238': 2000.0, '*0698': 8000.0}, 10000) == (8000, '*0698'))
 for nom, args, esperado in (('entre las dos no alcanza', ({'*1238': 2000.0, '*0698': 5000.0}, 10000), 'No alcanza'),
@@ -301,7 +301,7 @@ caso('otros bancos: cuenta + cédula + nombre (con tildes)', 'ok 0062000555444',
      revisar=lambda f: f.hechas == [('otros', 10000.0, '*1238', CTA_OTRO)])
 caso('la *1238 no alcanza: primero recarga desde la otra y después transfiere', 'ok 0062000555444',
      saldos={'*0698': 90000.0, '*1238': 2000.0},
-     revisar=lambda f: f.hechas == [('propias', 8100.0, '*0698', '*1238'), ('mercantil', 10000.0, '*1238', CTA_MERC)])
+     revisar=lambda f: f.hechas == [('propias', 8300.0, '*0698', '*1238'), ('mercantil', 10000.0, '*1238', CTA_MERC)])
 caso('aunque la app ponga otra cuenta de origen, elige la *1238', 'ok', saldos={'*0698': 90000.0, '*1238': 20000.0},
      revisar=lambda f: f.hechas[-1][2] == '*1238')
 caso('entre las dos no alcanza: se frena sin tocar nada', 'No alcanza', saldos={'*1238': 2000.0, '*0698': 3000.0},

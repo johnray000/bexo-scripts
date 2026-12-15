@@ -93,6 +93,17 @@ ver('sin datos: avisa el motivo y no corre nada', len(corridas) == 1 and avisos 
 mercantil_pago.marcar_pagado('MOV-5', '123')
 esc.procesar({'message': 'mercantil MOV-5', 'time': ahora}, ahora)
 ver('ya pagado: no lo paga de nuevo', len(corridas) == 1 and avisos[-1][0] == 'Mercantil: ese ya lo pagaste', avisos[-1:])
+TRANSF = {'ok': True, 'tipo': 'TRANSF', 'cuenta': '01020000000000001234', 'cedula': '12345678', 'titular': 'Ana Pérez',
+          'banco': '0102', 'monto': 10000, 'fin': DATOS['fin']}
+pedir_viejo = pedir_falso
+pedir_falso = lambda mov: TRANSF if mov == 'MOV-T' else pedir_viejo(mov)
+esc.procesar({'message': 'mercantil MOV-T', 'time': ahora}, ahora)
+a = corridas[-1]
+ver('15/12: transferencia → mercantil_transferencia.py con cuenta, cédula, nombre, monto, --mov y --fin',
+    a[1].endswith('mercantil_transferencia.py') and a[a.index('--cuenta') + 1] == TRANSF['cuenta'] and
+    a[a.index('--nombre') + 1] == 'Ana Pérez' and a[a.index('--cedula') + 1] == '12345678' and
+    a[a.index('--monto') + 1] == '10000' and a[a.index('--mov') + 1] == 'MOV-T' and '--telefono' not in a, a)
+ver('pago móvil sigue yendo a mercantil_pago.py', corridas[0][1].endswith('mercantil_pago.py'))
 ver('mercantil viejo (3 min) → ignora', esc.procesar({'message': 'mercantil MOV-6', 'time': ahora - 180}, ahora) == 'viejo')
 anun = []
 esc.correr_anuncios = lambda: anun.append(1)

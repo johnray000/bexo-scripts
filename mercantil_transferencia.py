@@ -6,6 +6,7 @@
   python ~/bexo-scripts/mercantil_transferencia.py --propias --monto NNNN      (pasa Bs de la otra cuenta a la *1238)
   … y --ensayo en cualquiera: llega a "Verifica tu operación", revisa y se frena SIN tocar Aceptar
     (si la *1238 no alcanza, el ensayo es el de la recarga).
+Normalmente lo dispara el botón "🏦 Transf Mercantil" de la tarjeta (telefono/escuchar_ntfy.py le pasa los datos).
 
 Reglas (john, 15/12):
   - Para transferir solo sirve la cuenta que termina en 1238 (para Tpago cualquiera de las dos).
@@ -40,7 +41,7 @@ from mercantil_pago import Frenado, compacto, digitos, fmt, hay, nodo, tapar
 
 CUENTA_TRANSFERIR = '*1238'      # la única que deja transferir (john, 15/12)
 MERCANTIL = '0105'
-MARGEN_RECARGA = 0.01            # la recarga lleva 1 % de más y se redondea a 100 Bs (por si cobran comisión)
+MARGEN_RECARGA = 0.03            # la recarga lleva 3 % de más (john, 15/12) y se redondea a 100 Bs
 PAGADOS = mp.PAGADOS             # el mismo archivo: un comprobante pagado no se paga de nuevo, por Tpago ni acá
 
 # Palabras para reconocer cada cosa en pantalla (sin tildes ni mayúsculas). Primero lo grabado el 15/12; lo demás
@@ -462,7 +463,7 @@ def recargar(ns, recarga, desde, ensayo=False):
     return volver_al_resumen()
 
 
-def transferir(cuenta='', cedula='', nombre='', monto=0, tel=None, mov='', fin='', propias=False, ensayo=False):
+def transferir(cuenta='', cedula='', nombre='', monto=0, tel=None, mov='', fin='', propias=False, ensayo=False, partes=0):
     T = mp.T = tel or mp.Telefono()
     if propias:
         if not monto or monto <= 0:
@@ -504,8 +505,12 @@ def transferir(cuenta='', cedula='', nombre='', monto=0, tel=None, mov='', fin='
                  'tocá FIN.' % mp.ESPERA_LISTO_S, 4, mp.botones(mov, fin))
         return 'sin listo'
     mp.marcar_pagado(mov, ref)
-    T.avisar('Mercantil: transferencia hecha ✅', 'Bs %s a %s · ref %s' % (fmt(monto), a_quien, ref or '?'), 4,
-             mp.botones(mov, fin))
+    faltan = mp.faltan_partes(mov, partes)
+    cual = ' (pago %s de %s)' % (mov.split('#')[1], partes) if partes and '#' in mov else ''
+    # en un reparto, FIN recién cuando están todos (igual que en mercantil_pago.py)
+    T.avisar('Mercantil: transferencia hecha ✅' + cual, 'Bs %s a %s · ref %s%s' % (
+        fmt(monto), a_quien, ref or '?', '\nFalta el pago %s: tocalo en la tarjeta.' % ', '.join(map(str, faltan))
+        if faltan else ''), 4, mp.botones(mov, '' if faltan else fin))
     return 'ok ' + ref
 
 
@@ -519,17 +524,19 @@ def main():
     p.add_argument('--ensayo', action='store_true', help='llegar a Verifica y frenarse sin tocar Aceptar')
     p.add_argument('--mov', default='')
     p.add_argument('--fin', default='')
+    p.add_argument('--partes', default=0, type=int)
     a = p.parse_args()
     if mp.ya_pagado(a.mov):
         sys.exit('El comprobante %s ya está pagado (%s): no lo pago de nuevo.' % (a.mov, PAGADOS))
     try:
         print(transferir(a.cuenta, a.cedula, a.nombre, a.monto, mov=a.mov, fin=a.fin, propias=a.propias,
-                         ensayo=a.ensayo))
+                         ensayo=a.ensayo, partes=a.partes))
     except Frenado as e:
         print('Frenado:', e)
         try:
             titulo = 'Mercantil: ensayo listo 🧪' if str(e).startswith('Ensayo') else 'Mercantil: me frené ⚠️'
-            mp.T.avisar(titulo, tapar(e), 4, mp.botones(a.mov, a.fin))
+            # se frenó antes de tu huella: la transferencia no salió y se puede reintentar
+            mp.T.avisar(titulo, tapar(e), 4, mp.botones(a.mov, a.fin, reintentar=not str(e).startswith('Ensayo')))
         except Exception:  # noqa: BLE001
             pass
         sys.exit(1)
