@@ -3,10 +3,11 @@
 
   python3 pruebas/simular_mercantil_transferencia.py
 
-Grabado (textos y posiciones copiados, sin datos reales): el menú de Transferencias, "A mis cuentas" (formulario,
-Verifica, ¡Listo! sin huella), la primera hoja de "A otras cuentas Mercantil" (con la lista de beneficiarios que el
-volcado trae escondida) y el cartel "En este momento no podemos procesar tu operación" de "A otros bancos nacionales".
-INVENTADO: la segunda hoja de terceros, su Verifica y todo "A otros bancos". Cuentas, saldos, cédulas y nombres son
+Grabado (textos y posiciones copiados, sin datos reales; grabaciones mercantil_transf y mercantil_transf2): el menú,
+"A mis cuentas" (formulario, Verifica, ¡Listo! sin huella), "Selecciona el beneficiario" con "Agregar", la hoja del
+beneficiario (con nombre en otros bancos), la hoja del monto, el Verifica de terceros y de otros bancos, y el cartel
+"En este momento no podemos procesar tu operación". INVENTADO: lo que sale después de Aceptar en terceros y otros
+bancos (se simula como Tpago: Método de seguridad → huella → ¡Listo!). Cuentas, saldos, cédulas y nombres son
 inventados.
 """
 import os
@@ -34,10 +35,11 @@ CARTEL = 'En este momento no podemos procesar tu operación, por favor intenta m
 
 class Fake:
     def __init__(self, saldos=None, textos_menu=MENU, huella=True, verifica_cambia=None, sin_nombre=False,
-                 otros_no_abre=0, sin_hoja2=False):
+                 otros_no_abre=0, sin_hoja2=False, sin_agregar=False, nombre_banco=''):
         self.saldos = dict(saldos or {'*1238': 50000.0, '*0698': 90000.0})
         self.menu, self.huella, self.verifica_cambia, self.sin_nombre = textos_menu, huella, verifica_cambia, sin_nombre
         self.otros_no_abre, self.sin_hoja2 = otros_no_abre, sin_hoja2
+        self.sin_agregar, self.nombre_banco = sin_agregar, nombre_banco
         self.p, self.tipo, self.lista, self.foco, self.avisos, self.hechas = 'cerrada', None, None, None, [], []
         self.toco_aceptar, self.cartel = 0, None
         self.limpiar()
@@ -72,35 +74,45 @@ class Fake:
         if p == 'menu':
             return ([t(x, 467, 737 + 225 * i) for i, x in enumerate(self.menu)] +
                     [t('Límites diarios', 540, 1352, 'Button'), t('Transferencias', 540, 193)] + self.barra())
+        lista_benef = [t('Selecciona el beneficiario', 540, 441), t('Transferencias', 540, 193),
+                       t('Buscar...', 494, 670, 'EditText'), t('Fulano Inventado *2730', 512, 823),
+                       t('Mengana Inventada *0953', 512, 989)]
+        if p == 'lista_benef':                       # grabado: la lista guardada y "Agregar"
+            return lista_benef + ([] if self.sin_agregar else [t('Agregar', 780, 1872, 'Button')]) + self.barra()
         if p == 'benef':                             # grabado (con la lista escondida que trae el volcado)
-            ns = [t('Selecciona el beneficiario', 540, 441), t('Transferencias', 540, 193),
-                  t('Buscar...', 494, 670, 'EditText'), t('Fulano Inventado *2730', 512, 823),
-                  t('Nro. de cuenta o Tarjeta Efectivo', 543, 695), t(self.f['cuenta'], 543, 810, 'EditText'),
-                  t('Documento de identidad', 543, 989), t('V', 102, 1090), t(self.f['cedula'], 597, 1090, 'EditText')]
-            if self.tipo == 'otros' and not self.sin_nombre:            # INVENTADO
-                ns += [t('Nombre del beneficiario', 543, 1180), t(self.f['nombre'], 543, 1260, 'EditText')]
-            return ns + [t('Guardar beneficiario', 215, 1367), t('Continuar', 543, 1470, 'Button')] + self.barra()
+            ns = lista_benef + [t('Nro. de cuenta' + ('' if self.tipo == 'otros' else ' o Tarjeta Efectivo'), 543, 695),
+                                t(self.f['cuenta'], 543, 810, 'EditText'),
+                                t('Documento de identidad', 543, 989), t('V', 102, 1090),
+                                t(self.f['cedula'], 597, 1090, 'EditText')]
+            if self.tipo == 'otros' and not self.sin_nombre:
+                ns += [t('Nombre del beneficiario', 543, 1268), t(self.f['nombre'], 543, 1383, 'EditText')]
+            return ns + [t('Guardar beneficiario', 215, 1561), t('Continuar', 543, 1764, 'Button')] + self.barra()
         if p == 'form':
             if self.lista:
                 return [t(self.fila(k), 540, 1500 + 120 * i) for i, k in enumerate(self.saldos)]
-            ns = [t('A mis cuentas' if self.tipo == 'propias' else 'Transferir', 540, 441), t('Transferencias', 540, 193),
+            ns = [t({'propias': 'A mis cuentas', 'mercantil': 'A otras cuentas Mercantil',
+                     'otros': 'A otros bancos nacionales'}[self.tipo], 540, 441), t('Transferencias', 540, 193),
                   t('Transferir Bs.', 543, 695), t(self.f['monto'], 435, 792, 'EditText'),
-                  t('Saldo restante (Bs.):1,00', 435, 881), t('Calcular', 942, 872),
-                  t('Desde mi cuenta o tarjeta prepagada:', 543, 1084), t(self.fila(self.f['origen']), 516, 1200)]
+                  t('Saldo restante (Bs.):1,00', 435, 881), t('Calcular', 942, 872)]
             if self.tipo == 'propias':
-                ns += [t('A mi cuenta:', 543, 1394), t(self.fila(self.f['destino']), 516, 1510)]
-            return ns + [t('Transferir', 543, 1733, 'Button')] + self.barra()
+                ns += [t('Desde mi cuenta o tarjeta prepagada:', 543, 1084), t(self.fila(self.f['origen']), 516, 1200),
+                       t('A mi cuenta:', 543, 1394), t(self.fila(self.f['destino']), 516, 1510)]
+            else:
+                ns += [t('A:', 543, 1049), t(self.a_quien(), 543, 1123),
+                       t('Desde mi cuenta:', 543, 1084 + 116), t(self.fila(self.f['origen']), 516, 1200 + 116),
+                       t('Concepto (opcional)', 543, 1516), t('Ingresa...', 543, 1622, 'EditText')]
+            return ns + [t('Transferir', 543, 1837, 'Button')] + self.barra()
         if p == 'verifica':
             f = self.f
             ns = [t('Verifica tu operación', 540, 441), t('¿Transferir', 543, 626), t('Bs. ' + f['monto'], 543, 702)]
             if self.tipo == 'propias':                                  # grabado
-                ns.append(t('a mi Cta. Corriente %s?' % f['destino'], 543, 778))
-            else:                                                       # INVENTADO
-                ns += [t('a %s?' % f['cuenta'], 543, 778),
-                       t('V-' + '{:,}'.format(int(f['cedula'])).replace(',', '.'), 543, 820)]
-                if self.tipo == 'otros':
-                    ns.append(t(f['nombre'], 543, 840))
-            ns += [t('Desde mi cuenta o tarjeta prepagada:', 538, 869), t('Cta. Corriente ' + f['origen'], 538, 925)]
+                ns += [t('a mi Cta. Corriente %s?' % f['destino'], 543, 778),
+                       t('Desde mi cuenta o tarjeta prepagada:', 538, 869), t('Cta. Corriente ' + f['origen'], 538, 925)]
+            else:                                                       # grabado
+                ns += [t('a %s?' % self.a_quien(), 543, 778), t('Cuenta a debitar:', 538, 869),
+                       t('Cta. Corriente ' + f['origen'], 538, 925), t('Concepto:', 538, 1093),
+                       t('Transferencia a terceros Mercantil' if self.tipo == 'mercantil' else 'Transferencia a otro Banco',
+                         538, 1159)]
             if self.verifica_cambia:
                 ns = [n._replace(t=n.t.replace(*self.verifica_cambia)) for n in ns]
             return ns + [t('Cancelar', 289, 1197, 'Button'), t('Aceptar', 797, 1197, 'Button')] + self.barra()
@@ -117,6 +129,13 @@ class Fake:
                     t('Monto (Bs.):', 540, 765), t(self.f['monto'], 540, 817), t('Nro. de referencia:', 540, 868),
                     t('0062000555444', 540, 920)] + self.barra()
         return []
+
+    def a_quien(self):
+        """Como lo muestra Mercantil: "V12345678 *3333" (terceros) o "Ana María Pérez *6666 - Banco …" (otros)."""
+        f = self.f
+        if self.tipo == 'mercantil':
+            return 'V%s *%s' % (f['cedula'], f['cuenta'][-4:])
+        return '%s *%s - Banco De Venezuela S.a.c.a. Banco Universal' % (self.nombre_banco or f['nombre'], f['cuenta'][-4:])
 
     def acreditar(self):
         monto = mp.bs(self.f['monto'])
@@ -148,10 +167,12 @@ class Fake:
                 self.cartel = CARTEL
                 return
             self.limpiar()
-            self.p = 'form' if self.tipo == 'propias' else 'benef'
+            self.p = 'form' if self.tipo == 'propias' else 'lista_benef'
+        elif p == 'lista_benef' and tx == 'Agregar':
+            self.p = 'benef'
         elif p == 'benef':
             if hit.clase == 'EditText':
-                self.foco = {810: 'cuenta', 1090: 'cedula', 1260: 'nombre', 670: 'buscar'}[hit.y]
+                self.foco = {810: 'cuenta', 1090: 'cedula', 1383: 'nombre', 670: 'buscar'}[hit.y]
             elif tx == 'Continuar' and not self.sin_hoja2:
                 self.p = 'form'
         elif p == 'form':
@@ -159,8 +180,8 @@ class Fake:
                 self.f[self.lista] = tx.split()[2]
                 self.lista = None
             elif tx.startswith('Cta. Corriente'):
-                self.lista = 'origen' if hit.y == 1200 else 'destino'
-            elif hit.clase == 'EditText':
+                self.lista = 'origen' if hit.y in (1200, 1316) else 'destino'
+            elif hit.clase == 'EditText' and hit.y == 792:
                 self.foco = 'monto'
             elif tx == 'Transferir' and hit.clase == 'Button':
                 self.p = 'verifica'
@@ -303,8 +324,13 @@ f = caso('recarga entre propias: Aceptar sale sin huella y no pide "poné tu hue
 extra('avisos de la recarga', not any('recarga revisada' in a for a in f.avisos), [a[:50] for a in f.avisos])
 caso('otros bancos y el formulario no pide nombre: se frena', 'No encontré el campo nombre', cuenta=CTA_OTRO,
      nombre_tit=NOMBRE, sin_nombre=True)
+caso('terceros: sin "Agregar" en la lista de beneficiarios: se frena', 'no encontré "Agregar"', sin_agregar=True)
+caso('otros bancos: Verifica muestra el nombre guardado en el banco (otro nombre de pila): sigue', 'ok',
+     cuenta=CTA_OTRO, nombre_tit=NOMBRE, nombre_banco='Anita Perez')
+caso('otros bancos: Verifica muestra otra persona: se frena', 'no coincide: nombre', cuenta=CTA_OTRO,
+     nombre_tit=NOMBRE, nombre_banco='Pedro Gomez', revisar=lambda f: f.toco_aceptar == 0)
 caso('Verifica muestra otra cédula: se frena y dice NO toques Aceptar', 'NO toques Aceptar',
-     verifica_cambia=('12.345.678', '12.345.679'), revisar=lambda f: f.toco_aceptar == 0)
+     verifica_cambia=('V12345678', 'V12345679'), revisar=lambda f: f.toco_aceptar == 0)
 caso('no ponés la huella: avisa que no vio la transferencia exitosa', 'sin listo', huella=False)
 caso('recarga hecha pero sin tu huella en la transferencia: avisa sin listo', 'sin listo',
      saldos={'*1238': 2000.0, '*0698': 90000.0}, huella=False, revisar=lambda f: len(f.hechas) == 1)
