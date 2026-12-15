@@ -1,0 +1,462 @@
+#!/usr/bin/env python3
+"""Transferencias desde Mercantil Móvil Personas, por ADB, hasta tu huella (igual que mercantil_pago.py con Tpago).
+
+  python ~/bexo-scripts/mercantil_transferencia.py --cuenta 0105XXXXXXXXXXXXXXXX --cedula NNNNNNNN --monto NNNN
+  python ~/bexo-scripts/mercantil_transferencia.py --cuenta 0102XXXXXXXXXXXXXXXX --cedula NNNNNNNN --nombre "Ana Pérez" --monto NNNN
+  python ~/bexo-scripts/mercantil_transferencia.py --propias --monto NNNN      (pasa Bs de la otra cuenta a la *1238)
+  … y --ensayo en cualquiera: llega a "Verifica tu operación", revisa y se frena SIN tocar Aceptar
+    (si la *1238 no alcanza, el ensayo es el de la recarga).
+
+Reglas (john, 15/12):
+  - Para transferir solo sirve la cuenta que termina en 1238 (para Tpago cualquiera de las dos).
+  - Si la *1238 no alcanza, primero pasa lo que falta desde la otra cuenta ("entre cuentas propias", con tu huella)
+    y después hace la transferencia.
+  - Tres tipos: entre cuentas propias, terceros Mercantil (cuenta 0105…: cuenta + cédula) y otros bancos
+    (cualquier otra cuenta: cuenta + cédula + nombre). El tipo sale solo del número de cuenta.
+
+Qué hace: abre Mercantil (tu huella para entrar), lee los saldos en "Cuentas", decide si hace falta recargar la
+*1238, va a Transferencias → el tipo, llena el formulario releyendo cada campo, revisa "Verifica tu operación",
+toca Aceptar e "Identificación Biométrica" y la plata sale recién con TU huella.
+
+OJO: las pantallas de Transferencias todavía NO están grabadas (las de Tpago sí). Los campos se buscan por palabras
+("monto", "cuenta", "cédula", "nombre"…) y ante cualquier duda se frena y guarda la pantalla en Descargas
+(mercantil_*.xml/.png). Por eso conviene la primera vez con --ensayo.
+"""
+import argparse
+import math
+import re
+import sys
+import unicodedata
+
+import mercantil_pago as mp
+from mercantil_pago import Frenado, compacto, digitos, fmt, hay, nodo, tapar
+
+CUENTA_TRANSFERIR = '*1238'      # la única que deja transferir (john, 15/12)
+MERCANTIL = '0105'
+MARGEN_RECARGA = 0.01            # la recarga lleva 1 % de más y se redondea a 100 Bs (por si cobran comisión)
+PAGADOS = mp.PAGADOS             # el mismo archivo: un comprobante pagado no se paga de nuevo, por Tpago ni acá
+
+# Palabras para reconocer cada cosa en pantalla (sin tildes ni mayúsculas). NO GRABADO: ajustar con la grabación.
+OPCIONES = {
+    'propias': (('propias',), ('mis cuentas',), ('entre cuentas',)),
+    'mercantil': (('terceros', 'mercantil'), ('mismo banco',), ('otras cuentas mercantil',)),
+    'otros': (('otros bancos',), ('otro banco',), ('otras instituciones',)),
+}
+ROTULOS = {
+    'monto': ('monto', 'enviar bs', 'transferir bs', 'importe'),
+    'cuenta': ('cuenta destino', 'numero de cuenta', 'cuenta beneficiario', 'cuenta del beneficiario',
+               'cuenta a acreditar', 'nro. de cuenta'),
+    'cedula': ('documento de identidad', 'cedula', 'documento', 'identificacion'),
+    'nombre': ('nombre', 'beneficiario'),
+    'origen': ('desde mi cuenta', 'cuenta origen', 'cuenta a debitar', 'desde', 'origen'),
+    'destino_propia': ('hacia mi cuenta', 'cuenta destino', 'hacia', 'destino', 'a mi cuenta'),
+}
+EXITO = ('exitosa', 'exitoso', 'fue exitos', '¡listo!', 'listo!')
+
+
+# ---------- lo que se decide sin tocar el teléfono ----------
+def tipo_de(cuenta):
+    """'mercantil' si la cuenta es de Mercantil (0105…), 'otros' si no."""
+    return 'mercantil' if digitos(cuenta).startswith(MERCANTIL) else 'otros'
+
+
+def validar(cuenta, cedula, nombre, monto):
+    """Los datos que pide cada tipo. Devuelve (tipo, cuenta, cedula, nombre) limpios o se frena."""
+    cuenta, cedula, nombre = digitos(cuenta), digitos(cedula), re.sub(r'\s+', ' ', nombre or '').strip()
+    if len(cuenta) != 20 or not cuenta.startswith('01'):
+        raise Frenado('La cuenta tiene que tener 20 dígitos y empezar con 01 (llegó %s)' % tapar(cuenta or 'vacía'))
+    if not 6 <= len(cedula) <= 9:
+        raise Frenado('La cédula no parece una cédula (%s)' % tapar(cedula or 'vacía'))
+    if not monto or monto <= 0:
+        raise Frenado('Monto inválido: %s' % monto)
+    tipo = tipo_de(cuenta)
+    if tipo == 'otros' and len(nombre) < 3:
+        raise Frenado('Para otros bancos hace falta el nombre del titular')
+    return tipo, cuenta, cedula, (nombre if tipo == 'otros' else '')
+
+
+def redondear_recarga(falta):
+    return int(math.ceil(falta * (1 + MARGEN_RECARGA) / 100.0) * 100)
+
+
+def planear(saldos, monto):
+    """Con los saldos leídos ({'*1238': 5000.0, '*4321': 90000.0}): (recarga, desde). recarga = 0 si la *1238 alcanza.
+    Se frena si no está la *1238 o si entre las dos no alcanza."""
+    if CUENTA_TRANSFERIR not in saldos:
+        raise Frenado('No vi la cuenta %s entre tus cuentas (%s)' % (CUENTA_TRANSFERIR, ', '.join(saldos)))
+    tiene = saldos[CUENTA_TRANSFERIR]
+    if tiene >= monto:
+        return 0, None
+    otras = {k: v for k, v in saldos.items() if k != CUENTA_TRANSFERIR}
+    if not otras:
+        raise Frenado('La %s tiene Bs %s y hacen falta Bs %s, y no hay otra cuenta para recargarla'
+                      % (CUENTA_TRANSFERIR, fmt(tiene), fmt(monto)))
+    desde = max(otras, key=lambda k: otras[k])
+    recarga = redondear_recarga(monto - tiene)
+    if otras[desde] < recarga:
+        recarga = monto - tiene                      # sin el margen, si justo alcanza
+    if otras[desde] < recarga:
+        raise Frenado('No alcanza: hacen falta Bs %s y tenés %s' % (fmt(monto), ', '.join(
+            '%s Bs %s' % (k, fmt(v)) for k, v in saldos.items())))
+    return recarga, desde
+
+
+# ---------- pantallas (no grabadas: se busca por palabras y ante la duda se frena) ----------
+def contiene(n, palabras):
+    t = compacto(n.t)
+    return bool(t) and all(p in t for p in palabras)
+
+
+def opcion(ns, tipo):
+    for palabras in OPCIONES[tipo]:
+        c = [n for n in ns if n.clase != 'EditText' and contiene(n, palabras)]
+        if c:
+            return c[0]
+    return None
+
+
+def ir_a_transferencias(ns, tipo):
+    """Barra de abajo → "Transferencias" (grabado: está en la barra del Resumen) → la opción del tipo (no grabado)."""
+    tra = nodo(ns, 'Transferencias')
+    if not tra:
+        mp.frenar('No encontré "Transferencias" en la barra de abajo', 'transf_barra')
+    T = mp.T
+
+    def toca_tipo(v):
+        o = opcion(v, tipo)
+        if o:
+            T.tocar(o.x, o.y)
+
+    mp.paso(lambda v: T.tocar(tra.x, tra.y), lambda v: opcion(v, tipo) is not None, 'transf_menu',
+            'Toqué "Transferencias" y no encontré la opción de %s' % NOMBRE_TIPO[tipo],
+            antes=lambda v: nodo(v, 'Transferencias') is not None and opcion(v, tipo) is None)
+    con_campos = lambda v: any(n.clase == 'EditText' for n in v)
+    return mp.paso(toca_tipo, con_campos, 'transf_form', 'Toqué "%s" y no apareció el formulario' % NOMBRE_TIPO[tipo],
+                   antes=lambda v: opcion(v, tipo) is not None and not con_campos(v))
+
+NOMBRE_TIPO = {'propias': 'entre cuentas propias', 'mercantil': 'terceros Mercantil', 'otros': 'otros bancos'}
+
+
+def rotulo(ns, que):
+    """El rótulo de un campo (texto que no es EditText). Prueba las palabras en orden: la primera que aparece."""
+    for p in ROTULOS[que]:
+        c = [n for n in ns if n.clase != 'EditText' and compacto(n.t).rstrip(':').startswith(p)]
+        if c:
+            return c[0]
+    return None
+
+
+def campo_de(ns, que):
+    """El EditText del campo: el que está debajo de su rótulo, o el que muestra la pista ("Ingresa el monto…")."""
+    r = rotulo(ns, que)
+    if r:
+        c = [n for n in ns if n.clase == 'EditText' and 0 <= n.y - r.y < 220]
+        if c:
+            return min(c, key=lambda n: n.y - r.y)
+    for p in ROTULOS[que]:
+        c = [n for n in ns if n.clase == 'EditText' and p in compacto(n.t)]
+        if c:
+            return c[0]
+    return None
+
+
+def buscar_campo(ns, que):
+    c = campo_de(ns, que)
+    if not c:
+        mp.T.bajar()
+        ns = mp.T.pantalla()
+        c = campo_de(ns, que)
+    return c, ns
+
+
+def para_adb(texto):
+    """`adb shell input text` no escribe tildes ni ñ, y el espacio va como %s."""
+    t = unicodedata.normalize('NFD', texto)
+    return ''.join(c for c in t if unicodedata.category(c) != 'Mn' and ord(c) < 128).replace(' ', '%s')
+
+
+def escribir_campo(ns, que, valor, nombre_campo, comparar=digitos):
+    T = mp.T
+    T.ocultar_teclado()
+    c, ns = buscar_campo(ns, que)
+    if not c:
+        mp.frenar('No encontré el campo %s' % nombre_campo, 'transf_' + que)
+    T.tocar(c.x, c.y)
+    if comparar(c.t) and comparar(c.t) != comparar(valor):
+        T.borrar(max(24, len(c.t) + 4))
+    if comparar(c.t) != comparar(valor):
+        T.escribir(para_adb(valor))
+    T.esperar(mp.PAUSA)
+    ns = T.pantalla()
+    c = campo_de(ns, que)
+    if not c or comparar(c.t) != comparar(valor):
+        mp.frenar('El campo %s quedó "%s" y no %s' % (nombre_campo, tapar(c.t) if c else '?', tapar(valor)),
+                  'transf_' + que)
+    T.ocultar_teclado()
+    return ns
+
+
+def poner_monto(ns, monto):
+    """Si el campo arranca en 0,00 es tipo caja registradora (como en Tpago): se escribe en céntimos, de a un dígito.
+    Si no, se escribe el número entero. Se relee y, si no quedó igual, se frena (con plata no se reintenta)."""
+    T = mp.T
+    T.ocultar_teclado()
+    c, ns = buscar_campo(ns, 'monto')
+    if not c:
+        mp.frenar('No encontré el campo del monto', 'transf_monto')
+    T.tocar(c.x, c.y)
+    caja = mp.bs(c.t) is not None
+    if caja and mp.bs(c.t) != 0:
+        T.borrar(20)
+        T.esperar(mp.PAUSA)
+        c = campo_de(T.pantalla(), 'monto')
+        if not c or mp.bs(c.t) != 0:
+            mp.frenar('El monto no queda en 0,00 ("%s"): no escribo encima' % (c.t if c else '?'), 'transf_monto')
+    elif not caja and digitos(c.t):
+        mp.frenar('El campo del monto ya tenía "%s": no escribo encima' % c.t, 'transf_monto')
+    T.escribir_lento('%d' % round(monto * 100) if caja else '%d' % monto if monto == int(monto) else fmt(monto))
+    T.esperar(mp.PAUSA)
+    ns = T.pantalla()
+    c = campo_de(ns, 'monto')
+    leido = mp.bs(c.t) if c else None
+    if leido is None and c and digitos(c.t):
+        leido = float(digitos(c.t))
+    if leido is None or abs(leido - monto) >= 0.01:
+        mp.frenar('El monto quedó "%s" y no Bs %s. Revisalo a mano' % (c.t if c else '?', fmt(monto)), 'transf_monto')
+    T.ocultar_teclado()
+    return ns
+
+
+def elegir_cuenta_propia(ns, que, cuenta, nombre_campo):
+    """Toca el valor debajo del rótulo (cuenta de origen o destino), busca en la lista la fila con '*1238' y la toca."""
+    T = mp.T
+    r = rotulo(ns, que)
+    if not r:
+        T.bajar()
+        ns = T.pantalla()
+        r = rotulo(ns, que)
+    if not r:
+        mp.frenar('No encontré "%s"' % nombre_campo, 'transf_' + que)
+    valor = sorted([n for n in ns if 0 < n.y - r.y < 250 and n.clase != 'EditText' and n.t], key=lambda n: n.y)
+    if valor and cuenta in valor[0].t:
+        return ns
+    if not valor:
+        mp.frenar('No encontré el valor de "%s"' % nombre_campo, 'transf_' + que)
+    T.tocar(valor[0].x, valor[0].y)
+    T.esperar(mp.PAUSA)
+    lista = T.pantalla()
+    fila = [n for n in lista if cuenta in n.t and abs(n.y - valor[0].y) > 30]
+    if not fila:
+        mp.frenar('En la lista de %s no está %s' % (nombre_campo, cuenta), 'transf_' + que)
+    T.tocar(fila[0].x, fila[0].y)
+    T.esperar(mp.PAUSA)
+    ns = T.pantalla()
+    r = rotulo(ns, que)
+    valor = sorted([n for n in ns if r and 0 < n.y - r.y < 250 and n.clase != 'EditText' and n.t], key=lambda n: n.y)
+    if not valor or cuenta not in valor[0].t:
+        mp.frenar('Elegí %s en %s y no quedó' % (cuenta, nombre_campo), 'transf_' + que)
+    return ns
+
+
+def revisar(ns, monto, origen, cuenta='', cedula='', nombre='', destino=''):
+    """'Verifica tu operación': todo lo que se cargó tiene que estar. Devuelve lo que no coincide."""
+    txt = ' | '.join(n.t for n in ns)
+    fallas = []
+    if not any(mp.bs(n.t) is not None and abs(mp.bs(n.t) - monto) < 0.01 for n in ns):
+        fallas.append('monto')
+    if origen not in txt:
+        fallas.append('cuenta de origen')
+    if destino and destino not in txt:
+        fallas.append('cuenta destino')
+    # la cuenta del cliente: completa, o al menos los últimos 4 con el banco (si la app la muestra tapada)
+    if cuenta and cuenta not in digitos(txt) and not (cuenta[-4:] in txt and cuenta[:4] in txt):
+        fallas.append('cuenta')
+    if cedula and not any(digitos(n.t) == cedula for n in ns):
+        fallas.append('cédula')
+    if nombre and compacto(nombre) not in compacto(txt):
+        fallas.append('nombre')
+    return fallas
+
+
+def aceptar_y_pedir_huella():
+    """Igual que en Tpago: Aceptar → "Identificación Biométrica" (nunca otro método). La huella es tuya."""
+    T = mp.T
+    ns = T.pantalla()
+    ok = [n for n in ns if n.clase == 'Button' and compacto(n.t) == 'aceptar']
+    if not ok:
+        mp.frenar('No encontré el botón Aceptar', 'transf_verifica')
+    T.tocar(ok[0].x, ok[0].y)
+    ns = mp.esperar_pantalla(lambda v: hay(v, 'Método de seguridad') or exito(v) or
+                             any(h in n.t for n in v for h in mp.HUELLA_SISTEMA), mp.ESPERA_PASO_S)
+    if not ns:
+        mp.frenar('Toqué Aceptar y no apareció "Método de seguridad" ni la huella', 'transf_metodo')
+    if hay(ns, 'Método de seguridad'):
+        bio = nodo(ns, 'Identificación Biométrica')
+        if not bio:
+            mp.frenar('En "Método de seguridad" no está "Identificación Biométrica": elegí vos', 'transf_metodo')
+        T.tocar(bio.x, bio.y)
+
+
+def exito(ns):
+    return any(any(e in compacto(n.t) for e in EXITO) for n in ns)
+
+
+def esperar_listo():
+    """La referencia, '' si salió sin referencia visible, None si no vio el éxito, ('error', texto) si hubo error."""
+    ns = mp.esperar_pantalla(lambda v: exito(v) or mp.error_en(v), mp.ESPERA_LISTO_S, 3)
+    if not ns:
+        return None
+    if not exito(ns):
+        return ('error', mp.cerrar_error(ns))
+    for n in ns:
+        if 'referencia' in compacto(n.t):
+            if len(digitos(n.t)) >= 4:
+                return digitos(n.t)
+            abajo = sorted([o for o in ns if 0 < o.y - n.y < 80 and len(digitos(o.t)) >= 4], key=lambda o: o.y)
+            mismo = [o for o in ns if abs(o.y - n.y) < 30 and o.x > n.x and len(digitos(o.t)) >= 4]
+            if mismo or abajo:
+                return digitos((mismo or abajo)[0].t)
+    return ''
+
+
+def volver_al_resumen():
+    """Después de la recarga: botón de cierre del comprobante, o Atrás, hasta ver la barra con "Transferencias".
+    Si no vuelve, abre Mercantil de nuevo (y pide la huella otra vez)."""
+    T = mp.T
+    for _ in range(5):
+        ns = T.pantalla()
+        if nodo(ns, 'Transferencias') and nodo(ns, 'Resumen'):
+            if hay(ns, 'Resumen financiero'):
+                return ns
+            res = nodo(ns, 'Resumen')
+            T.tocar(res.x, res.y)
+            v = mp.esperar_pantalla(lambda x: hay(x, 'Resumen financiero'), mp.ESPERA_PASO_S)
+            if v:
+                return v
+        b = [n for n in ns if compacto(n.t) in ('finalizar', 'listo', 'ir al inicio', 'volver al inicio', 'cerrar',
+                                                 'salir', 'volver')]
+        if b:
+            T.tocar(b[0].x, b[0].y)
+        else:
+            T.atras()
+        T.esperar(1.5)
+    T.avisar('Mercantil', 'Recarga hecha. Abro Mercantil de nuevo para la transferencia: poné tu huella otra vez.')
+    return mp.entrar()
+
+
+def una_transferencia(ns, tipo, monto, origen, cuenta='', cedula='', nombre='', destino='', ensayo=False):
+    """Desde el Resumen: arma la transferencia hasta Verifica y (si no es ensayo) Aceptar + Identificación Biométrica.
+    Devuelve la pantalla de Verifica."""
+    ns = ir_a_transferencias(ns, tipo)
+    ns = poner_monto(ns, monto)
+    if tipo == 'propias':
+        ns = elegir_cuenta_propia(ns, 'origen', origen, 'la cuenta de origen')
+        ns = elegir_cuenta_propia(ns, 'destino_propia', destino, 'la cuenta destino')
+    else:
+        ns = elegir_cuenta_propia(ns, 'origen', origen, 'la cuenta de origen')
+        ns = escribir_campo(ns, 'cuenta', cuenta, 'número de cuenta')
+        ns = escribir_campo(ns, 'cedula', cedula, 'cédula')
+        if tipo == 'otros':
+            ns = escribir_campo(ns, 'nombre', nombre, 'nombre', comparar=compacto)
+    ns = mp.seguir(ns)
+    fallas = revisar(ns, monto, origen, cuenta, cedula, nombre, destino)
+    if fallas:
+        mp.frenar('En "Verifica tu operación" no coincide: %s. NO toques Aceptar' % ', '.join(fallas), 'transf_verifica')
+    if ensayo:
+        base = mp.T.guardar('ensayo_' + tipo)
+        raise Frenado('Ensayo: llegué a "Verifica tu operación" (%s) y todo coincide. No toqué Aceptar: '
+                      'cancelalo vos. Pantalla en Descargas/%s' % (NOMBRE_TIPO[tipo], base))
+    aceptar_y_pedir_huella()
+    return ns
+
+
+def recargar(ns, recarga, desde, ensayo=False):
+    """Pasa Bs de la otra cuenta a la *1238 y espera el éxito. Devuelve la pantalla del Resumen para seguir."""
+    T = mp.T
+    T.avisar('Mercantil: primero recargo la %s' % CUENTA_TRANSFERIR,
+             'Paso Bs %s desde %s (no alcanzaba para la transferencia).' % (fmt(recarga), desde), 3)
+    una_transferencia(ns, 'propias', recarga, desde, destino=CUENTA_TRANSFERIR, ensayo=ensayo)
+    T.avisar('Mercantil: recarga revisada ✅ · poné tu huella',
+             'Bs %s de %s a %s. Después sigo con la transferencia.' % (fmt(recarga), desde, CUENTA_TRANSFERIR), 5)
+    ref = esperar_listo()
+    if ref is None or isinstance(ref, tuple):
+        raise Frenado('La recarga de la %s no terminó bien (%s). Revisá en la app si salió; la transferencia no la '
+                      'hice' % (CUENTA_TRANSFERIR, tapar(ref[1]) if ref else 'no vi el éxito'))
+    return volver_al_resumen()
+
+
+def transferir(cuenta='', cedula='', nombre='', monto=0, tel=None, mov='', fin='', propias=False, ensayo=False):
+    T = mp.T = tel or mp.Telefono()
+    if propias:
+        if not monto or monto <= 0:
+            raise Frenado('Monto inválido: %s' % monto)
+        tipo = 'propias'
+    else:
+        tipo, cuenta, cedula, nombre = validar(cuenta, cedula, nombre, monto)
+    ns = mp.entrar()
+    saldos, ns = mp.leer_saldos(ns)
+    if propias:                                  # a mano: pasar Bs de la otra cuenta a la *1238
+        otras = {k: v for k, v in saldos.items() if k != CUENTA_TRANSFERIR}
+        if CUENTA_TRANSFERIR not in saldos or not otras:
+            raise Frenado('Para pasar entre tus cuentas necesito ver la %s y otra (vi: %s)'
+                          % (CUENTA_TRANSFERIR, ', '.join(saldos)))
+        desde = max(otras, key=lambda k: otras[k])
+        if otras[desde] < monto:
+            raise Frenado('La %s tiene Bs %s: no alcanza para Bs %s' % (desde, fmt(otras[desde]), fmt(monto)))
+        ns = recargar(ns, monto, desde, ensayo)
+        T.avisar('Mercantil: pasé Bs %s a la %s ✅' % (fmt(monto), CUENTA_TRANSFERIR), 'Desde %s.' % desde, 3)
+        return 'ok recarga'
+    recarga, desde = planear(saldos, monto)
+    if recarga:
+        ns = recargar(ns, recarga, desde, ensayo)
+        saldos, ns = mp.leer_saldos(ns)
+        if saldos.get(CUENTA_TRANSFERIR, 0) < monto:
+            raise Frenado('Después de la recarga la %s tiene Bs %s y hacen falta Bs %s'
+                          % (CUENTA_TRANSFERIR, fmt(saldos.get(CUENTA_TRANSFERIR, 0)), fmt(monto)))
+    una_transferencia(ns, tipo, monto, CUENTA_TRANSFERIR, cuenta, cedula, nombre, ensayo=ensayo)
+    a_quien = '%s …%s (%s)' % (NOMBRE_TIPO[tipo], cuenta[-4:], tapar(cedula))
+    T.avisar('Mercantil: transferencia revisada ✅ · poné tu huella', 'Bs %s a %s desde %s'
+             % (fmt(monto), a_quien, CUENTA_TRANSFERIR), 5)
+    ref = esperar_listo()
+    if isinstance(ref, tuple):
+        T.avisar('Mercantil mostró un error ⚠️', '"%s". Revisá en la app si salió; si salió, tocá FIN.'
+                 % tapar(ref[1]), 4, mp.botones(mov, fin))
+        return 'error después de la huella'
+    if ref is None:
+        T.avisar('Mercantil: no vi la transferencia exitosa', 'Pasaron %d s. Revisá en la app si salió; si salió, '
+                 'tocá FIN.' % mp.ESPERA_LISTO_S, 4, mp.botones(mov, fin))
+        return 'sin listo'
+    mp.marcar_pagado(mov, ref)
+    T.avisar('Mercantil: transferencia hecha ✅', 'Bs %s a %s · ref %s' % (fmt(monto), a_quien, ref or '?'), 4,
+             mp.botones(mov, fin))
+    return 'ok ' + ref
+
+
+def main():
+    p = argparse.ArgumentParser(description=__doc__.split('\n')[0])
+    p.add_argument('--cuenta', default='', help='20 dígitos; 0105… = terceros Mercantil, otra = otros bancos')
+    p.add_argument('--cedula', default='')
+    p.add_argument('--nombre', default='', help='solo para otros bancos')
+    p.add_argument('--monto', required=True, type=float, help='en Bs')
+    p.add_argument('--propias', action='store_true', help='pasar --monto de la otra cuenta a la *1238')
+    p.add_argument('--ensayo', action='store_true', help='llegar a Verifica y frenarse sin tocar Aceptar')
+    p.add_argument('--mov', default='')
+    p.add_argument('--fin', default='')
+    a = p.parse_args()
+    if mp.ya_pagado(a.mov):
+        sys.exit('El comprobante %s ya está pagado (%s): no lo pago de nuevo.' % (a.mov, PAGADOS))
+    try:
+        print(transferir(a.cuenta, a.cedula, a.nombre, a.monto, mov=a.mov, fin=a.fin, propias=a.propias,
+                         ensayo=a.ensayo))
+    except Frenado as e:
+        print('Frenado:', e)
+        try:
+            titulo = 'Mercantil: ensayo listo 🧪' if str(e).startswith('Ensayo') else 'Mercantil: me frené ⚠️'
+            mp.T.avisar(titulo, tapar(e), 4, mp.botones(a.mov, a.fin))
+        except Exception:  # noqa: BLE001
+            pass
+        sys.exit(1)
+
+
+if __name__ == '__main__':
+    main()
