@@ -4,7 +4,7 @@
 La app de Bybit a veces no muestra los reviews, así que cuando entra una orden la alarma (alerta_compras.py) pide los
 datos de la contraparte a la API P2P (/v5/p2p/user/order/personal/info, misma key de solo lectura) y deja una
 notificación aparte por ntfy (sin voz), de 2 líneas y con el botón 👎 VER NEGATIVOS (abre su perfil en la web de Bybit).
-Si no está ~/.bexo-ntfy, sale como notificación de Termux.
+Sin ~/.bexo-ntfy no sale nada (la ficha queda igual anotada y en ~/alerta.log).
 Semáforo:
   🔴 cuenta bloqueada, de menos de 30 días, o 3+ negativos que son más del 2 % de sus reviews
   🟡 algún negativo, menos de 90 % completadas en 30 días o menos de 20 órdenes en total
@@ -20,7 +20,6 @@ La API da solo los números de los reviews, no el texto: el texto se lee con el 
 import argparse
 import json
 import os
-import subprocess
 import sys
 import time
 
@@ -30,7 +29,6 @@ import bexo_ntfy  # noqa: E402
 MEMORIA = os.path.expanduser('~/.bybit_contrapartes.json')
 PERFIL = 'https://www.bybit.com/fiat/trade/otc/profile/%s/USDT/USD/item'
 DIA_S = 24 * 3600
-VER_NEGATIVOS = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'telefono', 'ver_negativos.sh')
 
 
 def _num(v, defecto=0.0):
@@ -166,18 +164,9 @@ def avisar(cfg, detalle, notificar=True, info=None):
         if link:
             print(time.strftime('%Y-%m-%d %H:%M'), 'ficha Bybit', f['apodo'], link, flush=True)
         # Por ntfy: su botón "view" abre el link desde la app ntfy, que Android sí deja abrir pantallas.
-        # Un botón de termux-notification corre en segundo plano y Android no lo deja abrir el navegador.
         acciones = [{'action': 'view', 'label': '👎 VER NEGATIVOS', 'url': link, 'clear': False}] if link else []
-        if bexo_ntfy.publicar(titulo(f), '\n'.join(lineas), prioridad=4, acciones=acciones, click=link, esperar=True):
-            notificar = False
-    if notificar:
-        cmd = ['termux-notification', '--id', 'ficha' + orden[-6:],
-               '--title', titulo(f),
-               '--content', '\n'.join(lineas), '--icon', 'person', '--priority', 'high']
-        if link:
-            abrir = 'sh %s %s' % (VER_NEGATIVOS, link)
-            cmd += ['--action', abrir, '--button1', '👎 VER NEGATIVOS', '--button1-action', abrir]
-        subprocess.run(cmd, check=False)
+        # Prioridad 3 (normal): la 4 de ntfy hace una vibración larga al final.
+        bexo_ntfy.publicar(titulo(f), '\n'.join(lineas), prioridad=3, acciones=acciones, click=link, esperar=True)
     registro = dict(conocido or {}, apodo=f['apodo'], negativos=f['negativos'], positivos=f['positivos'],
                     dias_cuenta=f['dias_cuenta'], visto=int(time.time()), mascara=detalle.get('targetUserMaskId') or '')
     registro['ordenes'] = sorted(set((conocido or {}).get('ordenes', [])) | {orden})[-50:]
