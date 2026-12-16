@@ -139,6 +139,7 @@ historial:
 | "Mejor para esta cuenta pana disculpa" + otra cuenta (Alex) | gana la nueva ("Disculpa la hora" no cuenta) |
 | vos: "Está bloqueada, que mande otra" | avisa "Pediste otra cuenta y todavía no llegó"; cuando llega, es esa |
 | "16mil para esa… / Los otros 80 mil para esta" (Gustavo), "60.000 a esta…" (Riki) | divide con el monto de antes de cada cuenta |
+| dos cuentas reenviadas una abajo de la otra, sin renglón en blanco, con "30.000 pesos a esta" / "20.000 pesos a esta" (Riki, 16/12) | separa las dos cuentas y divide 30 + 20 mil |
 | "…vas a pasar 9 mil / Lo demás a este último" (El Panita) | monto después de la cuenta; "lo demás" se lleva el resto |
 | "A esa 20$ … Y a esta los 10$" (Silvany) | en dólares: en proporción (2/3 y 1/3) |
 | "Son 50 mil… / Son 100 pesos…" con 150 mil de total (Alida) | "100" = 100 mil |
