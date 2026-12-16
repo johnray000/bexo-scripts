@@ -239,7 +239,8 @@ function piezasDeMensaje_(texto) {
     if (bloque.join('').trim()) {
       var partes = bloque.join('\n').split(/\n\s*\n/).map(leerDatosPago_).filter(Boolean);
       var una = leerDatosPago_(bloque.join('\n'));
-      var cuentas = partes.length >= 2 ? partes : una ? [una] : [];
+      var seguidas = cuentasSeguidas_(bloque);
+      var cuentas = partes.length >= 2 ? partes : seguidas.length >= 2 ? seguidas : una ? [una] : [];
       cuentas.forEach(function (c) { piezas.push({ k: 'A', cuenta: c }); });
       // "Y el resto a mi viejo" / "Ramón Ernesto por favor": el nombre llega en el renglón de abajo
       var ultima = piezas[piezas.length - 1];
@@ -264,6 +265,28 @@ function piezasDeMensaje_(texto) {
 }
 
 function esCuentaPieza_(x) { return x.k === 'A' || x.k === 'R'; }
+
+/**
+ * Dos cuentas pegadas sin renglón en blanco (16/12, Riki: mensajes reenviados uno abajo del otro):
+ * "0102 0412… 2558…" / "3106…" / "0424…" / "0102". Si el bloque tiene 2 o más teléfonos o cuentas, se van juntando
+ * renglones hasta completar una cuenta (teléfono o cuenta + cédula + banco) y se empieza la siguiente. Los renglones
+ * sin números que sobran al final van con la última. [] si no hay 2.
+ */
+function cuentasSeguidas_(lineas) {
+  var numeros = lineas.join('\n').match(/(?:\b0|\+\s?58)[-\s.(]*4(?:12|14|16|22|24|26)\)?(?:[-\s.]?\d){7}\b|\b0\d{3}(?:[-\s.]?\d){16}\b/g) || [];
+  if (numeros.length < 2) return [];
+  var r = [], grupo = [];
+  lineas.forEach(function (l) {
+    grupo.push(l);
+    var c = leerDatosPago_(grupo.join('\n'));
+    if (c) { r.push({ c: c, lineas: grupo }); grupo = []; }
+  });
+  if (r.length && grupo.length && !/\d/.test(grupo.join(''))) {     // un nombre al final: de la última
+    var u = r[r.length - 1], c = leerDatosPago_(u.lineas.concat(grupo).join('\n'));
+    if (c) u.c = c;
+  }
+  return r.length >= 2 ? r.map(function (x) { return x.c; }) : [];
+}
 
 /**
  * Reparte la conversación entre los comprobantes. fotos: { índice del evento → id del comprobante } (solo las fotos que

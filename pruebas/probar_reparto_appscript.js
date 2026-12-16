@@ -141,6 +141,21 @@ const desc = x => !x ? 'nada' : x.tipo === 'una' ? 'una ' + corta(x.cuenta) : x.
                    [['MOV-1', -19, 100000]]);
   ver('Riki: 60 + 20 + 20 mil', desc(R.res()['MOV-1']) === '60000→0102…2233 + 20000→0134…8877 + 20000→0105…4567', desc(R.res()['MOV-1']));
 }
+{ // Riki (16/12): reenvió dos cuentas pegadas sin renglón en blanco, cada una con su monto
+  const R = cargar([[-5, 'cl', 'Mano tengo q mandar 50\n30 a 1 \nY 20 a otra'], [-4, 'vos', 'Si dale está bien'],
+                    [-2, 'cl', FOTO + '\n30.000 pesos aesta\n0102 04141112233 11222333\n14555666\n04249998877\n0102\n20.000 pesos a esta', true]],
+                   [['MOV-1', -2, 50000]]);
+  ver('Riki: dos cuentas seguidas, 30 + 20 mil', desc(R.res()['MOV-1']) === '30000→0102…2233 + 20000→0102…8877', desc(R.res()['MOV-1']));
+  const W = cargar([[-2, 'cl', FOTO, true], [-2, 'cl', '0102 04141112233 11222333'], [-2, 'cl', '30.000 pesos aesta'],
+                    [-2, 'cl', '14555666\n04249998877\n0102'], [-2, 'cl', '20.000 pesos a esta']], [['MOV-1', -2, 50000]]);
+  ver('en el orden de WhatsApp (monto después de cada cuenta) da lo mismo', desc(W.res()['MOV-1']) === '30000→0102…2233 + 20000→0102…8877',
+      desc(W.res()['MOV-1']));
+  const { ctx } = R;
+  ver('una cuenta con nombre abajo sigue siendo una', ctx.cuentasSeguidas_(['0102 04141112233 11222333', 'Rómulo Olivo']).length === 0 &&
+      ctx.piezasDeMensaje_('Rómulo Olivo\n0134-04249998877\nCI : 14555666').filter(p => p.k === 'A').length === 1);
+  ver('dos seguidas con nombre al final: el nombre va con la segunda',
+      ctx.cuentasSeguidas_(['0102 04141112233 11222333', '0134 04249998877 14555666', 'Rómulo Olivo']).map(c => c.titular).join('|') === '|Rómulo Olivo');
+}
 { // El Panita: monto después de la cuenta y "lo demás"
   const R = cargar([[-20, 'cl', FOTO, true], [-19, 'cl', A], [-19, 'cl', 'A este pago móvil vas a pasar 9 mil bro'], [-18, 'cl', B],
                     [-18, 'cl', 'Lo demás a este último']], [['MOV-1', -20, 50000]]);
