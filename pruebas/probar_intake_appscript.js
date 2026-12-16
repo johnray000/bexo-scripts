@@ -59,6 +59,8 @@ for (const [t, esp] of unidad) {
 const a1 = G.aliasParaCobrar_(100000, CUENTAS), a2 = G.aliasParaCobrar_(300000, CUENTAS);
 if (a1.alias.length !== 1 || a1.mitad) { fallas++; console.log('✗ 100.000 debería ser un alias', JSON.stringify(a1)); }
 if (a2.alias.length !== 2 || !a2.mitad || a2.alias.some(x => /\.astro$/.test(x) === false && /\.naranja$/.test(x) === false)) { fallas++; console.log('✗ 300.000 debería ser mitad y mitad en APJ y NJ', JSON.stringify(a2)); }
+if (G.aliasParaCobrar_(100000, ['ARQJ', 'NJ']).alias[0] !== 'John.ray.arq') { fallas++; console.log('✗ ARQJ recomendada → John.ray.arq'); }
+if (G.aliasParaCobrar_(100000, ['BTJ', 'NJ']).alias[0] !== 'John.ray.bitso') { fallas++; console.log('✗ BTJ recomendada → John.ray.bitso'); }
 if (G.aliasParaCobrar_(100000, ['APB', 'NJ']).alias[0] !== 'John.ray.naranja') { fallas++; console.log('✗ APB pausada no se ofrece'); }
 console.log(`Unidades: ${unidad.length + 3} (fallas totales hasta acá: ${fallas})`);
 
