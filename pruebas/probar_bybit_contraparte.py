@@ -23,6 +23,7 @@ def ver(nombre, ok, detalle=''):
 comandos = []
 bc.subprocess.run = ac.subprocess.run = lambda cmd, **k: comandos.append(cmd)
 bc.MEMORIA = os.path.join(tempfile.mkdtemp(), 'mem.json')
+bc.bexo_ntfy.ARCHIVO_TEMA = '/no/existe'   # sin ntfy: notificación de Termux
 
 INFO = {'nickName': 'PepeUY', 'goodAppraiseCount': 340, 'badAppraiseCount': 2, 'goodAppraiseRate': '99.41',
         'accountCreateDays': 820, 'firstTradeDays': 400, 'recentFinishCount': 85, 'recentRate': 97,
@@ -93,6 +94,24 @@ for _ in range(4):
 ver('falla 3 veces y la deja', est.fallos_ficha.get('556') == 3 and '556' in est.fichas, est.fallos_ficha)
 ac.fichas_bybit({}, est, [])
 ver('orden terminada se olvida', not est.fichas and not est.fallos_ficha)
+
+# Con ntfy: va por ntfy con botón view y click al perfil, y no sale la de Termux
+import json  # noqa: E402
+tema = tempfile.NamedTemporaryFile('w', delete=False)
+tema.write('bexo-prueba')
+tema.close()
+bc.bexo_ntfy.ARCHIVO_TEMA = tema.name
+ntfy = []
+bc.bexo_ntfy.urllib.request.urlopen = lambda req, timeout=10: ntfy.append(json.loads(req.data)) or \
+    type('R', (), {'read': lambda self: b''})()
+comandos.clear()
+bc.avisar({}, dict(DET, id='1999000111222444'), info=INFO)
+m = ntfy[-1] if ntfy else {}
+ver('ficha por ntfy', m.get('title', '').startswith('🟡 PepeUY · 👎 2 negativos'), m.get('title'))
+ver('botón view VER NEGATIVOS', (m.get('actions') or [{}])[0].get('action') == 'view' and
+    m['actions'][0]['label'] == '👎 VER NEGATIVOS' and m['actions'][0]['url'] == bc.PERFIL % 'abc123', m.get('actions'))
+ver('tocar la notificación abre el perfil', m.get('click') == bc.PERFIL % 'abc123')
+ver('sin notificación de Termux ni voz', not any(c[0] in ('termux-notification', 'termux-tts-speak') for c in comandos), comandos)
 
 # Lista por consola
 bc.listar()

@@ -31,14 +31,16 @@ def _enviar(cuerpo):
         pass                               # un aviso que no llega no puede frenar el recorrido
 
 
-def publicar(titulo, texto, prioridad=3, tags=(), esperar=False, acciones=()):
+def publicar(titulo, texto, prioridad=3, tags=(), esperar=False, acciones=(), click=''):
     """Publica en el tema de ~/.bexo-ntfy. En un hilo aparte (no demora el recorrido); Python espera a que termine
     antes de salir, así el último aviso llega igual. esperar=True: lo manda antes de volver.
-    acciones: botones de ntfy (máximo 3), ver botones_orden()."""
+    acciones: botones de ntfy (máximo 3), ver botones_orden(). click: link que abre tocar la notificación."""
     t = tema()
     if not t:
         return False
     cuerpo = {'topic': t, 'title': titulo, 'message': texto, 'priority': prioridad, 'tags': list(tags)}
+    if click:
+        cuerpo['click'] = click
     if acciones:
         cuerpo['actions'] = list(acciones)[:3]
     if esperar:
