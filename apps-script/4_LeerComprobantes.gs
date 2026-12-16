@@ -360,6 +360,8 @@ var MAPA_CUENTAS = {
   'john.diba.uala':   'UD',
   'john.diba.brubank':   'BBD',
   'JOHN.RAY.G66':   'G66J',
+  'john.ray.arq':    'ARQJ',   // CVU 0000069705894233130563
+  'john.ray.bitso':  'BTJ',    // CVU 0000025300000025144158
 };
 
 // ---- cuenta supuesta: el comprobante dice "John Ray Angulo" pero no a qué cuenta ----
