@@ -141,6 +141,9 @@ function agregar_() {
   });
 
   if (!sh || sh.getLastRow() < 2) return r;
+  // En la planilla Cuenta y Moneda están en otro orden que en C: sin esto, si nadie leyó Movimientos antes
+  // (el intake, por ejemplo), no sumaba nada, todas las cuentas quedaban empatadas y salía siempre LJ.
+  if (typeof mapearColumnas_ === 'function') mapearColumnas_(sh);
 
   var data = sh.getRange(2, 1, sh.getLastRow() - 1, sh.getLastColumn()).getValues();
   // Comprobantes en Bs a tus cuentas de Venezuela: suman en la fila VES con su valor en pesos (columna ARS)
