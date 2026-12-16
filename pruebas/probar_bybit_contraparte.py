@@ -20,10 +20,17 @@ def ver(nombre, ok, detalle=''):
     print('%s %s%s' % ('BIEN' if ok else 'MAL ', nombre, ' · ' + str(detalle) if detalle else ''))
 
 
+import json  # noqa: E402
 comandos = []
-bc.subprocess.run = ac.subprocess.run = lambda cmd, **k: comandos.append(cmd)
+ac.subprocess.run = lambda cmd, **k: comandos.append(cmd)
 bc.MEMORIA = os.path.join(tempfile.mkdtemp(), 'mem.json')
-bc.bexo_ntfy.ARCHIVO_TEMA = '/no/existe'   # sin ntfy: notificación de Termux
+tema = tempfile.NamedTemporaryFile('w', delete=False)
+tema.write('bexo-prueba')
+tema.close()
+bc.bexo_ntfy.ARCHIVO_TEMA = tema.name
+ntfy = []
+bc.bexo_ntfy.urllib.request.urlopen = lambda req, timeout=10: ntfy.append(json.loads(req.data)) or \
+    type('R', (), {'read': lambda self: b''})()
 
 INFO = {'nickName': 'PepeUY', 'goodAppraiseCount': 340, 'badAppraiseCount': 2, 'goodAppraiseRate': '99.41',
         'accountCreateDays': 820, 'firstTradeDays': 400, 'recentFinishCount': 85, 'recentRate': 97,
@@ -44,24 +51,27 @@ ver('2 años', bc.antiguedad(820) == '2 años', bc.antiguedad(820))
 
 # Primera orden: notificación con botón al perfil, sin voz (amarillo)
 f, lineas = bc.avisar({}, DET, info=INFO)
-noti = comandos[-1]
-ver('notificación con título', noti[0] == 'termux-notification' and '🟡 PepeUY · 👎 2 negativos' in noti, noti[4])
+m = ntfy[-1] if ntfy else {}
+ver('ficha por ntfy', m.get('title', '').startswith('🟡 PepeUY · 👎 2 negativos'), m.get('title'))
 ver('dice primera vez', 'Primera vez con vos' in lineas)
 ver('solo 2 líneas', len(lineas) == 2, lineas)
-ver('botón VER NEGATIVOS con el link', '👎 VER NEGATIVOS' in noti and 'sh %s %s' % (bc.VER_NEGATIVOS, bc.PERFIL % 'abc123') in noti)
-ver('cero voz', not any(c[0] == 'termux-tts-speak' for c in comandos))
+ver('botón view VER NEGATIVOS', (m.get('actions') or [{}])[0].get('action') == 'view' and
+    m['actions'][0]['label'] == '👎 VER NEGATIVOS' and m['actions'][0]['url'] == bc.PERFIL % 'abc123', m.get('actions'))
+ver('tocar la notificación abre el perfil', m.get('click') == bc.PERFIL % 'abc123')
+ver('prioridad normal (sin vibración larga)', m.get('priority') == 3, m.get('priority'))
+ver('sin Termux ni voz', not comandos, comandos)
 ver('quedó anotada', bc.ya_mostrada(DET))
-print('   ' + noti[4] + '\n   ' + noti[6].replace('\n', '\n   '))
+print('   ' + m['title'] + '\n   ' + m['message'].replace('\n', '\n   '))
 
 # Segunda orden, le subieron los negativos a 5: rojo, habla y avisa el aumento
 comandos.clear()
 det2 = dict(DET, id='1999000111222999')
 f, lineas = bc.avisar({}, det2, info=dict(INFO, badAppraiseCount=5, goodAppraiseCount=200))
-ver('rojo tampoco habla', not any(c[0] == 'termux-tts-speak' for c in comandos))
-ver('rojo en el título', comandos[-1][4].startswith('🔴 PepeUY · 👎 5 negativos'), comandos[-1][4])
+ver('rojo tampoco habla', not comandos)
+ver('rojo en el título', ntfy[-1]['title'].startswith('🔴 PepeUY · 👎 5 negativos'), ntfy[-1]['title'])
 ver('avisa +3 negativos', any('+3 negativos nuevos' in l for l in lineas), lineas)
 ver('cuenta 1 vez antes', lineas[1].startswith('1 vez con vos'), lineas)
-print('   ' + comandos[-1][4] + '\n   ' + comandos[-1][6].replace('\n', '\n   '))
+print('   ' + ntfy[-1]['title'] + '\n   ' + ntfy[-1]['message'].replace('\n', '\n   '))
 ver('cuenta nueva: motivo en el título', bc.titulo(bc.ficha(dict(INFO, badAppraiseCount=0, accountCreateDays=10))) ==
     '🔴 PepeUY · 👎 0 negativos · cuenta de 10 días')
 ver('la memoria tiene las 2 órdenes', len(bc.leer_memoria()['777']['ordenes']) == 2)
@@ -94,24 +104,6 @@ for _ in range(4):
 ver('falla 3 veces y la deja', est.fallos_ficha.get('556') == 3 and '556' in est.fichas, est.fallos_ficha)
 ac.fichas_bybit({}, est, [])
 ver('orden terminada se olvida', not est.fichas and not est.fallos_ficha)
-
-# Con ntfy: va por ntfy con botón view y click al perfil, y no sale la de Termux
-import json  # noqa: E402
-tema = tempfile.NamedTemporaryFile('w', delete=False)
-tema.write('bexo-prueba')
-tema.close()
-bc.bexo_ntfy.ARCHIVO_TEMA = tema.name
-ntfy = []
-bc.bexo_ntfy.urllib.request.urlopen = lambda req, timeout=10: ntfy.append(json.loads(req.data)) or \
-    type('R', (), {'read': lambda self: b''})()
-comandos.clear()
-bc.avisar({}, dict(DET, id='1999000111222444'), info=INFO)
-m = ntfy[-1] if ntfy else {}
-ver('ficha por ntfy', m.get('title', '').startswith('🟡 PepeUY · 👎 2 negativos'), m.get('title'))
-ver('botón view VER NEGATIVOS', (m.get('actions') or [{}])[0].get('action') == 'view' and
-    m['actions'][0]['label'] == '👎 VER NEGATIVOS' and m['actions'][0]['url'] == bc.PERFIL % 'abc123', m.get('actions'))
-ver('tocar la notificación abre el perfil', m.get('click') == bc.PERFIL % 'abc123')
-ver('sin notificación de Termux ni voz', not any(c[0] in ('termux-notification', 'termux-tts-speak') for c in comandos), comandos)
 
 # Lista por consola
 bc.listar()
