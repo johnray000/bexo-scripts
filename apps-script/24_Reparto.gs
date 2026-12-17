@@ -65,7 +65,7 @@ function esMitad_(t) { return /\bmitad\b|partes iguales|cada un[oa]\b/.test(sinT
  */
 function esCorreccion_(t, tuyo) {
   var l = sinTildes_(String(t || '')).toLowerCase();
-  if (tuyo) return /bloquead|que mande otra|mandame otra|pasame otra|otra cuenta|numeros? de cuenta|no (me )?(deja|acepta) (enviar|pasar|transferir)|limite/.test(l);
+  if (tuyo) return /bloquead|que mande otra|mandame otra|pasame otra|otra cuenta|numeros? de cuenta|no (me )?(deja|acepta) (enviar|pasar|transferir)|limite|da error|dan error|(datos|cuenta|numero) (esta|estan) mal|datos errad|rechaz/.test(l);
   return /\bmejor\b.*\b(a|para|en|esta|este|esa|ese)\b|\ben vez de\b|equivoqu|\bcorrijo\b|\bno,? (a )?esa\b|\b(otra|esta otra) cuenta\b|\bcambi(a|ala|alo|o) (la|de) cuenta\b/.test(l);
 }
 
@@ -99,6 +99,8 @@ function referenciaDe_(linea) {
   if (/\b(a|para|pa|en)\s+mi\s+(cuenta|nombre)\b|\bla mia\b|\bla de siempre\b|\bmisma cuenta\b|\bmis datos\b/.test(l)) return { propia: true };
   var m = l.match(new RegExp('\\b(?:a|al|para|pa|de)\\s+(?:mi|su)\\s+(' + PARENTESCOS.join('|') + ')\\b'));
   if (!m) return null;
+  // "envíame el comprobante para avisarle a mi hermana" (17/12, Gudy): a quién avisarle, no a quién mandarle
+  if (/\b(avisa|dec|cont|mostra|ensena|reenvia)(r|rle|rles|le)?\b|\bcomprobante\b|\bcapture?\b/.test(l.slice(0, m.index))) return null;
   return { quien: m[1], nombre: palabrasNombre_(l.slice(m.index + m[0].length)) };
 }
 
@@ -447,7 +449,7 @@ function analizarEventos_(eventos, fotos, montos, tasa, buscar) {
     piezas.forEach(function (x, i) {
       if (x.k !== 'F') return;
       for (var j = i + 1; j < piezas.length; j++) {
-        if (piezas[j].k === 'M') return;
+        if (piezas[j].k === 'M' || piezas[j].k === 'C') return;   // después de una corrección ya es otra cuenta
         if (piezas[j].k === 'A' && !piezas[j].nombrada) { x.k = 'A'; x.cuenta = piezas[j].cuenta; piezas.splice(j, 1); faltan.splice(faltan.indexOf(x.ref), 1); return; }
       }
     });
@@ -605,8 +607,9 @@ function revisarOperacionesDe_(tel) {
     guardarOp_(c.id, x, false);
     guardarCuentasDe_(c.nombre, x);
     if (props.getProperty('CTA_ELEGIDA_' + c.id)) return;      // elegiste la cuenta en la página: la tarjeta no cambia
-    // la tarjeta otra vez solo si cambia lo que ya mostraba (si recién ahora llegó la cuenta y es una sola, no hace falta)
-    if (!antes && x.tipo === 'una') return;
+    // la tarjeta otra vez solo si cambia lo que ya mostraba. Si recién ahora llegó la cuenta y es una sola, hace falta
+    // solo si la tarjeta ya salió (17/12, Klei: la cuenta llegó un minuto después y la tarjeta quedó sin ella)
+    if (!antes && x.tipo === 'una' && !CacheService.getScriptCache().get('TARJETA_' + c.id)) return;
     avisarComprobanteNtfy_(c, tasaNetaActual_(), false);
     reenviadas++;
   });

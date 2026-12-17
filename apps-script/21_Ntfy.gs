@@ -197,6 +197,7 @@ function finDesdeNtfy_(id) {
  */
 function avisarComprobanteNtfy_(n, tasa, prueba) {
   if (!ntfyActivo_() || !n || !n.id) return false;
+  if (!prueba) CacheService.getScriptCache().put('TARJETA_' + n.id, '1', 21600);   // 24_Reparto.gs: ya salió, reenviar si llega la cuenta
   var titulo = (prueba ? 'PRUEBA · ' : '') + nombreTarjeta_(n.nombre) + ' · ' + fmtEntero_(n.monto) + ' ARS → ' +
                fmtEntero_(bsAEnviar_(n.monto, tasa)) + ' Bs';
   var conf = Number(n.confianza);

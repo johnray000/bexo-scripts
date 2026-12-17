@@ -141,6 +141,22 @@ const desc = x => !x ? 'nada' : x.tipo === 'una' ? 'una ' + corta(x.cuenta) : x.
                    [['MOV-1', -19, 100000]]);
   ver('Riki: 60 + 20 + 20 mil', desc(R.res()['MOV-1']) === '60000→0102…2233 + 20000→0134…8877 + 20000→0105…4567', desc(R.res()['MOV-1']));
 }
+{ // Klei (17/12): la tarjeta salió y la cuenta llegó un minuto después → se reenvía con la cuenta
+  const R = cargar([[-3, 'cl', FOTO + '\nBuen diaaaa', true]], [['MOV-K', -3, 50000]]);
+  R.ctx.avisarComprobanteNtfy_(R.ctx.comprobantesDe_(TEL)[0], 0.565, false);
+  R.agregar(0, 'cl', 'Te paso por acá\nBanco De Venezuela \nC.I: 3713650\nNombre: Héctor Rivas\nNúmero de cuenta: 01020234570100011101');
+  ver('Klei: la cuenta llega después de la tarjeta → la reenvía', R.ctx.revisarOperacionesDe_(TEL) === 1 && R.tarjetas().length === 2 &&
+      /Transf Venezuela …1101/.test(R.tarjetas()[1].message), R.tarjetas().length + ' tarjetas');
+  const S = cargar([[-3, 'cl', FOTO, true], [-2, 'cl', A]], [['MOV-K', -3, 50000]]);
+  ver('si la cuenta llega antes de la tarjeta, no hay nada que reenviar', S.ctx.revisarOperacionesDe_(TEL) === 0 && S.tarjetas().length === 0);
+}
+{ // Gudy (17/12): "Bancaamiga", "envíame el comprobante para avisarle a mi hermana" y "Da error esos datos" → la nueva
+  const R = cargar([[-5, 'cl', 'Pago móvil:\n04141112233\n11222333\nBancaamiga\n' + FOTO + '\nListo, envíame el comprobante cuando esté para avisarle a mi hermana, please', true],
+                    [-3, 'vos', '[foto]', true], [-3, 'vos', 'Da error esos datos'], [0, 'cl', 'Pago móvil:\n04141112233\n11222334\nBancaamiga']],
+                   [['MOV-G', -5, 134000]]);
+  const x = R.res()['MOV-G'];
+  ver('Gudy: corrigió la cédula después de "Da error" → una, la nueva', desc(x) === 'una 0172…2233' && x.cuenta.cedula === 'V11222334', JSON.stringify(x));
+}
 { // Riki (16/12): reenvió dos cuentas pegadas sin renglón en blanco, cada una con su monto
   const R = cargar([[-5, 'cl', 'Mano tengo q mandar 50\n30 a 1 \nY 20 a otra'], [-4, 'vos', 'Si dale está bien'],
                     [-2, 'cl', FOTO + '\n30.000 pesos aesta\n0102 04141112233 11222333\n14555666\n04249998877\n0102\n20.000 pesos a esta', true]],
