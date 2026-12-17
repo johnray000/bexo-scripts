@@ -33,6 +33,9 @@ var PRE_MAX_INTENTOS = 3;
 var PRE_APROBADA = 'APROBADA';
 var MAX_PREORDENES_POR_VUELTA = 5;
 
+// 16/12: la pre-orden en ARS llega solo como tarjeta de ntfy (tocándola se abre la página). true = también por WhatsApp.
+var PREORDEN_POR_WHATSAPP = false;
+
 function preOrdenActiva_() {
   return propsBot_().getProperty(PROP_PREORDEN) === 'SI';
 }
@@ -195,11 +198,17 @@ function enviarPreOrdenes(siempre) {
       if (n.ves) {
         ok = whatsAppConfirmado_(mensajePreOrdenVes_(n));   // sin anuncio ni datos
       } else {
-        var msj = mensajePreOrden_(n, tasa, agenda);
-        ok = whatsAppConfirmado_(msj.orden);
-        if (ok && msj.datos) whatsAppConfirmado_(msj.datos);
-        // ntfy: la tarjeta del comprobante con "✅ Armar en Binance" (21_Ntfy.gs); sin ntfy, el link solo por WhatsApp
-        if (ok && !avisarComprobanteNtfy_(n, tasa)) avisarPreOrdenTelefono_(msj.orden);
+        // 16/12: la pre-orden en ARS ya no va por WhatsApp: llega la tarjeta de ntfy y tocándola se abre la página.
+        // Si ntfy no está configurado, o PREORDEN_POR_WHATSAPP = true, va por WhatsApp como antes.
+        if (PREORDEN_POR_WHATSAPP || !ntfyActivo_()) {
+          var msj = mensajePreOrden_(n, tasa, agenda);
+          ok = whatsAppConfirmado_(msj.orden);
+          if (ok && msj.datos) whatsAppConfirmado_(msj.datos);
+          // ntfy: la tarjeta del comprobante con "✅ Armar en Binance" (21_Ntfy.gs); sin ntfy, el link solo por WhatsApp
+          if (ok && !avisarComprobanteNtfy_(n, tasa)) avisarPreOrdenTelefono_(msj.orden);
+        } else {
+          ok = avisarComprobanteNtfy_(n, tasa);         // si ntfy no la acepta, queda ENVIANDO y se reintenta
+        }
       }
       if (ok) marcarEnviada_(n.id);   // si no, queda ENVIANDO y se reintenta sola
     } catch (e) {
@@ -286,7 +295,7 @@ function mensajePreOrden_(n, tasa, agenda) {
   var sug = cuentaSugerida_(n.nombre, ctas);   // la que mandó ahora, la que nombró en el chat o la de siempre
   var cuenta = sug.cuenta;
   var lineas = [
-    '*' + n.nombre + '* · Enviar *' + fmtM_(n.monto * tasa, 0, true) + ' Bs*',
+    '*' + n.nombre + '* · Enviar *' + fmtM_(bsAEnviar_(n.monto, tasa), 0, true) + ' Bs*',
     'recibido ' + fmtM_(n.monto, 0) + ' ARS × ' + fmtM_(tasa, 3) + ' · ' + (n.cuenta || '?'),
     ''
   ];
@@ -454,7 +463,7 @@ function paginaPreOrden_(p) {
 
   var enviar =
     '<div class="c out"><p class="t">ENVIAR EN VES</p>' +
-    '<div class="bs"><span id="bs">' + fmtN_(monto * tasa, 0) + '</span> <small>Bs</small></div>' +
+    '<div class="bs"><span id="bs">' + fmtN_(bsAEnviar_(monto, tasa), 0) + '</span> <small>Bs</small></div>' +
     '<p class="calc" id="calc">= ' + fmtN_(monto, 0) + ' ARS × ' + fmtN_(tasa, 3) + '</p>' +
     '<div id="pend"' + (aprobada ? ' style="display:none"' : '') + '>' + pend.join('') + '</div>' +
     '<div id="conf"' + (aprobada ? '' : ' style="display:none"') + '>' + conf + '</div></div>';
@@ -486,7 +495,7 @@ function paginaPreOrden_(p) {
     '<script>var t=' + tasa + ',tt=' + JSON.stringify(fmtN_(tasa, 3)) + ',K=' + k + ',MOV=' + mov + ',A=' + aprobada + ';' +
     'function $(i){return document.getElementById(i);}var m=$("m");' +
     'function f(n){return Math.round(n).toLocaleString("es-AR");}' +
-    'm.oninput=function(){var v=Number(m.value)||0;$("mv").textContent=f(v);$("calc").textContent="= "+f(v)+" ARS × "+tt;$("bs").textContent=f(v*t);};' +
+    'm.oninput=function(){var v=Number(m.value)||0;$("mv").textContent=f(v);$("calc").textContent="= "+f(v)+" ARS × "+tt;$("bs").textContent=f(v>0?Math.ceil(Math.round(v*t*100)/10000)*100:0);};' +
     'function sel(){return A?["",""]:[(document.querySelector("input[name=cta]:checked")||{}).value||"",($("tx")||{}).value||""];}' +
     // 24_Reparto.gs: botones de cada pago y "No dividir"
     'function parte(b,n,acc){$("rp").textContent="...";run(b,"parteWeb",[K,MOV,n,acc],function(x){msg("");' +
