@@ -328,19 +328,19 @@ function dashboardP2P_(vivos, okxVivos, radarBybit, radarBitget) {
         var n = Math.min(a.precio + paso, techo);
         if (n > a.precio + 0.004) {
           r = { accion: 'Subir', nuevo: n, porque: pendiente > DASH_LIMITE_PENDIENTE
-            ? 'Debés ' + pendTxt + ' USDT (más de ' + DASH_LIMITE_PENDIENTE + '). Techo ' + dashTxt_(techo) + '.'
-            : 'Sin órdenes ' + dashHace_(min) + ' en hora de movimiento. Techo ' + dashTxt_(techo) + '.' };
+            ? ''   // lo que debés y el techo van una sola vez, arriba de la tabla
+            : 'Sin órdenes ' + dashHace_(min) + ' en hora de movimiento.' };
         } else {
           r.porque = 'Ya estás en el techo (' + dashTxt_(techo) + '): subir más no deja margen.';
         }
       } else if (pendiente < DASH_PENDIENTE_BAJO) {
         r = { accion: 'Bajar', nuevo: a.precio - 0.10, porque: 'Ya casi no debés USDT: podés comprar más barato.' };
       } else {
-        r.porque = 'Va entrando. Debés ' + pendTxt + ' USDT, dentro de lo normal.';
+        r.porque = 'Va entrando.';
       }
     } else {
       if (pendiente > DASH_LIMITE_PENDIENTE) {
-        r.porque = 'No bajes: debés ' + pendTxt + ' USDT y te llenarías de UYU sin recomprar.';
+        r.porque = '';   // "no bajes la venta" va arriba de la tabla
       } else if (pendiente < DASH_PENDIENTE_BAJO && quieto) {
         var nv = Math.max(a.precio - 0.05, piso);
         if (nv < a.precio - 0.004) r = { accion: 'Bajar', nuevo: nv, porque: 'Sin ventas ' + dashHace_(min) + ' y debés poco. Piso ' + dashTxt_(piso) + '.' };
@@ -367,7 +367,7 @@ function dashboardP2P_(vivos, okxVivos, radarBybit, radarBitget) {
     var min = ult && ult.f >= hace7 ? Math.round((ahora - ult.f) / 60000) : null;
     otras[k] = 1;
     var r = { ex: ex, tipo: tipo, cripto: cripto, fiat: fiat, precio: dashR_(+precio), accion: 'Info', nuevo: null,
-      porque: 'Activo. ' + (fiat === 'UYU' ? 'En ' + cripto : 'En ' + fiat) + ' no te sugiero precio: la cuenta de lo que debés es de USDT en UYU.',
+      porque: '',
       minUltima: min, hoy: 0, vivo: true, fuente: 'anuncio', estado: 'activo', estadoHace: Math.round(hace * 10) / 10 };
     Object.keys(extra || {}).forEach(function (c) { r[c] = extra[c]; });
     anuncios.push(r);
@@ -654,6 +654,7 @@ function dashOkxNeto_(ords, ahora, zona) {
     var venta = suma(uyu, 'Venta'), compra = suma(uyu, 'Compra'), dif = venta - compra;
     var quedan = uyu.filter(function (o) { return o.f >= en7; });
     var dif7 = suma(quedan, 'Venta') - suma(quedan, 'Compra');
+    var hace7 = new Date(ahora.getTime() - 7 * 864e5), semana = uyu.filter(function (o) { return o.f >= hace7; });
     var meta = DASH_OKX_NETO_META;
     return {
       venta: dashR_(venta), compra: dashR_(compra), neto: dashR_(Math.abs(dif)), meta: meta,
@@ -661,6 +662,10 @@ function dashOkxNeto_(ords, ahora, zona) {
       vender: dashR_(Math.max(0, meta - dif)), comprar: dashR_(Math.max(0, meta + dif)),
       // Si no operás en OKX UYU, en 7 días salen de la cuenta las órdenes de hace 6 meses y quedás en esto.
       neto7: dashR_(Math.abs(dif7)),
+      // Lo que sale de la cuenta en los próximos 7 días (ventas viejas): hay que venderlo de nuevo además de lo que falta.
+      caida7: dashR_(Math.max(0, dif - dif7)),
+      // Tu ritmo en OKX UYU de los últimos 7 días
+      venta7: dashR_(suma(semana, 'Venta')), compra7: dashR_(suma(semana, 'Compra')),
       desde: Utilities.formatDate(desde, zona, 'dd/MM/yyyy'), ordenes: uyu.length
     };
   } catch (e) {
