@@ -804,11 +804,15 @@ td.n,th.n{text-align:right}
     var pend = c.pendiente || 0;
     var cls = pend > c.limitePendiente ? 'bad' : pend < 50 ? 'ok' : 'warn';
     var dudoso = c.dudosas && c.pendienteMin !== c.pendienteMax;
-    $('situacion').innerHTML = 'Situación: debés <b class="' + cls + '">' + (dudoso ? n(c.pendienteMin) + ' a ' + n(c.pendienteMax) : n(pend)) + ' USDT</b> de lo vendido en el ciclo. ' +
-      (dudoso ? '<span class="warn">No sé el número exacto: hay ' + c.dudosas + ' órdenes sin moneda (' + n(c.dudaVenta, 0) + ' USDT vendidos, ' + n(c.dudaCompra, 0) +
-        ' comprados) que no sé si son UYU.</span> ' : '') +
-      (pend > c.limitePendiente ? 'Prioridad: <b>comprar</b>, no bajar la venta.'
-        : pend < 50 ? 'Vas parejo: podés <b>vender más</b>.' : 'Dentro de lo normal.');
+    // Lo que debés y el techo/piso, una sola vez arriba de la tabla (antes se repetía en cada fila, 17/12).
+    var pu = d.punta || {}, debes = dudoso ? n(c.pendienteMin) + ' a ' + n(c.pendienteMax) : n(pend);
+    $('situacion').innerHTML = 'Debés <b class="' + cls + '">' + debes + ' USDT</b> de lo vendido en el ciclo' +
+      (pend > c.limitePendiente ? ' (más de ' + n(c.limitePendiente) + '): <b>subí las compras 0,10</b>' + (pu.techo ? ' sin pasar el techo de <b>' + n(pu.techo, 2) + '</b>' : '') + ' y <b>no bajes las ventas</b>.'
+        : pend < 50 ? ': vas parejo, podés <b>bajar la venta 0,05</b>' + (pu.piso ? ' sin pasar el piso de <b>' + n(pu.piso, 2) + '</b>' : '') + '.'
+        : ': dentro de lo normal.') +
+      (pend <= c.limitePendiente && pu.techo ? ' Techo de la compra: <b>' + n(pu.techo, 2) + '</b>.' : '') +
+      (dudoso ? ' <span class="warn">Hay ' + c.dudosas + ' órdenes sin moneda que no sé si son UYU.</span>' : '');
+    $('situacion').hidden = false;
 
     var ru = d.rueda || { lista: [] };
     $('rueda').innerHTML = ru.lista.map(function (m) {
@@ -831,8 +835,16 @@ td.n,th.n{text-align:right}
       if (min == null) return 'sin órdenes en 7 d';
       return min < 90 ? min + ' min' : min < 48 * 60 ? Math.round(min / 60) + ' h' : Math.round(min / 1440) + ' d';
     };
+    var hito1 = d.okxNeto && (d.okxNeto.neto < d.okxNeto.meta || d.okxNeto.neto7 < d.okxNeto.meta);
     $('recs').innerHTML = lista.map(function (x) {
       var a = x.a, off = x.off, cab = '';
+      // Hito 1 de OKX: vendés primero en OKX. Si no estás primero en la venta USDT/UYU, el precio para quedar primero.
+      if (hito1 && a.ex === 'OKX' && a.tipo === 'Venta' && x.mon === 'UYU' && (a.cripto || 'USDT') === 'USDT' && !off) {
+        if (a.puesto > 1 && a.mejor && a.mejor < a.precio) {
+          a = Object.assign({}, a, { accion: 'Bajar', nuevo: Math.round((a.mejor - 0.01) * 100) / 100,
+            porque: 'Hito 1: para quedar primero (el primero está a ' + n(a.mejor, 2) + ').' });
+        } else if (a.puesto === 1) a = Object.assign({}, a, { porque: 'Hito 1: estás primero, bien.' });
+      }
       if (hayVarias && x.mon !== monPrev) {
         var mm = MON[x.mon] || ['', x.mon];
         var nAct = lista.filter(function (y) { return y.mon === x.mon && !y.off; }).length;
@@ -983,10 +995,19 @@ td.n,th.n{text-align:right}
     var llenos = Math.min(4, Math.floor(o.neto / o.meta * 4));
     $('onPasos').innerHTML = [0, 1, 2, 3].map(function (i) { return '<i class="' + (i < llenos ? 'si' : '') + '"></i>'; }).join('');
     $('onCuando').textContent = 'desde el ' + o.desde.slice(0, 5);
+    // Plan elegido el 17/12: vender primero en OKX y comprar en Bybit y Binance. La cuenta, en simple.
+    var binance = new Date() < new Date(2026, 11, 19) ? 'Binance (vuelve el 19/12)' : 'Binance';
+    var plan = '<b>Plan:</b> vendé primero en <b>OKX</b>; comprá en <b>Bybit</b> y ' + binance + '.';
+    var falta = Math.ceil(Math.max(0, o.meta - (o.neto7 != null ? o.neto7 : o.neto)));
+    var porDia = function (dias) { return Math.ceil(falta / dias / 5) * 5; };
+    var semana = o.venta7 != null ? '<br>Esta semana en OKX UYU: vendiste <b>' + n(o.venta7) + '</b> y compraste <b>' + n(o.compra7) + '</b>' +
+      (o.compra7 > o.venta7 ? ' <span class="warn">(las compras restan)</span>' : '') + '.' : '';
     $('onEstado').innerHTML = !ok
-      ? 'Para volver a publicar compra te falta <b>vender ≈ ' + n(Math.ceil(o.vender)) + ' USDT en UYU</b> en OKX (o comprar ' + n(Math.ceil(o.comprar)) + ', que no conviene).'
-      : cae ? '<b class="ok">Hoy podés publicar compra.</b> <span class="warn">Pero en 7 días salen ventas viejas y quedás en ' + n(o.neto7) + ' USD:</span> vendé en OKX UYU para no cortarte.'
-      : '<b class="ok">Podés publicar compra en UYU.</b> Te sobran ' + n(o.neto - o.meta) + ' USD.';
+      ? plan + '<br><b>La cuenta:</b> te faltan <b>' + n(Math.ceil(o.vender)) + ' USDT</b> de ventas en OKX' +
+        (o.caida7 ? ', más ' + n(Math.ceil(o.caida7)) + ' de ventas viejas que se van esta semana' : '') + '. ' +
+        'Vendiendo <b>' + n(porDia(7)) + ' por día</b> llegás en 1 semana; <b>' + n(porDia(14)) + ' por día</b>, en 2.' + semana
+      : cae ? '<b class="ok">Hoy podés publicar compra.</b> ' + plan + '<br><span class="warn">En 7 días quedás en ' + n(o.neto7) + ':</span> vendé ' + n(falta) + ' más en OKX esta semana.' + semana
+      : '<b class="ok">Podés publicar compra en UYU.</b> Te sobran ' + n(o.neto - o.meta) + ' USD. ' + plan + semana;
     $('onPlan').innerHTML = [
       'OKX mira solo <b>UYU</b> y los <b>últimos 6 meses</b>: lo que vendiste <b>menos</b> lo que compraste. Tiene que dar 1.500 USD o más.',
       'Por eso ayer andaba y hoy no: cada día salen de la cuenta las ventas de hace 6 meses, aunque no cambies nada.',
