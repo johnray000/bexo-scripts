@@ -555,7 +555,8 @@ function dashboardP2P_(vivos, okxVivos, radarBybit, radarBitget) {
       margen: compraHoy ? dashR_((ventaHoy / compraHoy - 1) * 100, 1) : 0, minimo: DASH_MARGEN_MIN * 100
     },
     anuncios: anuncios,
-    bitget: dashBitget_(zona),
+    bitget: dashBitget_(zona, ords, ahora),
+    okxNeto: dashOkxNeto_(ords, ahora, zona),
     okxComerciante: dashOkxComerciante_(ords, ahora, zona),
     misAnunciosBinance: misAnunciosBinance,
     rutas: {
@@ -632,7 +633,43 @@ function dashOkxComerciante_(ords, ahora, zona) {
   }
 }
 
-function dashBitget_(zona) {
+/**
+ * Hito "Volver a publicar compra en UYU en OKX" (17/12). OKX pide, para el anuncio de COMPRA en UYU, un
+ * "volumen de trading neto" de 1.500 USD en los últimos 6 meses: la diferencia entre lo que vendiste y lo que
+ * compraste en P2P, solo en UYU y solo órdenes completadas (la app dice "compra X o vende Y", o sea, en valor
+ * absoluto). Comprar y vender parejo se anula, y cada día salen de la cuenta las órdenes de hace 6 meses: por eso
+ * un día deja de andar sin que hayas cambiado nada. Se calcula con tus órdenes OKX de Ordenes_P2P (USDT y USDC
+ * cuentan como USD); el número exacto lo da OKX al crear el anuncio y se actualiza cada hora.
+ */
+var DASH_OKX_NETO_META = 1500;
+function dashOkxNeto_(ords, ahora, zona) {
+  try {
+    var desde = new Date(ahora.getTime()); desde.setMonth(desde.getMonth() - 6);
+    var en7 = new Date(desde.getTime() + 7 * 864e5);
+    var uyu = ords.filter(function (o) {
+      return o.ex === 'OKX' && o.estado === 'Completada' && o.mon === 'UYU' && o.f >= desde && o.f <= ahora &&
+        /^USD[TC]$/.test(o.cripto);
+    });
+    var suma = function (lista, tipo) { return lista.filter(function (o) { return o.tipo === tipo; }).reduce(function (a, o) { return a + o.cant; }, 0); };
+    var venta = suma(uyu, 'Venta'), compra = suma(uyu, 'Compra'), dif = venta - compra;
+    var quedan = uyu.filter(function (o) { return o.f >= en7; });
+    var dif7 = suma(quedan, 'Venta') - suma(quedan, 'Compra');
+    var meta = DASH_OKX_NETO_META;
+    return {
+      venta: dashR_(venta), compra: dashR_(compra), neto: dashR_(Math.abs(dif)), meta: meta,
+      // Lo mismo que te ofrece OKX: vender esto más, o comprar esto más (lo que pase primero).
+      vender: dashR_(Math.max(0, meta - dif)), comprar: dashR_(Math.max(0, meta + dif)),
+      // Si no operás en OKX UYU, en 7 días salen de la cuenta las órdenes de hace 6 meses y quedás en esto.
+      neto7: dashR_(Math.abs(dif7)),
+      desde: Utilities.formatDate(desde, zona, 'dd/MM/yyyy'), ordenes: uyu.length
+    };
+  } catch (e) {
+    logError_('dashOkxNeto_', e.message || e);
+    return null;
+  }
+}
+
+function dashBitget_(zona, ords, ahora) {
   try {
     var sh = SpreadsheetApp.getActiveSpreadsheet().getSheetByName('Bitget_Hitos');
     if (!sh || sh.getLastRow() < 2) return null;
@@ -640,9 +677,18 @@ function dashBitget_(zona) {
     var fecha = v[0] instanceof Date ? v[0] : null;
     if (!fecha) return null;
     var num = function (x) { return typeof x === 'number' ? x : +String(x).replace(',', '.') || 0; };
+    // Después de los hitos: ¿te toman los anuncios? Tus órdenes de Bitget completadas en los últimos 7 días.
+    var hace7 = new Date(ahora.getTime() - 7 * 864e5);
+    var bg = (ords || []).filter(function (o) { return o.ex === 'Bitget' && o.estado === 'Completada'; });
+    var ult = bg.reduce(function (a, o) { return !a || o.f > a ? o.f : a; }, null);
+    var sem = bg.filter(function (o) { return o.f >= hace7; });
     return {
       cargado: Math.round(fecha.getTime() / 1000),
       ordenes: num(v[1]), usuarios: num(v[2]), tasa: num(v[3]), volumen: num(v[4]),
+      semana: { compras: sem.filter(function (o) { return o.tipo === 'Compra'; }).length,
+                ventas: sem.filter(function (o) { return o.tipo === 'Venta'; }).length },
+      ultima: ult ? Utilities.formatDate(ult, zona, 'dd/MM HH:mm') : null,
+      ultimaDias: ult ? Math.floor((ahora - ult) / 864e5) : null,
       alta: v[5] instanceof Date ? Utilities.formatDate(v[5], zona, 'yyyy-MM-dd') : ''
     };
   } catch (e) {
