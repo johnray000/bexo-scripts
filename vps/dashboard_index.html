@@ -250,6 +250,28 @@ td.n,th.n{text-align:right}
 .tarea-plan li{margin:3px 0}
 .tarea-pie{margin-top:10px;font-size:12px;color:#c9a983}
 @media (max-width:700px){.tarea-hitos{grid-template-columns:1fr}.tarea-cuando{margin-left:0;width:100%}}
+
+/* "Qué anuncio mover ahora" en dos columnas por moneda: Comprás | Vendés (17/12) */
+.mov-mon{margin-top:14px}.mov-mon:first-child{margin-top:4px}
+.mov-cab{display:flex;align-items:baseline;gap:6px;font-size:13px;padding:0 2px 6px;border-bottom:2px solid #58a6ff}
+.mov-cab.g-VES{border-color:#e3b341}.mov-cab.g-ARS{border-color:#d2a8ff}.mov-cab .cnt{margin-left:auto;font-size:11.5px;color:var(--mut)}
+.mov-cols{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 22px}
+.mov-col h3{margin:10px 0 4px;font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase}
+.mov-col.c-buy h3{color:var(--buy)}.mov-col.c-sell h3{color:var(--sell)}
+.mov-a{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 12px;padding:9px 4px 9px 10px;border-bottom:1px solid #1d2430;align-items:center}
+.c-buy .mov-a{box-shadow:inset 3px 0 0 var(--buy)}.c-sell .mov-a{box-shadow:inset 3px 0 0 var(--sell)}
+.mov-a.off{opacity:.35}
+.mov-quien{display:flex;align-items:center;gap:0;white-space:nowrap;font-size:13.5px}
+.mov-quien .punto{width:9px;height:9px;margin-right:8px}
+.mov-precio{text-align:right;font-size:16px;font-weight:650;font-variant-numeric:tabular-nums;white-space:nowrap}
+.mov-precio .flecha{font-size:13px;font-weight:600;margin-left:6px}
+.mov-precio .flecha.up{color:var(--ok)}.mov-precio .flecha.down{color:#ffb547}
+.mov-pos{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:12px;color:var(--mut)}
+.pos{display:inline-block;min-width:44px;text-align:center;font-weight:700;font-size:12px;padding:1px 7px;border-radius:999px;font-variant-numeric:tabular-nums}
+.pos.p1{background:#1f5a33;color:#b8f0c6}.pos.p5{background:#5a4a1a;color:#ffe2a0}.pos.pmal{background:#5a1f1f;color:#ffc0c0}.pos.pno{background:#2a2f3a;color:var(--mut)}
+.mov-que{grid-column:1/-1;font-size:12px;color:var(--mut)}
+.mov-vacio{font-size:12px;color:var(--mut);padding:10px 4px}
+@media (max-width:760px){.mov-cols{grid-template-columns:1fr}}
 </style>
 </head>
 <body>
@@ -318,11 +340,7 @@ td.n,th.n{text-align:right}
   <div class="card" style="margin-bottom:14px">
     <h2>Qué anuncio mover ahora <span>se recalcula cada 10 min</span></h2>
     <div class="why" id="situacion" hidden></div>
-    <div class="tbl-wrap">
-    <table class="recs">
-      <tbody id="recs"></tbody>
-    </table>
-    </div>
+    <div id="recs" class="mov"></div>
     <details class="rules">
       <summary><b>Reglas que usa</b></summary>
       <div>1. Debés más de 150 USDT: subí la compra 0,10 y no bajes la venta.</div>
@@ -830,46 +848,61 @@ td.n,th.n{text-align:right}
     var ordenMon = function (m) { return m === 'UYU' ? 0 : m === 'VES' ? 1 : m === 'ARS' ? 2 : 3; };
     var lista = (d.anuncios || []).map(function (a, i) { return { a: a, i: i, off: apagado(a), mon: a.fiat || 'UYU' }; })
       .sort(function (x, y) { return (ordenMon(x.mon) - ordenMon(y.mon)) || x.mon.localeCompare(y.mon) || (x.off - y.off) || (x.i - y.i); });
-    var hayVarias = lista.some(function (x) { return x.mon !== 'UYU'; }), monPrev = null;
     var hAbrev = function (min) {
       if (min == null) return 'sin órdenes en 7 d';
       return min < 90 ? min + ' min' : min < 48 * 60 ? Math.round(min / 60) + ' h' : Math.round(min / 1440) + ' d';
     };
     var hito1 = d.okxNeto && (d.okxNeto.neto < d.okxNeto.meta || d.okxNeto.neto7 < d.okxNeto.meta);
-    $('recs').innerHTML = lista.map(function (x) {
-      var a = x.a, off = x.off, cab = '';
-      // Hito 1 de OKX: vendés primero en OKX. Si no estás primero en la venta USDT/UYU, el precio para quedar primero.
-      if (hito1 && a.ex === 'OKX' && a.tipo === 'Venta' && x.mon === 'UYU' && (a.cripto || 'USDT') === 'USDT' && !off) {
-        if (a.puesto > 1 && a.mejor && a.mejor < a.precio) {
-          a = Object.assign({}, a, { accion: 'Bajar', nuevo: Math.round((a.mejor - 0.01) * 100) / 100,
-            porque: 'Hito 1: para quedar primero (el primero está a ' + n(a.mejor, 2) + ').' });
-        } else if (a.puesto === 1) a = Object.assign({}, a, { porque: 'Hito 1: estás primero, bien.' });
+    // Una tarjeta por anuncio, en dos columnas (Comprás | Vendés) por moneda. El puesto, en una pastilla de color:
+    // verde 1º, amarilla 2º a 5º, roja más abajo; al lado, a qué precio está el primero (o el que te sigue).
+    var dec = function (v) { return v >= 1000 ? 0 : 2; };
+    var conHito = function (a, x) {
+      if (hito1 && a.ex === 'OKX' && a.tipo === 'Venta' && x.mon === 'UYU' && (a.cripto || 'USDT') === 'USDT' && !x.off) {
+        if (a.puesto > 1 && a.mejor && a.mejor < a.precio)
+          return Object.assign({}, a, { accion: 'Bajar', nuevo: Math.round((a.mejor - 0.01) * 100) / 100, porque: 'Hito 1: para quedar primero en OKX.' });
+        if (a.puesto === 1) return Object.assign({}, a, { porque: 'Hito 1: estás primero, bien.' });
       }
-      if (hayVarias && x.mon !== monPrev) {
-        var mm = MON[x.mon] || ['', x.mon];
-        var nAct = lista.filter(function (y) { return y.mon === x.mon && !y.off; }).length;
-        cab = '<tr class="grp g-' + esc(x.mon) + '"><td colspan="5"><b>' + esc(mm[1]) + '</b> <span class="mon">' + esc(x.mon) + '</span>' +
-          '<span class="cnt">' + nAct + ' activo' + (nAct === 1 ? '' : 's') + '</span></td></tr>';
-        monPrev = x.mon;
-      }
-      var compra = a.tipo === 'Compra';
-      var pill = a.accion === 'Subir' ? '<span class="pill p-up">▲ Subir</span>'
-        : a.accion === 'Bajar' ? '<span class="pill p-down">▼ Bajar</span>'
-        : a.accion === 'No sé' ? '<span class="pill p-warn">No sé</span>'
-        : a.accion === 'Pausado' ? '<span class="pill p-off">Pausado</span>'
-        : a.accion === 'Revisar' ? '<span class="pill p-bad">Revisar</span>'
-        : a.accion === 'Info' ? '<span class="pill p-off">—</span>' : '<span class="pill p-off">Mantener</span>';
-      // Última orden, chica y en su propia línea: "⏱ 45 h" (el detalle completo queda en el tooltip).
-      var hace = '<span class="ult" title="' + (a.minUltima == null ? 'Sin órdenes en los últimos 7 días' : 'Última orden hace ' + hAbrev(a.minUltima)) + '">⏱ ' + hAbrev(a.minUltima) + '</span>';
-      var vivoBin = a.puesto && (a.fuente === 'vivo' || a.estado === 'activo')
-        ? '<span class="ult">puesto ' + a.puesto + (a.total ? ' de ' + a.total + (a.completo === false ? '+' : '') : '') + (a.mejor ? ' · mejor otro ' + n(a.mejor, a.mejor >= 1000 ? 0 : 2) : '') + '</span>' : '';
-      var punto = enLinea(a) ? '<span class="punto" title="Activo' + (a.estadoHace != null ? ' (dato de hace ' + (a.estadoHace < 1 ? 'menos de 1 h' : Math.round(a.estadoHace) + ' h') + ')' : '') + '"></span>' : '';
-      return cab + '<tr class="' + (compra ? 'r-buy' : 'r-sell') + (off ? ' r-off' : '') + '"><td><div class="anu">' + (punto || '<span class="punto vacio"></span>') + '<span class="tag ' + (compra ? 't-buy">Compra' : 't-sell">Venta') +
-        '</span><b>' + esc(a.ex) + '</b>&nbsp;<span class="par">' + esc(a.cripto || 'USDT') + '/<span class="fiat f-' + esc(x.mon) + '">' + esc(x.mon) + '</span></span></div>' +
-        '<div class="anu-sub">' + hace + vivoBin + '</div></td>' +
-        '<td class="n">' + n(a.precio, a.precio >= 1000 ? 0 : 2) + '</td><td>' + pill + '</td><td class="n">' + (a.nuevo == null ? '—' : n(a.nuevo, a.nuevo >= 1000 ? 0 : 2)) + '</td>' +
-        '<td class="note">' + esc(a.porque) + '</td></tr>';
-    }).join('') || '<tr><td colspan="5" class="empty">Sin órdenes UYU en los últimos 7 días.</td></tr>';
+      return a;
+    };
+    var tarjeta = function (x) {
+      var a = conHito(x.a, x), compra = a.tipo === 'Compra';
+      var punto = enLinea(a) ? '<span class="punto" title="Activo"></span>' : '<span class="punto vacio"></span>';
+      var pos = '';
+      if (a.puesto && (a.fuente === 'vivo' || a.estado === 'activo')) {
+        var cls = a.puesto === 1 ? 'p1' : a.puesto <= 5 ? 'p5' : 'pmal';
+        var fuera = a.total && a.puesto > a.total;   // no apareció entre los que se leyeron
+        var tot = a.total && !fuera ? '/' + a.total + (a.completo === false ? '+' : '') : '';
+        var ref = '';
+        if (a.mejor) {
+          var dif = Math.abs(a.precio - a.mejor), lejos = dif / a.mejor > 0.03;
+          ref = a.puesto === 1 ? 'el 2º está a ' + n(a.mejor, dec(a.mejor)) + (dif && !lejos ? ' (le ganás por ' + n(dif, dec(a.mejor)) + ')' : '')
+            : 'el 1º está a ' + n(a.mejor, dec(a.mejor)) + (lejos ? ' (muy lejos)' : ' (te faltan ' + n(dif, dec(a.mejor)) + ')');
+        }
+        pos = '<span class="pos ' + cls + '">' + (fuera ? '&gt;' + a.total + 'º' : a.puesto + 'º' + tot) + '</span>' + (ref ? '<span>' + ref + '</span>' : '');
+      } else if (a.accion === 'No sé' || a.estado === 'pausado') pos = '<span class="pos pno">' + (a.estado === 'pausado' ? 'pausado' : 'no lo veo') + '</span>';
+      else pos = '<span class="pos pno">sin puesto</span>';
+      var flecha = (a.accion === 'Subir' || a.accion === 'Bajar') && a.nuevo != null
+        ? '<span class="flecha ' + (a.accion === 'Subir' ? 'up">▲ ' : 'down">▼ ') + n(a.nuevo, dec(a.nuevo)) + '</span>' : '';
+      var ult = '⏱ ' + (a.minUltima == null ? 'sin órdenes en 7 d' : 'última orden hace ' + hAbrev(a.minUltima));
+      return '<div class="mov-a' + (x.off ? ' off' : '') + '">' +
+        '<div class="mov-quien">' + punto + '<b>' + esc(a.ex) + '</b>&nbsp;<span class="par">' + esc(a.cripto || 'USDT') + '/<span class="fiat f-' + esc(x.mon) + '">' + esc(x.mon) + '</span></span></div>' +
+        '<div class="mov-precio">' + n(a.precio, dec(a.precio)) + flecha + '</div>' +
+        '<div class="mov-pos">' + pos + '<span class="ult">' + ult + '</span></div><div></div>' +
+        (a.porque ? '<div class="mov-que">' + esc(a.porque) + '</div>' : '') + '</div>';
+    };
+    var mons = [];
+    lista.forEach(function (x) { if (mons.indexOf(x.mon) < 0) mons.push(x.mon); });
+    $('recs').innerHTML = mons.map(function (m) {
+      var mm = MON[m] || ['', m], de = lista.filter(function (x) { return x.mon === m; });
+      var nAct = de.filter(function (y) { return !y.off; }).length;
+      var col = function (tipo, cls, titulo) {
+        var xs = de.filter(function (x) { return x.a.tipo === tipo; });
+        return '<div class="mov-col ' + cls + '"><h3>' + titulo + '</h3>' + (xs.map(tarjeta).join('') || '<div class="mov-vacio">Sin anuncios.</div>') + '</div>';
+      };
+      return '<div class="mov-mon"><div class="mov-cab g-' + esc(m) + '"><b>' + esc(mm[1]) + '</b> <span class="mon">' + esc(m) + '</span>' +
+        '<span class="cnt">' + nAct + ' activo' + (nAct === 1 ? '' : 's') + '</span></div>' +
+        '<div class="mov-cols">' + col('Compra', 'c-buy', 'Comprás') + col('Venta', 'c-sell', 'Vendés') + '</div></div>';
+    }).join('') || '<div class="empty">Sin órdenes UYU en los últimos 7 días.</div>';
 
     var r = d.rutas || {};
     var ruta = function (t, m, mc, a, b) {
