@@ -104,6 +104,12 @@ function linkDrive_(driveId) {
   return 'https://drive.google.com/file/d/' + driveId + '/view';
 }
 
+/** Solo una referencia con 4 dígitos o más identifica una operación. 17/12: "Varios" (el concepto de la
+ *  transferencia) se leyó como referencia y Jairo y Adrián quedaron DUPLICADO sin serlo. */
+function refDeOperacion_(r) {
+  return (String(r || '').match(/\d/g) || []).length >= 4;
+}
+
 function hojaMovimientos_() {
   var ss = SpreadsheetApp.getActiveSpreadsheet();
   var sh = ss.getSheetByName(MOV_SHEET);
@@ -138,7 +144,7 @@ function procesarPendientes() {
     var refs = {};
     for (var k = 1; k < data.length; k++) {
       var r = data[k][C.REFERENCIA - 1];
-      if (r) refs[String(r)] = true;
+      if (refDeOperacion_(r)) refs[String(r)] = true;
     }
 
     var inicio = Date.now();
@@ -190,13 +196,13 @@ function procesarPendientes() {
           continue;
         }
 
-        if (p.referencia && refs[String(p.referencia)]) {
+        if (refDeOperacion_(p.referencia) && refs[String(p.referencia)]) {
           sh.getRange(fila, C.REFERENCIA).setValue(p.referencia);
           marcar_(sh, fila, E_DUPL);
           procesados++;
           continue;
         }
-        if (p.referencia) refs[String(p.referencia)] = true;
+        if (refDeOperacion_(p.referencia)) refs[String(p.referencia)] = true;
 
         var cuenta = inferirCuenta_(p.destino_identificador);
         // Comprobante a tu nombre que no muestra CBU/CVU ni alias (Cuenta DNI, 9/12): la cuenta se deduce
