@@ -219,11 +219,12 @@ td.n,th.n{text-align:right}
  .routes4{grid-template-columns:repeat(2,minmax(0,1fr));gap:0 14px}
 }
 @media (max-width:560px){.kpis .card .val{font-size:22px}.lbl{font-size:10.5px}.zm{font-size:0!important}.mnow{flex-wrap:wrap;gap:2px 6px}h2{gap:8px;flex-wrap:wrap}.top .chip{order:3}}
-.tareas{display:grid;grid-template-columns:repeat(auto-fit,minmax(340px,1fr));gap:14px;margin-bottom:14px}
+.tareas{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:14px;margin-bottom:14px;align-items:start}
+.tarea-hitos li.info .m{color:inherit;opacity:.5}.tarea-hitos li.info{font-size:12.5px;opacity:.85}
 .tareas .tarea{margin-bottom:0}.tareas .tarea-hitos{grid-template-columns:1fr}
 .tarea-mas{margin-top:8px;font-size:12.5px;color:#d9b98f}.tarea-mas summary{cursor:pointer}
 .tarea.okx{border-color:#3b6fd1;background:linear-gradient(135deg,#0f2142 0%,#1d1838 55%,#161b22 100%);box-shadow:0 0 0 1px rgba(80,140,255,.14),0 6px 24px rgba(60,120,255,.10)}
-.tarea.okx h2{color:#cfe0ff}.tarea.okx .tarea-badge{background:#6ea8ff;color:#08152e}.tarea.okx .tarea-cuando,.tarea.okx .tarea-mas{color:#a9c2ea}
+.tarea.okx h2{color:#cfe0ff}.tarea.okx .tarea-badge{background:#6ea8ff;color:#08152e}.tarea.okx .tarea-cuando,.tarea.okx .tarea-mas,.tarea.okx .tarea-pie{color:#a9c2ea}
 .tarea.okx .tarea-estado,.tarea.okx .tarea-hitos .v,.tarea.okx .tarea-plan{color:#dbe6fb}.tarea.okx .tarea-pasos i.si{background:#6ea8ff}.tarea.okx .tarea-hitos .no .m{color:#6ea8ff}
 .tarea.okx.lista{border-color:#2e8b4e;background:linear-gradient(135deg,#12301f 0%,#161b22 100%)}
 @media (max-width:420px){.tareas{grid-template-columns:1fr}}
@@ -265,6 +266,30 @@ td.n,th.n{text-align:right}
   <div class="card estado" id="estadoCard"><details id="estadoDet"><summary id="estadoRes"></summary><div class="ed-filas" id="estadoFilas"></div></details></div>
 
   <div class="tareas">
+  <div class="tarea okx" id="okxNeto" hidden>
+    <div class="tarea-top">
+      <span class="tarea-badge" id="onBadge">Hito 1 · urgente</span>
+      <h2>Volver a publicar compra en UYU (OKX)</h2>
+      <span class="tarea-cuando" id="onCuando"></span>
+    </div>
+    <div class="tarea-pasos" id="onPasos"></div>
+    <div class="tarea-estado" id="onEstado"></div>
+    <ul class="tarea-hitos" id="onHitos"></ul>
+    <details class="tarea-mas"><summary>Por qué se cortó y qué hacer</summary><ol class="tarea-plan" id="onPlan"></ol>
+      <div class="tarea-pie">Calculado con tus órdenes de OKX en UYU de la planilla. El número exacto lo muestra OKX al crear el anuncio (se actualiza cada hora): si no coincide, vale el de OKX.</div></details>
+  </div>
+  <div class="tarea okx" id="okxCom" hidden>
+    <div class="tarea-top">
+      <span class="tarea-badge" id="okBadge">Hito 2</span>
+      <h2>Comerciante Super en OKX</h2>
+      <span class="tarea-cuando" id="okCuando"></span>
+    </div>
+    <div class="tarea-pasos" id="okPasos"></div>
+    <div class="tarea-estado" id="okEstado"></div>
+    <ul class="tarea-hitos" id="okHitos"></ul>
+    <details class="tarea-mas"><summary>Por qué te rechazaron y qué hacer</summary><ol class="tarea-plan" id="okPlan"></ol>
+      <div class="tarea-pie">Cuenta tus órdenes de OKX de los últimos 30 días en la planilla. La tasa de finalización real la ves en tu perfil de OKX: la planilla no dice quién canceló.</div></details>
+  </div>
   <div class="tarea" id="bitget" hidden>
     <div class="tarea-top">
       <span class="tarea-badge" id="bgBadge">Tarea pendiente</span>
@@ -276,18 +301,6 @@ td.n,th.n{text-align:right}
     <ul class="tarea-hitos" id="bgHitos"></ul>
     <details class="tarea-mas"><summary>Qué hacer</summary><ol class="tarea-plan" id="bgPlan"></ol>
       <div class="tarea-pie">Se actualiza sola con la API de Bitget (el teléfono la lee cada 4 horas). Bitget recalcula sus requisitos cada 24 h.</div></details>
-  </div>
-  <div class="tarea okx" id="okxCom" hidden>
-    <div class="tarea-top">
-      <span class="tarea-badge" id="okBadge">Hito</span>
-      <h2>Comerciante Super en OKX</h2>
-      <span class="tarea-cuando" id="okCuando"></span>
-    </div>
-    <div class="tarea-pasos" id="okPasos"></div>
-    <div class="tarea-estado" id="okEstado"></div>
-    <ul class="tarea-hitos" id="okHitos"></ul>
-    <details class="tarea-mas"><summary>Por qué te rechazaron y qué hacer</summary><ol class="tarea-plan" id="okPlan"></ol>
-      <div class="tarea-pie">Cuenta tus órdenes de OKX de los últimos 30 días en la planilla. La tasa de finalización real la ves en tu perfil de OKX: la planilla no dice quién canceló.</div></details>
   </div>
   </div>
 
@@ -778,6 +791,7 @@ td.n,th.n{text-align:right}
     }
     $('desde').textContent = c.desde || '—';
     renderBitget(d.bitget);
+    renderOkxNeto(d.okxNeto);
     renderOkxCom(d.okxComerciante);
     pintarPuntas(d);
     $('ganUSD').innerHTML = '$' + n(c.gananciaUSD) + '<small>USD</small>';
@@ -939,9 +953,47 @@ td.n,th.n{text-align:right}
     }
     if (!lista) plan.push('Órdenes, usuarios y tasa cuentan los últimos 30 días; el volumen, los últimos 6 meses. Compras y ventas suman igual. Ninguna disputa.');
     $('bgPlan').innerHTML = plan.map(function (x) { return '<li>' + x + '</li>'; }).join('');
-    $('bgEstado').innerHTML = lista
-      ? '<b class="ok">Cumplís los 4 hitos.</b> Si Bitget todavía no te deja, esperá su actualización de 24 h. Como "Starter" el anuncio de compra va hasta 500 USDT.'
-      : 'Cumplís <b>' + listos + ' de 4</b> hitos.';
+    var sem = b.semana || { compras: 0, ventas: 0 }, nSem = sem.compras + sem.ventas;
+    if (lista) {
+      $('bgBadge').textContent = nSem ? 'Habilitada · operando' : 'Habilitada · sin órdenes';
+      $('bgEstado').innerHTML = '<b class="ok">Hitos cumplidos: ya podés publicar.</b> ' + (nSem
+        ? 'Últimos 7 días: <b>' + sem.compras + ' compras y ' + sem.ventas + ' ventas</b>' + (b.ultima ? ' (última el ' + b.ultima + ')' : '') + '.'
+        : '<span class="warn">Nadie te tomó un anuncio en 7 días' + (b.ultima ? ' (la última orden fue el ' + b.ultima + ')' : '') + '.</span>');
+      if (!nSem) plan.unshift('Si nadie te toma, casi siempre es el <b>precio o el puesto</b>: mirá tu anuncio de Bitget en "Anuncios" de la Brújula. Fuera de los 5 primeros casi nadie te ve.',
+        'Revisá que el anuncio esté <b>en línea</b>, que el mínimo por orden no sea alto y que tengas los métodos de pago que más se usan (en UYU: transferencia de los bancos grandes).',
+        'Seguí cumpliendo los hitos: si bajan (por ejemplo la tasa de finalización), Bitget te puede volver a sacar los anuncios.');
+      $('bgPlan').innerHTML = plan.map(function (x) { return '<li>' + x + '</li>'; }).join('');
+    } else $('bgEstado').innerHTML = 'Cumplís <b>' + listos + ' de 4</b> hitos.';
+  }
+
+  // ---------- Hito 1: volumen neto en UYU para el anuncio de compra de OKX (17/12) ----------
+  function renderOkxNeto(o) {
+    var caja = $('okxNeto');
+    if (!o) { caja.hidden = true; return; }
+    caja.hidden = false;
+    var ok = o.neto >= o.meta, cae = ok && o.neto7 < o.meta;
+    $('onHitos').innerHTML =
+      '<li class="' + (ok ? 'si' : 'no') + '"><span class="m">' + (ok ? '✓' : '○') + '</span>Neto UYU 6 meses' +
+        '<span class="v">' + n(o.neto) + ' / ' + n(o.meta) + ' USD</span></li>' +
+      '<li class="info"><span class="m">·</span>Vendiste<span class="v">' + n(o.venta) + ' USD</span></li>' +
+      '<li class="info"><span class="m">·</span>Compraste<span class="v">' + n(o.compra) + ' USD</span></li>' +
+      '<li class="info"><span class="m">·</span>En 7 días, sin operar en OKX UYU<span class="v">' + n(o.neto7) + ' USD</span></li>';
+    caja.className = 'tarea okx' + (ok && !cae ? ' lista' : '');
+    $('onBadge').textContent = ok ? (cae ? 'Hito 1 · se cae pronto' : 'Hito 1 · listo') : 'Hito 1 · urgente';
+    var llenos = Math.min(4, Math.floor(o.neto / o.meta * 4));
+    $('onPasos').innerHTML = [0, 1, 2, 3].map(function (i) { return '<i class="' + (i < llenos ? 'si' : '') + '"></i>'; }).join('');
+    $('onCuando').textContent = 'desde el ' + o.desde.slice(0, 5);
+    $('onEstado').innerHTML = !ok
+      ? 'Para volver a publicar compra te falta <b>vender ≈ ' + n(Math.ceil(o.vender)) + ' USDT en UYU</b> en OKX (o comprar ' + n(Math.ceil(o.comprar)) + ', que no conviene).'
+      : cae ? '<b class="ok">Hoy podés publicar compra.</b> <span class="warn">Pero en 7 días salen ventas viejas y quedás en ' + n(o.neto7) + ' USD:</span> vendé en OKX UYU para no cortarte.'
+      : '<b class="ok">Podés publicar compra en UYU.</b> Te sobran ' + n(o.neto - o.meta) + ' USD.';
+    $('onPlan').innerHTML = [
+      'OKX mira solo <b>UYU</b> y los <b>últimos 6 meses</b>: lo que vendiste <b>menos</b> lo que compraste. Tiene que dar 1.500 USD o más.',
+      'Por eso ayer andaba y hoy no: cada día salen de la cuenta las ventas de hace 6 meses, aunque no cambies nada.',
+      'Lo más rápido: <b>vendé en OKX UYU</b> (tu anuncio de venta no tiene este requisito). Cada USDT que vendés suma 1.',
+      'Mientras tanto <b>comprá en Binance o Bybit, no en OKX UYU</b>: cada USDT que comprás en OKX UYU te resta 1.',
+      'Para no volver a cortarte: en OKX UYU tus ventas tienen que superar a tus compras por 1.500 USD o más en los últimos 6 meses. Si comprás en OKX con tu anuncio, vendé ahí más de lo que comprás.'
+    ].map(function (x) { return '<li>' + x + '</li>'; }).join('');
   }
 
   // ---------- Hito: comerciante Super en OKX (para tener la API P2P) ----------
@@ -964,7 +1016,7 @@ td.n,th.n{text-align:right}
     }).join('');
     var lista = listos === H.length;
     caja.className = 'tarea okx' + (lista ? ' lista' : '');
-    $('okBadge').textContent = lista ? 'Listo para pedir' : 'Hito · ' + listos + ' de ' + H.length;
+    $('okBadge').textContent = lista ? 'Hito 2 · listo para pedir' : 'Hito 2 · ' + listos + ' de ' + H.length;
     $('okPasos').innerHTML = H.map(function (_, i) { return '<i class="' + (i < listos ? 'si' : '') + '"></i>'; }).join('');
     $('okPasos').style.gridTemplateColumns = 'repeat(' + H.length + ',1fr)';
     $('okCuando').textContent = o.faltanDias != null ? 'volver a pedir el ' + o.pedir + (o.faltanDias ? ' · faltan ' + o.faltanDias + ' días' : ' · ya') : '';

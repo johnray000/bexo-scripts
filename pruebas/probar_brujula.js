@@ -310,6 +310,20 @@ caso('Hito OKX: cuenta órdenes completadas de OKX en 30 días, días con 3+ y r
   igual([o.ordenes, o.diasConOrden, o.diasParejos, o.canceladas, o.porDiaSemana, o.pedir], [4, 2, 1, 1, 0.6, '27/12'], 'okx');
 });
 
+caso('17/12 Hito OKX compra UYU: neto 6 meses = ventas − compras en UYU, como la app (915,45: vendé 584,55 o comprá 2415,45)', () => {
+  const filas = [
+    F('OKX', '20/05/2026 10:00', 'Venta', 'USDT', 300, 'UYU', 12000, 40),        // sale de la cuenta en 7 días
+    F('OKX', '10/09/2026 10:00', 'Venta', 'USDT', 2821.2, 'UYU', 112848, 40),
+    F('OKX', '01/10/2026 10:00', 'Compra', 'USDT', 2205.75, 'UYU', 88230, 40),
+    F('OKX', '02/10/2026 10:00', 'Venta', 'USDT', 500, 'UYU', 20000, 40, 'Cancelada'),   // cancelada: no cuenta
+    F('OKX', '03/10/2026 10:00', 'Venta', 'USDT', 500, 'ARS', 700000, 1400),             // otra moneda: no cuenta
+    F('OKX', '10/05/2026 10:00', 'Venta', 'USDT', 500, 'UYU', 20000, 40),                // más de 6 meses: no cuenta
+    F('Binance', '03/10/2026 10:00', 'Venta', 'USDT', 500, 'UYU', 20000, 40)
+  ];
+  const o = correr(filas, {}).okxNeto;
+  igual([o.venta, o.compra, o.neto, o.vender, o.comprar, o.neto7, o.desde], [3121.2, 2205.75, 915.45, 584.55, 2415.45, 615.45, '17/05/2026'], 'neto');
+});
+
 caso('Solo arbitrás UYU, VES y ARS: una venta en BRL es remesa (caja), la ganancia sale del comprobante', () => {
   const filas = base.concat([F('OKX', '17/11/2026 13:16', 'Venta', 'USDT', 92, 'BRL', 500, 5.43)]);
   const r = correr(filas, {});
