@@ -35,7 +35,7 @@ var BANCOS_VE = {
 var NOMBRES_BANCO = [
   ['venezolano de credito', '0104'], ['banco de venezuela', '0102'], ['bicentenario', '0175'],
   ['mercantil', '0105'], ['provincial', '0108'], ['banesco', '0134'], ['bancaribe', '0114'],
-  ['exterior', '0115'], ['tesoro', '0163'], ['bancamiga', '0172'], ['banplus', '0174'],
+  ['exterior', '0115'], ['tesoro', '0163'], ['bancamiga', '0172'], ['bancaamiga', '0172'], ['banca amiga', '0172'], ['banplus', '0174'],
   ['plaza', '0138'], ['bnc', '0191'], ['nacional de credito', '0191'], ['venezuela', '0102']
 ];
 // Palabras que no son el nombre del titular
