@@ -262,6 +262,15 @@ function leerTradersVes_() {
   return mapa;
 }
 
+/**
+ * Bs a mandar por ARS recibidos: siempre redondeado ARRIBA a la centena (16/12: 11.984 → 12.000, 11.384 → 11.400;
+ * 11.400 queda 11.400). Lo usan la tarjeta, la pre-orden, Binance, Mercantil y el reparto.
+ */
+function bsAEnviar_(ars, tasa) {
+  var v = Math.round(Number(ars) * Number(tasa) * 100) / 100;      // sin decimales sueltos de la multiplicación
+  return v > 0 ? Math.ceil(v / 100) * 100 : 0;
+}
+
 /** Tasa neta de la última fila de la hoja Tasas. */
 function tasaNetaActual_() {
   var sh = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(HOJA_TASAS);
@@ -648,7 +657,7 @@ function leerDescripcion_(adNo) {
 function prepararOrdenP2P_(montoArs, nombre, saltados, forzar, metodos) {
   saltados = saltados || [];
   var tasa = tasaNetaActual_();
-  var montoVes = Math.round(montoArs * tasa * 100) / 100;
+  var montoVes = bsAEnviar_(montoArs, tasa);
   var r = elegirAnuncioVes_(montoVes, leerTradersVes_(), leerFrasesAlerta_(), saltados, forzar, metodos);
   var a = r.anuncio;
   propsBot_().setProperty('P2P_DESCARTADOS', JSON.stringify(r.descartados).slice(0, 8500));

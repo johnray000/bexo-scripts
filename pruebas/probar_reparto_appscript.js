@@ -73,9 +73,9 @@ const desc = x => !x ? 'nada' : x.tipo === 'una' ? 'una ' + corta(x.cuenta) : x.
   ver('Alida: dividido 50 mil + 100 mil ("100 pesos" con un total de 150 mil)', desc(R.res()['MOV-A']) === '50000→0108…2233 + 100000→0102…8877',
       desc(R.res()['MOV-A']));
   ver('con cada tanda: reenvía la tarjeta dividida', R.ctx.revisarOperacionesDe_(TEL) === 1 && R.tarjetas().length === 1 &&
-      R.tarjetas()[0].title === 'Cliente · 150.000 ARS ÷ 2 → 84.750 Bs', R.tarjetas()[0] && R.tarjetas()[0].title);
+      R.tarjetas()[0].title === 'Cliente · 150.000 ARS ÷ 2 → 84.800 Bs', R.tarjetas()[0] && R.tarjetas()[0].title);
   const t = R.tarjetas()[0];
-  ver('una línea por pago con la tasa del día', /1\) 50\.000 ARS = 28\.250 Bs → PM Provincial …2233/.test(t.message) &&
+  ver('una línea por pago con la tasa del día', /1\) 50\.000 ARS = 28\.300 Bs → PM Provincial …2233/.test(t.message) &&
       /2\) 100\.000 ARS = 56\.500 Bs → PM Venezuela …8877/.test(t.message), t.message);
   ver('botones 📲 PM 1, 📲 PM 2 y Ok fino', JSON.stringify(t.actions.map(a => a.label)) === '["📲 PM 1","📲 PM 2","💬 Ok fino"]' &&
       /p2p=pm&id=MOV-A&parte=2&k=clave123/.test(t.actions[1].url));
@@ -223,14 +223,14 @@ const desc = x => !x ? 'nada' : x.tipo === 'una' ? 'una ' + corta(x.cuenta) : x.
       JSON.stringify(r['MOV-1'].junto) === '["MOV-2"]', desc(r['MOV-1']));
   ver('la segunda va junto con la primera', r['MOV-2'].tipo === 'junto' && r['MOV-2'].con === 'MOV-1', JSON.stringify(r['MOV-2']));
   const rp = R.ctx.repartoDe_('MOV-1');
-  ver('120 USDT × tu tasa USDT exactos para él y el resto de 350.000 × 0,565 al papá',
-      rp.partes[0].bs === 132000 && rp.partes[1].bs === 65750 && rp.partes[0].bs + rp.partes[1].bs === Math.round(350000 * 0.565),
+  ver('120 USDT × tu tasa USDT para él y el resto al papá (cada pago arriba a la centena)',
+      rp.partes[0].bs === 132000 && rp.partes[1].bs === 65800 && rp.partes[0].bs + rp.partes[1].bs === 197800,
       rp.partes.map(p => p.bs).join(' + '));
   R.ctx.revisarOperacionesDe_(TEL);
   const t = R.tarjetas().filter(x => /÷ 2/.test(x.title)).slice(-1)[0];
-  ver('tarjeta de la operación: 350.000 ARS, 🏦 Transf 1 y 🏦 Transf 2', t && /350\.000 ARS \(2 comprobantes\) ÷ 2 → 197\.750 Bs/.test(t.title) &&
+  ver('tarjeta de la operación: 350.000 ARS, 🏦 Transf 1 y 🏦 Transf 2', t && /350\.000 ARS \(2 comprobantes\) ÷ 2 → 197\.800 Bs/.test(t.title) &&
       JSON.stringify(t.actions.map(a => a.label)) === '["🏦 Transf 1","🏦 Transf 2","💬 Ok fino"]' &&
-      /1\) 233\.628 ARS = 132\.000 Bs/.test(t.message) && /2\) 116\.372 ARS = 65\.750 Bs/.test(t.message), t && (t.title + '\n' + t.message));
+      /1\) 233\.628 ARS = 132\.000 Bs/.test(t.message) && /2\) 116\.372 ARS = 65\.800 Bs/.test(t.message), t && (t.title + '\n' + t.message));
   const tj = R.cuerpos().filter(c => /va con la de/.test(c.title || '')).slice(-1)[0];
   ver('tarjeta de la segunda: "va con la de …", sin pagar nada', tj && /175\.000 ARS · va con la de/.test(tj.title) &&
       JSON.stringify(tj.actions.map(a => a.label)) === '["💬 Ok fino"]', tj && JSON.stringify(tj));
@@ -238,7 +238,7 @@ const desc = x => !x ? 'nada' : x.tipo === 'una' ? 'una ' + corta(x.cuenta) : x.
   ver('la cuenta del papá queda en la Agenda del bot, con su nombre', R.agenda.some(c => c.numero === PAPA && c.titular === 'Ramon Lara' && c.clientes.indexOf(CLI) !== -1));
   const d = R.ctx.datosPagoMovil_({ pagoMovil: 'MOV-1#2', token: 'tok' });
   ver('Transf 2 → Mercantil con cuenta, cédula y titular del papá', d.ok && d.tipo === 'TRANSF' && d.cuenta === PAPA && d.cedula === '4567890' &&
-      d.titular === 'Ramon Lara' && d.monto === 65750, JSON.stringify(d));
+      d.titular === 'Ramon Lara' && d.monto === 65800, JSON.stringify(d));
   ver('página de la segunda: es la misma operación', /misma operación que la de 10:36/.test(R.ctx.htmlReparto_('MOV-2')));
   const c = R.ctx.confirmarPreOrdenWeb('clave123', 'MOV-1', 175000, '', '');
   ver('Confirmar la primera confirma las dos', /Confirmada \(con 1 comprobante más/.test(c.msg) && R.celdas['3,31'] === 'Junto con MOV-1' &&
@@ -272,6 +272,9 @@ const desc = x => !x ? 'nada' : x.tipo === 'una' ? 'una ' + corta(x.cuenta) : x.
 }
 { // los montos: lo que no es monto
   const { ctx } = cargar([], []);
+  ver('Bs siempre arriba a la centena: 11.984 → 12.000, 11.384 → 11.400, 11.400 queda', ctx.bsAEnviar_(21400, 0.56) === 12000 &&
+      ctx.bsAEnviar_(20328.57, 0.56) === 11400 && ctx.bsAEnviar_(20000, 0.57) === 11400 && ctx.bsAEnviar_(0, 0.56) === 0,
+      [ctx.bsAEnviar_(21400, 0.56), ctx.bsAEnviar_(20328.57, 0.56), ctx.bsAEnviar_(20000, 0.57)].join());
   ver('teléfono, cédula y banco no son montos', ctx.montoDeLinea_(A) === null && ctx.montoDeLinea_('0102') === null);
   ver('montos y unidades', JSON.stringify([ctx.montoDeLinea_('Son 100 pesos'), ctx.montoDeLinea_('16mil para esa'), ctx.montoDeLinea_('A esa puedes pasar 20$'),
       ctx.montoDeLinea_('Es 7881 bss'), ctx.montoDeLinea_('Lo demás a este último')]) ===

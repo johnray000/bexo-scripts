@@ -241,6 +241,27 @@ function armar(moneda, texto, id, nombre) {
   ver('eliminar sin clave de la página: no autorizado', (() => { try { r.ctx.eliminarCuentaWeb('x', 'MOV-77', 'a'); } catch (er) { return /No autorizado/.test(er.message); } })());
   AGENDA.splice(2);
 }
+{ // 16/12: la pre-orden en ARS ya no va por WhatsApp; llega la tarjeta (tocándola se abre la página)
+  const { ctx, pedidos } = cargar();
+  const FechaGs = vm.runInContext('Date', ctx), wa = [], celdas = {};
+  const fila = []; fila[ctx.C.ESTADO - 1] = ctx.E_LEID; fila[ctx.C.MONEDA - 1] = 'ARS'; fila[ctx.C.MONTO - 1] = 21400;
+  fila[ctx.C.ID - 1] = 'MOV-90'; fila[ctx.C.NOMBRE - 1] = 'BEXO Juan Pérez'; fila[ctx.C.RECIBIDO - 1] = new FechaGs(); fila[29] = '';
+  const hoja = { getLastRow: () => 2, getLastColumn: () => 40, getRange: (r, c) => ({ getValues: () => [[], fila], setValue: v => { celdas[r + ',' + c] = v; },
+                                                                                       getValue: () => celdas[r + ',' + c] || '' }) };
+  hoja.getRange = ((g) => (r, c, nr, nc) => nr ? { getValues: () => [[]].concat([fila]) } : g(r, c))(hoja.getRange);
+  ctx.hojaMovimientos_ = () => hoja; ctx.colOrden_ = () => 30; ctx.colEncabezado_ = () => 31;
+  ctx.preOrdenActiva_ = () => true; ctx.tasaNetaActual_ = () => 0.56; ctx.SpreadsheetApp = { flush: () => {} };
+  ctx.Utilities = { formatDate: () => '21:15' }; ctx.filaPorId_ = () => ({ fila: 2, datos: fila });
+  ctx.whatsAppConfirmado_ = t => { wa.push(t); return true; };
+  ctx.COL_TASA_VES = 'Tasa'; ctx.COL_ARS_VES = 'ARS'; ctx.esCuentaVe_ = () => false;
+  ctx.marcarEnviada_ = id => { celdas['2,30'] = 'ENVIADA ' + id; };
+  ctx.mensajePreOrden_ = () => { throw new Error('no tendría que armar el mensaje de WhatsApp'); };
+  ctx.enviarPreOrdenes(true);
+  const c = pedidos.map(p => JSON.parse(p.o.payload)).filter(x => / ARS /.test(x.title || ''))[0];
+  ver('pre-orden: solo la tarjeta, nada por WhatsApp', wa.length === 0 && c && /p2p=pre&mov=MOV-90/.test(c.click), JSON.stringify(wa));
+  ver('Bs arriba a la centena: 21.400 × 0,56 = 11.984 → 12.000', c && / → 12\.000 Bs$/.test(c.title), c && c.title);
+  ver('queda ENVIADA', /^ENVIADA/.test(celdas['2,30'] || ''), celdas['2,30']);
+}
 { // reenviar la tarjeta desde el teléfono (telefono/reenviar_tarjeta.py)
   const r = cargar();
   r.props.ORDENES_TOKEN = 'tok';

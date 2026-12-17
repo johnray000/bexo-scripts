@@ -198,7 +198,7 @@ function finDesdeNtfy_(id) {
 function avisarComprobanteNtfy_(n, tasa, prueba) {
   if (!ntfyActivo_() || !n || !n.id) return false;
   var titulo = (prueba ? 'PRUEBA · ' : '') + nombreTarjeta_(n.nombre) + ' · ' + fmtEntero_(n.monto) + ' ARS → ' +
-               fmtEntero_(n.monto * tasa) + ' Bs';
+               fmtEntero_(bsAEnviar_(n.monto, tasa)) + ' Bs';
   var conf = Number(n.confianza);
   var detalle = [n.institucion, n.hora, finReferencia_(n.ref) && 'ref ' + finReferencia_(n.ref),
                  conf > 0 ? 'lectura ' + Math.round(conf <= 1 ? conf * 100 : conf) + ' %' : '']
@@ -224,7 +224,7 @@ function avisarComprobanteNtfy_(n, tasa, prueba) {
     if (rep.junto) {                                            // la operación entera: este y los que van con él
       var totalOp = rep.partes.reduce(function (s, p) { return s + p.ars; }, 0);
       titulo = (prueba ? 'PRUEBA · ' : '') + nombreTarjeta_(n.nombre) + ' · ' + fmtEntero_(totalOp) + ' ARS (' +
-               (rep.junto.length + 1) + ' comprobantes) → ' + fmtEntero_(totalOp * tasa) + ' Bs';
+               (rep.junto.length + 1) + ' comprobantes) → ' + fmtEntero_(bsAEnviar_(totalOp, tasa)) + ' Bs';
       detalle = (detalle ? detalle + '\n' : '') + 'Junta este con ' + rep.junto.map(horaComprobante_).join(', ') + ' (misma operación).';
     }
     // dividida: un botón por pago (hasta 2; con más, desde la página) y Ok fino
@@ -436,9 +436,9 @@ function botonMercantil_(cuenta, id, parte) {
   return { action: 'http', label: label, url: urlPagarPm_(id, parte), method: 'GET', clear: false };
 }
 
-/** Bs a pagar: monto en ARS × tasa neta, en Bs enteros (igual que el monto del link de Binance). */
+/** Bs a pagar: monto en ARS × tasa neta, redondeado arriba a la centena (igual que el monto del link de Binance). */
 function montoBsPm_(montoArs) {
-  return Math.round(montoArs * tasaNetaActual_());
+  return bsAEnviar_(montoArs, tasaNetaActual_());
 }
 
 /** El comprobante en ARS y su Pago Móvil, o { error } con el motivo. */

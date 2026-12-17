@@ -659,7 +659,7 @@ function repartoDe_(id) {
   if (x.tipo === 'junto') return { con: x.con };
   if (x.tipo !== 'reparto') return null;
   var tasa = tasaNetaActual_();
-  var r = { partes: x.partes.map(function (p, i) { return { n: i + 1, cuenta: p.cuenta, ars: p.ars, bs: Math.round(p.ars * tasa) }; }) };
+  var r = { partes: x.partes.map(function (p, i) { return { n: i + 1, cuenta: p.cuenta, ars: p.ars, bs: bsAEnviar_(p.ars, tasa) }; }) };
   if (x.junto && x.junto.length) r.junto = x.junto;
   return r;
 }

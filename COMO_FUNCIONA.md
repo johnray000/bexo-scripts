@@ -20,6 +20,9 @@ Cliente manda la foto por WhatsApp
         si la cuenta del cliente es Pago Móvil:  [✅ Binance]  [📲 PM Mercantil]  [💬 Ok fino]
         si es una cuenta (transferencia):        [✅ Binance]  [🏦 Transf Mercantil]  [💬 Ok fino]
         tocar la notificación abre la PÁGINA de la pre-orden: comprobante, cambiar la cuenta y los mismos botones
+        (16/12: la pre-orden ya no llega por WhatsApp, solo esta tarjeta. Para volver a recibirla por WhatsApp:
+         PREORDEN_POR_WHATSAPP = true en 11_PreOrden.gs. Los Bs van siempre redondeados ARRIBA a la centena:
+         11.984 → 12.000, 11.384 → 11.400; así salen en la tarjeta, la página, Binance y Mercantil)
   → tocás ✅ Armar en Binance   (o 📲 Mercantil: ver la sección 6)
   → Apps Script elige el anuncio en ese momento y avisa "⌛ Armando · anunciante · Bs" (precio, método, reservas)
   → el teléfono (escuchar_ntfy.py) recibe el link y corre binance_orden.py: abre Binance, filtra, busca el
