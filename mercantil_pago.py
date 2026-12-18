@@ -68,7 +68,7 @@ class Telefono:
     def escribir_lento(self, texto, pausa=0.4):
         """De a un dígito: el campo del monto reformatea con cada tecla y si llegan juntas se come alguna
         (28/11: "600000" quedó 600,00)."""
-        for c in texto:
+        for c in re.findall(r'%s|.', texto):     # "%s" es un espacio para adb: va junto
             self.b.adb('shell', 'input', 'text', c)
             time.sleep(pausa)
 
@@ -416,10 +416,26 @@ def poner_texto(ns, rotulo, valor, que):
     T.esperar(PAUSA)
     ns = T.pantalla()
     c = campo(ns, rotulo)
+    if c and digitos(c.t) != digitos(valor):
+        # 18/12: "04241357232" quedó "0441357232" (se comió un 2). Antes de pagar no hay riesgo: se borra y se
+        # escribe de a un dígito
+        T.tocar(c.x, c.y)
+        T.borrar(len(c.t) + 4)
+        T.escribir_lento(valor, 0.25)
+        T.esperar(PAUSA)
+        ns = T.pantalla()
+        c = campo(ns, rotulo)
     if not c or digitos(c.t) != digitos(valor):
-        frenar('El campo %s quedó "%s" y no %s' % (que, c.t if c else '?', valor), que.replace(' ', '_'))
+        frenar('El campo %s quedó %s y tenía que ser %s' % (que, cuantos_digitos(c.t if c else '?'), cuantos_digitos(valor)),
+               que.replace(' ', '_'))
     T.ocultar_teclado()
     return ns
+
+
+def cuantos_digitos(texto):
+    """Para el aviso de ntfy (público): "…7232 (10 dígitos)". Así se ve la diferencia aunque terminen igual."""
+    d = digitos(texto)
+    return '"%s"' % texto if not d else '%s (%d dígitos)' % (tapar(d) if len(d) >= 7 else d, len(d))
 
 
 def elegir_de_lista(ns, rotulo, empieza, que):

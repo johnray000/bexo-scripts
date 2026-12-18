@@ -201,7 +201,18 @@ def escribir_campo(ns, que, valor, nombre_campo, comparar=digitos):
     T.esperar(mp.PAUSA)
     ns = T.pantalla()
     c = campo_de(ns, que)
+    if c and comparar(c.t) != comparar(valor):
+        # 18/12: si se comió un carácter, se borra y se escribe de a uno (todavía no se pagó nada)
+        T.tocar(c.x, c.y)
+        T.borrar(max(24, len(c.t) + 4))
+        T.escribir_lento(para_adb(valor), 0.25)
+        T.esperar(mp.PAUSA)
+        ns = T.pantalla()
+        c = campo_de(ns, que)
     if not c or comparar(c.t) != comparar(valor):
+        if comparar is digitos:
+            mp.frenar('El campo %s quedó %s y tenía que ser %s' % (nombre_campo, mp.cuantos_digitos(c.t if c else '?'),
+                                                                   mp.cuantos_digitos(valor)), 'transf_' + que)
         mp.frenar('El campo %s quedó "%s" y no %s' % (nombre_campo, tapar(c.t) if c else '?', tapar(valor)),
                   'transf_' + que)
     T.ocultar_teclado()

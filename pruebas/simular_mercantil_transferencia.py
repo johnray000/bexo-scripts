@@ -10,6 +10,7 @@ beneficiario (con nombre en otros bancos), la hoja del monto, el Verifica de ter
 bancos (se simula como Tpago: Método de seguridad → huella → ¡Listo!). Cuentas, saldos, cédulas y nombres son
 inventados.
 """
+import re
 import os
 import sys
 import tempfile
@@ -33,15 +34,19 @@ MENU = ('A mis cuentas Mercantil', 'A otras cuentas Mercantil', 'A otros bancos 
 CARTEL = 'En este momento no podemos procesar tu operación, por favor intenta más tarde.'           # grabado
 
 
+VACIOS_DE = {'cuenta': 'Número de cuenta o Tarjeta Efectivo', 'cedula': 'Número de documento', 'nombre': 'Nombre y apellido'}
+VACIOS = set(VACIOS_DE.values())
+
 class Fake:
     def __init__(self, saldos=None, textos_menu=MENU, huella=True, verifica_cambia=None, sin_nombre=False,
-                 otros_no_abre=0, sin_hoja2=False, sin_agregar=False, nombre_banco=''):
+                 otros_no_abre=0, sin_hoja2=False, sin_agregar=False, nombre_banco='', come=0, come_lento=False):
         self.saldos = dict(saldos or {'*1238': 50000.0, '*0698': 90000.0})
         self.menu, self.huella, self.verifica_cambia, self.sin_nombre = textos_menu, huella, verifica_cambia, sin_nombre
         self.otros_no_abre, self.sin_hoja2 = otros_no_abre, sin_hoja2
         self.sin_agregar, self.nombre_banco = sin_agregar, nombre_banco
         self.p, self.tipo, self.lista, self.foco, self.avisos, self.hechas = 'cerrada', None, None, None, [], []
         self.toco_aceptar, self.cartel = 0, None
+        self.come, self.come_lento = come, come_lento
         self.limpiar()
 
     def limpiar(self):
@@ -200,18 +205,23 @@ class Fake:
         if k == 'monto':
             previo = mp.digitos(self.f['monto']).lstrip('0')
             self.f['monto'] = mp.fmt(int(previo + texto) / 100)
-        elif k == 'nombre':
-            self.f['nombre'] = texto.replace('%s', ' ')
-        elif k in ('cuenta', 'cedula'):
-            self.f[k] = texto
+        elif k in ('cuenta', 'cedula', 'nombre'):
+            if len(texto) > 2 and self.come:
+                self.come -= 1
+                texto = texto[:2] + texto[3:]
+            texto = texto.replace('%s', ' ')
+            self.f[k] = texto if self.f[k] in VACIOS else self.f[k] + texto
 
     def escribir_lento(self, texto, pausa=0):
-        for c in texto:
-            self.escribir(c)
+        for i, c in enumerate(re.findall(r'%s|.', texto)):
+            if not (self.come_lento and self.foco != 'monto' and i == 2):
+                self.escribir(c)
 
     def borrar(self, n=14):
         if self.foco == 'monto':
             self.f['monto'] = '0,00'
+        elif self.foco in VACIOS_DE:
+            self.f[self.foco] = VACIOS_DE[self.foco]
 
     def abrir(self):
         self.p = 'resumen'
@@ -334,6 +344,9 @@ caso('Verifica muestra otra cédula: se frena y dice NO toques Aceptar', 'NO toq
 caso('no ponés la huella: avisa que no vio la transferencia exitosa', 'sin listo', huella=False)
 caso('recarga hecha pero sin tu huella en la transferencia: avisa sin listo', 'sin listo',
      saldos={'*1238': 2000.0, '*0698': 90000.0}, huella=False, revisar=lambda f: len(f.hechas) == 1)
+caso('18/12: el campo se come un dígito: lo borra, lo escribe de a uno y sigue', 'ok 0062000555444', come=1)
+caso('se come también la segunda vez: se frena antes de pagar y dice cuántos dígitos', 'dígitos) y tenía que ser', come=99, come_lento=True,
+     revisar=lambda f: f.toco_aceptar == 0 and not f.hechas)
 f = caso('a ntfy no van la cuenta ni la cédula completas', 'ok')
 extra('avisos tapados', not any(CED in a or CTA_MERC in a for a in f.avisos), f.avisos[-1])
 

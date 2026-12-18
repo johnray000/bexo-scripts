@@ -475,13 +475,17 @@ function pagoMovilDe_(id, parte) {
 function pagarPmDesdeNtfy_(id, parte) {
   parte = Number(parte) || 0;
   var cache = CacheService.getScriptCache(), llave = 'PAGARPM_' + id + (parte ? '_' + parte : '');
-  if (cache.get(llave)) {
-    avisarNtfy_('Mercantil: ya lo mandé al teléfono', 'Hace menos de 10 min. Si se frenó, usá "🔁 Reintentar" de su aviso.',
-                { prioridad: 3, tags: ['hourglass'] });
-    return 'ya estaba';
-  }
   try {
     var p = pagoMovilDe_(id, parte);
+    // 18/12: el segundo toque se frena solo si es a la MISMA cuenta. Si cambió (llegó la tarjeta nueva con los datos
+    // que mandó el cliente), va: el teléfono igual no paga dos veces el mismo comprobante (~/.mercantil_pagados).
+    var destino = !p.error && p.sug && p.sug.cuenta ? String(p.sug.cuenta.clave || p.sug.cuenta.numero) : '';
+    var antes = cache.get(llave);
+    if (antes && (antes === '1' || antes === destino)) {
+      avisarNtfy_('Mercantil: ya lo mandé al teléfono', 'Hace menos de 10 min, a la misma cuenta. Si se frenó, usá "🔁 Reintentar" de su aviso.',
+                  { prioridad: 3, tags: ['hourglass'] });
+      return 'ya estaba';
+    }
     if (p.error) {
       avisarNtfy_('Mercantil: no lo armo · ' + nombreTarjeta_(p.nombre || id), p.error + (p.sug ? '\n' + lineaDestino_(p.sug) : ''),
                   { prioridad: 4, tags: ['warning'] });
@@ -491,7 +495,7 @@ function pagarPmDesdeNtfy_(id, parte) {
       avisarNtfy_('No pude avisarle al teléfono', 'ntfy no aceptó el comando', { prioridad: 4, tags: ['warning'] });
       return 'ntfy falló';
     }
-    cache.put(llave, '1', PM_BLOQUEO_S);
+    cache.put(llave, destino || '1', PM_BLOQUEO_S);
     avisarNtfy_('Mercantil' + (parte ? ' pago ' + parte + ' de ' + p.partes : '') + ' · ' + nombreTarjeta_(p.nombre) + ' · ' + fmtEntero_(p.bs) + ' Bs',
                 fmtEntero_(p.montoArs) + ' ARS · ' + lineaDestino_(p.sug) + '\nEl teléfono arma el pago: la plata sale con tu huella.',
                 { prioridad: 2, tags: ['hourglass'] });

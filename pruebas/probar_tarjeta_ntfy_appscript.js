@@ -96,6 +96,11 @@ const L = 'https://c2c.binance.com/es-LA/adv?code=1295&monto=59000&pago=PagoMovi
       /PM Banesco …4567/.test(av.message) && !/04141234567/.test(JSON.stringify(r.cuerpos())), av && av.title);
   ver('Mercantil: doble toque no arma otro pago', r.ctx.pagarPmDesdeNtfy_('MOV-77') === 'ya estaba' &&
       r.cuerpos().filter(c => /-cmd$/.test(c.topic)).length === 1);
+  // 18/12: llegó la tarjeta nueva con otra cuenta (la que mandó el cliente): ahí sí lo manda
+  r.ctx.destinoDelCliente_ = () => ({ cuenta: { clave: 'nueva', tipo: 'TRANSF', banco: '0102', numero: '01020000000000008276' }, motivo: 'reciente' });
+  ver('Mercantil: otro toque pero a OTRA cuenta → lo manda', r.ctx.pagarPmDesdeNtfy_('MOV-77') === 'ok' &&
+      r.cuerpos().filter(c => /-cmd$/.test(c.topic)).length === 2);
+  ver('y un tercer toque a esa misma cuenta, no', r.ctx.pagarPmDesdeNtfy_('MOV-77') === 'ya estaba');
   const t = pm('BEXO Ana');
   ver('Mercantil con transferencia: le manda al teléfono "mercantil <id>" y avisa Transf', t.ctx.pagarPmDesdeNtfy_('MOV-77') === 'ok' &&
       t.cuerpos().filter(c => /-cmd$/.test(c.topic)).map(c => c.message).join() === 'mercantil MOV-77' &&
