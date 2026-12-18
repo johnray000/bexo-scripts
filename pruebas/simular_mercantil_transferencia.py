@@ -39,11 +39,13 @@ VACIOS = set(VACIOS_DE.values())
 
 class Fake:
     def __init__(self, saldos=None, textos_menu=MENU, huella=True, verifica_cambia=None, sin_nombre=False,
-                 otros_no_abre=0, sin_hoja2=False, sin_agregar=False, nombre_banco='', come=0, come_lento=False):
+                 otros_no_abre=0, sin_hoja2=False, sin_agregar=False, nombre_banco='', come=0, come_lento=False,
+                 corta_nombre=False):
         self.saldos = dict(saldos or {'*1238': 50000.0, '*0698': 90000.0})
         self.menu, self.huella, self.verifica_cambia, self.sin_nombre = textos_menu, huella, verifica_cambia, sin_nombre
         self.otros_no_abre, self.sin_hoja2 = otros_no_abre, sin_hoja2
         self.sin_agregar, self.nombre_banco = sin_agregar, nombre_banco
+        self.corta_nombre, self.cedulas = corta_nombre, []
         self.p, self.tipo, self.lista, self.foco, self.avisos, self.hechas = 'cerrada', None, None, None, [], []
         self.toco_aceptar, self.cartel = 0, None
         self.come, self.come_lento = come, come_lento
@@ -211,6 +213,10 @@ class Fake:
                 texto = texto[:2] + texto[3:]
             texto = texto.replace('%s', ' ')
             self.f[k] = texto if self.f[k] in VACIOS else self.f[k] + texto
+            if k == 'nombre' and self.corta_nombre and self.f[k].endswith(' De'):   # 18/12: el teclado se come el "De"
+                self.f[k] = self.f[k][:-3]
+            if k == 'cedula':
+                self.cedulas.append(self.f[k])
 
     def escribir_lento(self, texto, pausa=0):
         for i, c in enumerate(re.findall(r'%s|.', texto)):
@@ -347,6 +353,13 @@ caso('recarga hecha pero sin tu huella en la transferencia: avisa sin listo', 's
 caso('18/12: el campo se come un dígito: lo borra, lo escribe de a uno y sigue', 'ok 0062000555444', come=1)
 caso('se come también la segunda vez: se frena antes de pagar y dice cuántos dígitos', 'dígitos) y tenía que ser', come=99, come_lento=True,
      revisar=lambda f: f.toco_aceptar == 0 and not f.hechas)
+caso('18/12: la cédula llega "V01234567": se escribe 1234567 (sin el 0) y sigue', 'ok 0062000555444',
+     cedula='V01234567', revisar=lambda f: f.cedulas and f.cedulas[-1] == '1234567')
+extra('validar saca los ceros de adelante de la cédula', mt.validar(CTA_MERC, 'V-01.234.567', '', 5)[2] == '1234567')
+caso('18/12: otros bancos y el teclado se come la última palabra del nombre: sigue igual', 'ok 0062000555444',
+     cuenta=CTA_OTRO, nombre_tit='Ana Maria Perez De', corta_nombre=True)
+extra('el nombre alcanza con las dos primeras palabras', mt.nombre_alcanza('Ana Maria Perez', 'Ana María Pérez De')
+      and not mt.nombre_alcanza('Ana Perez', 'Ana María Pérez'))
 f = caso('a ntfy no van la cuenta ni la cédula completas', 'ok')
 extra('avisos tapados', not any(CED in a or CTA_MERC in a for a in f.avisos), f.avisos[-1])
 

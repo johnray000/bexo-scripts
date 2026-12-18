@@ -27,6 +27,11 @@ const casos = [
   ['sin datos de pago', 'Hola, te mando 50.000 ahora', 'nada'],
 ];
 casos.forEach(([nombre, msj, esperado]) => { const r = leer(msj); ver(nombre, r === esperado, r); });
+const ceroAdelante = ctx.leerDatosPago_('0102 0000 1111 2222 3333\nV01234567\nAna Perez');
+ver('18/12: cédula "V01234567" queda V1234567 (sin el 0)', ceroAdelante && ceroAdelante.cedula === 'V1234567', JSON.stringify(ceroAdelante));
+ver('al mostrar, una cédula agendada con 0 adelante sale sin el 0',
+    ctx.camposCuenta_({ tipo: 'TRANSF', banco: '0102', numero: '0', cedula: 'V-01.234.567', titular: '' })[3] === 'V1234567');
+ver('normCedula_: E y sin letra', ctx.normCedula_('e 0081234567') === 'E81234567' && ctx.normCedula_(12345678) === 'V12345678');
 ver('al mostrar, un titular viejo que era una frase queda vacío',
     ctx.camposCuenta_({ tipo: 'PM', banco: '0134', numero: '04141110000', cedula: 'V1', titular: 'A Esa Cta Por Favor' })[4] === '');
 ver('al mostrar, dobles espacios del nombre se limpian',

@@ -71,7 +71,8 @@ def tipo_de(cuenta):
 
 def validar(cuenta, cedula, nombre, monto):
     """Los datos que pide cada tipo. Devuelve (tipo, cuenta, cedula, nombre) limpios o se frena."""
-    cuenta, cedula, nombre = digitos(cuenta), digitos(cedula), re.sub(r'\s+', ' ', nombre or '').strip()
+    # 18/12: "V01234567" es la cédula 1234567: el 0 de adelante no va (Mercantil la tomaba como otra)
+    cuenta, cedula, nombre = digitos(cuenta), digitos(cedula).lstrip('0'), re.sub(r'\s+', ' ', nombre or '').strip()
     if len(cuenta) != 20 or not cuenta.startswith('01'):
         raise Frenado('La cuenta tiene que tener 20 dígitos y empezar con 01 (llegó %s)' % tapar(cuenta or 'vacía'))
     if not 6 <= len(cedula) <= 9:
@@ -187,21 +188,28 @@ def para_adb(texto):
     return ''.join(c for c in t if unicodedata.category(c) != 'Mn' and ord(c) < 128).replace(' ', '%s')
 
 
-def escribir_campo(ns, que, valor, nombre_campo, comparar=digitos):
+def nombre_alcanza(leido, valor):
+    """El nombre del campo sirve si tiene las dos primeras palabras del titular (o todas, si tiene una)."""
+    quiero = compacto(valor).split()[:2]
+    return bool(quiero) and all(w in compacto(leido).split() for w in quiero)
+
+
+def escribir_campo(ns, que, valor, nombre_campo, comparar=digitos, alcanza=None):
     T = mp.T
+    bien = lambda leido: comparar(leido) == comparar(valor) or bool(alcanza and alcanza(leido, valor))
     T.ocultar_teclado()
     c, ns = buscar_campo(ns, que)
     if not c:
         mp.frenar('No encontré el campo %s' % nombre_campo, 'transf_' + que)
     T.tocar(c.x, c.y)
-    if comparar(c.t) and comparar(c.t) != comparar(valor):
+    if comparar(c.t) and not bien(c.t):
         T.borrar(max(24, len(c.t) + 4))
-    if comparar(c.t) != comparar(valor):
+    if not bien(c.t):
         T.escribir(para_adb(valor))
     T.esperar(mp.PAUSA)
     ns = T.pantalla()
     c = campo_de(ns, que)
-    if c and comparar(c.t) != comparar(valor):
+    if c and not bien(c.t):
         # 18/12: si se comió un carácter, se borra y se escribe de a uno (todavía no se pagó nada)
         T.tocar(c.x, c.y)
         T.borrar(max(24, len(c.t) + 4))
@@ -209,7 +217,7 @@ def escribir_campo(ns, que, valor, nombre_campo, comparar=digitos):
         T.esperar(mp.PAUSA)
         ns = T.pantalla()
         c = campo_de(ns, que)
-    if not c or comparar(c.t) != comparar(valor):
+    if not c or not bien(c.t):
         if comparar is digitos:
             mp.frenar('El campo %s quedó %s y tenía que ser %s' % (nombre_campo, mp.cuantos_digitos(c.t if c else '?'),
                                                                    mp.cuantos_digitos(valor)), 'transf_' + que)
@@ -296,7 +304,7 @@ def revisar(ns, monto, origen, cuenta='', cedula='', nombre='', destino=''):
     if cuenta and '*' + cuenta[-4:] not in txt:
         fallas.append('cuenta')
     a_quien = ' '.join(n.t for n in ns if compacto(n.t).startswith('a ') and n.t.rstrip().endswith('?'))
-    if cedula and not nombre and not re.search(r'(?<!\d)%s(?!\d)' % cedula, re.sub(r'[.\-]', '', a_quien or txt)):
+    if cedula and not nombre and not re.search(r'(?<!\d)0*%s(?!\d)' % cedula, re.sub(r'[.\-]', '', a_quien or txt)):
         fallas.append('cédula')
     # otros bancos: el nombre que muestra puede ser el guardado o el del banco; alcanza con una palabra del nombre
     if nombre and not any(p in compacto(a_quien or txt) for p in compacto(nombre).split() if len(p) >= 3):
@@ -441,7 +449,9 @@ def una_transferencia(ns, tipo, monto, origen, cuenta='', cedula='', nombre='', 
         ns = escribir_campo(ns, 'cuenta', cuenta, 'número de cuenta')
         ns = escribir_campo(ns, 'cedula', cedula, 'cédula')
         if tipo == 'otros':
-            ns = escribir_campo(ns, 'nombre', nombre, 'nombre', comparar=compacto)
+            # el nombre no tiene que ser exacto (18/12: el teclado se comió el "De" del final): alcanza con que
+            # estén sus dos primeras palabras. Cuenta y cédula sí, exactas.
+            ns = escribir_campo(ns, 'nombre', nombre, 'nombre', comparar=compacto, alcanza=nombre_alcanza)
         if campo_de(ns, 'monto') is None:
             ns = continuar_a_monto(ns)
     ns = poner_monto(ns, monto)

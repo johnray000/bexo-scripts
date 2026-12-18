@@ -98,7 +98,7 @@ function leerDatosPago_(texto) {
   // la primera que parezca una cédula (no "00002961", el RIF de Mercantil que viene en algunas capturas)
   var reCi = /\b([VEve])?[-.\s]{0,2}(\d{1,2}[.\s]?\d{3}[.\s]?\d{3})\b/g, ci;
   while ((ci = reCi.exec(t))) {
-    if (Number(soloDigitos_(ci[2])) >= 100000) { r.cedula = (ci[1] || 'V').toUpperCase() + soloDigitos_(ci[2]); break; }
+    if (Number(soloDigitos_(ci[2])) >= 100000) { r.cedula = normCedula_((ci[1] || 'V') + ci[2]); break; }
   }
   if (!r.banco || !r.cedula) return null;
   r.titular = mayusculaInicial_(titularDe_(t));
@@ -154,7 +154,7 @@ function leerAgenda_() {
     return {
       // Si Sheets ya convirtió a número (0102 → 102), se reponen los ceros de adelante
       fila: i + 2, clave: String(f[AG.CLAVE]), tipo: f[AG.TIPO], banco: conCeros_(f[AG.BANCO], 4),
-      numero: conCeros_(f[AG.NUM], f[AG.TIPO] === 'PM' ? 11 : 20), cedula: String(f[AG.CI]), titular: String(f[AG.TIT]),
+      numero: conCeros_(f[AG.NUM], f[AG.TIPO] === 'PM' ? 11 : 20), cedula: normCedula_(f[AG.CI]), titular: String(f[AG.TIT]),
       clientes: String(f[AG.CLI]).split(' | ').filter(String), estado: f[AG.EST],
       veces: Number(f[AG.VECES]) || 0, uso: f[AG.USO], msj: f[AG.MSJ], de: String(f[AG.DE])
     };
@@ -240,12 +240,20 @@ function usarCuentaAgenda_(cliente, clave, texto) {
  * La cuenta en formato estándar, campo por campo (para mostrar, copiar y la columna Destino):
  * [tipo corto, banco, número, cédula, titular]. Sin espacios ni puntos dentro de los números.
  */
+/** Cédula estándar: letra + número sin ceros adelante ("V01234567" → "V1234567", 18/12: Mercantil no la tomaba). */
+function normCedula_(x) {
+  var s = String(x == null ? '' : x).toUpperCase(), d = s.replace(/\D/g, '').replace(/^0+/, '');
+  if (!d) return '';
+  var l = s.match(/[VE]/);
+  return (l ? l[0] : 'V') + d;
+}
+
 function camposCuenta_(c) {
   return [
     c.tipo === 'PM' ? 'PM' : 'Transf',
     c.banco + ' ' + (BANCOS_VE[c.banco] || ''),
     soloDigitos_(c.numero),
-    String(c.cedula).replace(/[^VE0-9]/gi, '').toUpperCase(),
+    normCedula_(c.cedula),
     esTitular_(c.titular) ? mayusculaInicial_(c.titular).replace(/\s+/g, ' ') : ''   // las viejas pudieron guardar el banco o una frase
   ].map(function (x) { return String(x).trim(); });
 }
