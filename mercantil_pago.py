@@ -505,7 +505,7 @@ def revisar(ns, monto, telefono, cedula, banco, cuenta):
         fallas.append('monto')
     if digitos(telefono) not in digitos(txt):
         fallas.append('teléfono')
-    if not any(digitos(n.t) == digitos(cedula) for n in ns):
+    if not any(digitos(n.t).lstrip('0') == digitos(cedula).lstrip('0') for n in ns):
         fallas.append('cédula')
     if not any(n.t.strip().startswith(banco + ' -') for n in ns):
         fallas.append('banco')
@@ -566,7 +566,8 @@ def faltan_partes(mov, partes, archivo=None):
 def pagar(telefono, cedula, banco, monto, tel=None, mov='', fin='', partes=0):
     global T
     T = tel or Telefono()
-    telefono, cedula, banco = digitos(telefono), digitos(cedula), digitos(banco)[:4]
+    # 18/12: la cédula va sin ceros adelante ("V01234567" es 1234567)
+    telefono, cedula, banco = digitos(telefono), digitos(cedula).lstrip('0'), digitos(banco)[:4]
     if len(telefono) != 11 or not telefono.startswith('04') or not cedula or len(banco) != 4 or monto <= 0:
         raise Frenado('Datos inválidos: teléfono %s, cédula %s, banco %s, monto %s' % (telefono, cedula, banco, monto))
     ns = entrar()
