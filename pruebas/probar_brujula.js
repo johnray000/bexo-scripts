@@ -416,6 +416,17 @@ function dashLeerTasasNeta_() { return [{ f: new Date(2026, 10, 17, 9), neta: 0.
   igual(Math.round(r.ganancias.ultimos[13].rem * 10) / 10, Math.round((230000 / pa - 230000 * 0.585 / pv) * 10) / 10, 'ganancia con tus precios');
 });
 
+caso('19/12: misPrecios = promedio de tus órdenes de 24 h por moneda y punta (72 h si no hubo)', () => {
+  const filas = base.concat([F('Bybit', '17/11/2026 14:00', 'Venta', 'USDT', 100, 'VES', 118900, 1189),
+    F('Bybit', '17/11/2026 15:00', 'Venta', 'USDT', 50, 'VES', 59000, 1180),
+    F('Bybit', '15/11/2026 15:00', 'Compra', 'USDT', 20, 'VES', 21000, 1050)]);
+  const r = correr(filas);
+  const v = r.misPrecios.VES.Venta;
+  igual([v.precio, v.n, v.usdt, v.horas], [Math.round(177900 / 150 * 100) / 100, 2, 150, 24], 'venta VES 24 h');
+  igual(r.misPrecios.VES.Compra.horas, 72, 'compra VES de hace 2 días');
+  igual(r.misPrecios.ARS.Compra, undefined, 'sin órdenes ARS');
+});
+
 let bien = 0;
 casos.forEach(([nombre, f]) => {
   try { f(); bien++; console.log('BIEN', nombre); } catch (e) { console.log('MAL ', nombre, '\n     ', e.message); }
