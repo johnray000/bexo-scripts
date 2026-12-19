@@ -555,6 +555,7 @@ function dashboardP2P_(vivos, okxVivos, radarBybit, radarBitget) {
       margen: compraHoy ? dashR_((ventaHoy / compraHoy - 1) * 100, 1) : 0, minimo: DASH_MARGEN_MIN * 100
     },
     anuncios: anuncios,
+    misPrecios: dashMisPrecios_(ok, ahora),
     bitget: dashBitget_(zona, ords, ahora),
     okxNeto: dashOkxNeto_(ords, ahora, zona),
     okxComerciante: dashOkxComerciante_(ords, ahora, zona),
@@ -592,6 +593,31 @@ function dashboardP2P_(vivos, okxVivos, radarBybit, radarBitget) {
     try { salida.revision = revisarBrujula_(ords, salida, desde, ahora, zona); } catch (e) { salida.revision = [{ estado: 'mal', prueba: 'revisión', detalle: String(e.message || e) }]; }
   }
   return salida;
+}
+
+/**
+ * Tus precios recientes por moneda y punta, para las tarjetas de margen (19/12): promedio ponderado de tus órdenes
+ * USDT/USDC completadas en las últimas 24 h; si no hubo, las de 72 h (marcadas con horas: 72).
+ * { UYU: { Compra: {precio, n, usdt, hace, horas}, Venta: {...} }, VES: {...}, ARS: {...} }. hace = minutos desde la última.
+ */
+function dashMisPrecios_(ok, ahora) {
+  var out = {};
+  ['UYU', 'VES', 'ARS'].forEach(function (mon) {
+    out[mon] = {};
+    ['Compra', 'Venta'].forEach(function (tipo) {
+      var de = ok.filter(function (o) { return o.mon === mon && o.tipo === tipo && o.monto > 0 && o.cant > 0 &&
+        (!o.cripto || o.cripto === 'USDT' || o.cripto === 'USDC') && o.f <= ahora; });
+      [24, 72].some(function (h) {
+        var l = de.filter(function (o) { return ahora - o.f <= h * 36e5; });
+        if (!l.length) return false;
+        var m = 0, c = 0, ult = 0;
+        l.forEach(function (o) { m += o.monto; c += o.cant; ult = Math.max(ult, +o.f); });
+        out[mon][tipo] = { precio: dashR_(m / c, m / c >= 100 ? 2 : 3), n: l.length, usdt: Math.round(c), hace: Math.round((ahora - ult) / 6e4), horas: h };
+        return true;
+      });
+    });
+  });
+  return out;
 }
 
 /**
