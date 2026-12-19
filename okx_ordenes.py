@@ -42,8 +42,21 @@ ENLACES_P2P = ['okx://p2p', 'okx://p2p/home', 'okx://p2p/order', 'okx://p2p/orde
                'https://www.okx.com/es-la/p2p-markets/uyu/buy-usdt', 'https://app.okx.com/p2p']
 
 
+def con_rotacion_intacta(args):
+    """`monkey` (lo que usamos para abrir apps) al terminar "suelta" la rotación y eso PRENDE la rotación automática
+    (19/12: john la tenía apagada y se le prendía sola). Se anota cómo estaba antes y se deja igual después: si la
+    tenía apagada queda apagada, y si la prendió a mano queda prendida."""
+    args = list(args)
+    if args[:2] != ['shell', 'monkey']:
+        return args
+    volver = ''.join('case $%s in [0-3]) settings put system %s $%s;; esac; ' % (v, k, v)
+                     for v, k in (('u', 'user_rotation'), ('r', 'accelerometer_rotation')))
+    return ['shell', 'r=$(settings get system accelerometer_rotation); u=$(settings get system user_rotation); '
+            + ' '.join(args[1:]) + '; ' + volver]
+
+
 def adb(*args, salida=True, espera=60):
-    r = subprocess.run(['adb'] + list(args), capture_output=True, text=True, timeout=espera)
+    r = subprocess.run(['adb'] + con_rotacion_intacta(args), capture_output=True, text=True, timeout=espera)
     return r.stdout if salida else r.returncode
 
 
