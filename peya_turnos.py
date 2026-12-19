@@ -377,14 +377,11 @@ def notificar(titulo, texto):
 
 
 def anunciar(frase):
-    """Pitido agudo y fuerte y DESPUÉS la voz (si arrancan juntos la voz corta el pitido). En otro hilo, para
-    no frenar nada; el script espera a que termine antes de salir."""
+    """Pitido agudo y fuerte, sin voz (19/12: todas las alarmas quedan solo con pitidos; `frase` va al log).
+    En otro hilo, para no frenar nada; el script espera a que termine antes de salir."""
     import threading
-
-    def sonar():
-        pitido('turno')
-        subprocess.run(['termux-tts-speak', frase], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    threading.Thread(target=sonar).start()
+    print(time.strftime('%H:%M:%S'), frase, flush=True)
+    threading.Thread(target=pitido, args=('turno',)).start()
 
 
 def foto(nombre):

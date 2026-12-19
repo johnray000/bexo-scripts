@@ -4,18 +4,22 @@
 La app de Binance no avisa bien y, si no atendés a tiempo, las órdenes se cancelan y te cierran el anuncio
 (16/11: 9 ventas canceladas por compradores entre 12:23 y 14:46 → anuncios de venta cerrados por 1 día).
 Cada 2 min mira tus órdenes de Binance y de Bybit (keys de solo lectura de ~/.subir-ordenes.env; Bybit solo si está
-BYBIT_KEY) y avisa con notificación + sonido + voz (las de Bybit dicen "… en Bybit"):
+BYBIT_KEY) y avisa con notificación + pitidos (sin voz desde el 19/12). Las dos se leen igual: la lista EN VIVO de
+órdenes sin terminar (Bybit: order/pending; Binance: agent/orderMatch/listOrders). El historial de Binance queda de
+respaldo y para saber si la orden es de tu anuncio; si la lista en vivo falla, la alarma sigue con el historial solo.
   - COMPRA abierta en tu anuncio, esperando que pagues: pitidos agudos al máximo, repite cada 5 min.
     "YA ME ENTERÉ" la calla 30 min; si después sigue sin pagar, vuelve con más pitidos.
   - VENTA nueva en tu anuncio: un ding-ding ("caja registradora") al 75% del volumen. Si en 10 min no tocaste
     "YA ME ENTERÉ", suena UNA vez más al máximo y nada más.
-  - VENTA PAGADA (el comprador marcó "Pagado"): una escalera de notas al 75% y "Te pagaron 1500 por Prex. Revisá
-    y liberá". Si en 10 min no tocaste "YA ME ENTERÉ", una vez más al máximo. Liberada o cancelada: no suena.
+  - VENTA PAGADA (el comprador marcó "Pagado"): una escalera de notas al 75% y "TE PAGARON 1500 por Prex" en la
+    notificación. Si en 10 min no tocaste "YA ME ENTERÉ", una vez más al máximo. Liberada o cancelada: no suena.
 
   python alerta_compras.py            # queda corriendo (lo arranca telefono/alerta.sh)
   python alerta_compras.py --probar   # una sola vuelta, muestra lo que ve y suena una alarma de prueba
 """
 import argparse
+import hashlib
+import hmac
 import json
 import math
 import os
@@ -23,6 +27,9 @@ import struct
 import subprocess
 import sys
 import time
+import urllib.error
+import urllib.parse
+import urllib.request
 import wave
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -39,7 +46,13 @@ CANCELADAS = ('CANCELLED', 'CANCELLED_BY_SYSTEM')
 VOLUMEN_SUAVE = 0.75                      # ventas: primero al 75% del volumen multimedia...
 SUBIR_VOLUMEN_S = 10 * 60                 # ...y si en 10 min no tocaste YA ME ENTERÉ, una vez más al máximo
 
-# (tipo, estado de Binance) → qué decir. repetir/silencio en segundos; veces: máximo de alarmas por orden.
+# Lista en vivo de órdenes de Binance (la "Agent SAPI" que publicó Binance en 2026; anda con key de solo lectura).
+# Doc: github.com/binance/binance-skills-hub, skills/binance/p2p/references/agent-sapi-api.md
+LISTA_VIVO = 'https://api.binance.com/sapi/v1/c2c/agent/orderMatch/listOrders'
+ESTADOS_VIVO = {0: 'PENDING', 1: 'TRADING', 2: 'BUYER_PAYED', 3: 'DISTRIBUTING', 4: 'COMPLETED', 5: 'IN_APPEAL',
+                6: 'CANCELLED', 7: 'CANCELLED_BY_SYSTEM'}
+
+# (tipo, estado de Binance) → qué aviso. repetir/silencio en segundos; veces: máximo de alarmas por orden.
 AVISOS = {
     ('BUY', 'PENDING'): 'compra', ('BUY', 'TRADING'): 'compra',
     ('SELL', 'PENDING'): 'venta', ('SELL', 'TRADING'): 'venta',
@@ -47,15 +60,12 @@ AVISOS = {
 }
 TEXTOS = {
     'compra': dict(repetir=5 * 60, silencio=30 * 60,
-                   titulo='🚨 COMPRA ABIERTA: pagá %s', insiste='🚨🚨 SIGUE SIN PAGAR: %s',
-                   voz='Orden de compra abierta. Pagá %s', voz_insiste='Todavía no pagaste la compra de %s'),
+                   titulo='🚨 COMPRA ABIERTA: pagá %s', insiste='🚨🚨 SIGUE SIN PAGAR: %s'),
     'venta': dict(repetir=SUBIR_VOLUMEN_S, veces=2, sonido=1, silencio=7 * 24 * 3600,
-                  titulo='💰 VENTA NUEVA: %s · abrí el chat', insiste='',
-                  voz='Venta nueva de %s', voz_insiste=''),
+                  titulo='💰 VENTA NUEVA: %s · abrí el chat', insiste=''),
     # El comprador marcó "Pagado": revisá la cuenta y liberá. Otro sonido (escalera) para no confundirla con una venta.
     'liberar': dict(repetir=SUBIR_VOLUMEN_S, veces=2, sonido=2, silencio=7 * 24 * 3600,
-                    titulo='✅ TE PAGARON %s · revisá y liberá', insiste='',
-                    voz='Te pagaron %s. Revisá y liberá', voz_insiste=''),
+                    titulo='✅ TE PAGARON %s · revisá y liberá', insiste=''),
 }
 
 
@@ -65,6 +75,83 @@ def mis_ordenes(cfg, tipo, horas):
     r = firmar_y_pedir(cfg, {'tradeType': tipo, 'startTimestamp': ahora - horas * HORA_MS,
                              'endTimestamp': ahora, 'page': 1, 'rows': 50})
     return [dict(o, tradeType=tipo) for o in (r.get('data') or []) if o.get('advertisementRole') != 'TAKER']
+
+
+def pedir_vivo(cfg, cuerpo, _reintento=True):
+    """POST firmado a la lista en vivo: timestamp y firma van en la URL, los filtros en el cuerpo (JSON)."""
+    query = urllib.parse.urlencode({'recvWindow': 10000, 'timestamp': hora_binance_ms()})
+    firma = hmac.new(cfg['BINANCE_SECRET'].encode(), query.encode(), hashlib.sha256).hexdigest()
+    req = urllib.request.Request(LISTA_VIVO + '?' + query + '&signature=' + firma, method='POST',
+                                 data=json.dumps(cuerpo).encode(),
+                                 headers={'X-MBX-APIKEY': cfg['BINANCE_KEY'], 'Content-Type': 'application/json',
+                                          'User-Agent': 'binance-wallet/1.0.0 (Skill)'})
+    try:
+        with urllib.request.urlopen(req, timeout=20) as r:
+            res = json.load(r)
+    except urllib.error.HTTPError as e:
+        texto = e.read()[:300].decode('utf-8', 'replace')
+        if '-1021' in texto and _reintento:     # hora corrida: medir de nuevo y probar una vez más
+            hora_binance_ms(forzar=True)
+            return pedir_vivo(cfg, cuerpo, _reintento=False)
+        raise SystemExit('Binance en vivo %s: %s' % (e.code, texto))
+    if str(res.get('code')) not in ('000000', '0') and res.get('success') is not True:
+        raise SystemExit('Binance en vivo %s: %s' % (res.get('code'), res.get('message') or res.get('msg')))
+    datos = res.get('data')
+    if isinstance(datos, dict):                 # por si viene paginado adentro de data
+        datos = datos.get('list') or datos.get('data') or datos.get('rows') or []
+    return datos or []
+
+
+def _estado_vivo(v):
+    try:
+        return ESTADOS_VIVO.get(int(v), 'OTRO')
+    except (TypeError, ValueError):
+        return str(v or 'OTRO').upper()          # por si algún día lo manda con nombre
+
+
+def _ms(v):
+    try:
+        return int(float(v))
+    except (TypeError, ValueError):
+        return 0
+
+
+def binance_vivo(cfg):
+    """Órdenes de Binance de las últimas horas leídas en vivo, con la misma forma que las del historial. Es lo mismo
+    que hace Bybit con order/pending: el estado (sin pagar / pagada) sale al instante. El rol (si es de tu anuncio)
+    no viene acá: lo completa vuelta() con el historial; sin dato queda MAKER (mejor que suene de más)."""
+    desde = hora_binance_ms() - VENTANA_VENTAS_H * HORA_MS
+    lista = []
+    for pagina in range(1, 6):                  # 20 por página (el máximo): hasta 100 órdenes en 6 h
+        items = pedir_vivo(cfg, {'startDate': desde, 'page': pagina, 'rows': 20})
+        lista += items
+        if len(items) < 20:
+            break
+    salida = []
+    for o in lista:
+        lado = str(o.get('tradeType'))
+        salida.append({'orderNumber': str(o.get('orderNumber')),
+                       'tradeType': 'BUY' if lado in ('0', 'BUY') else 'SELL',
+                       'orderStatus': _estado_vivo(o.get('orderStatus')), 'estadoCrudo': o.get('orderStatus'),
+                       'advertisementRole': 'MAKER', 'totalPrice': o.get('totalPrice'), 'fiat': o.get('fiat') or '',
+                       'amount': o.get('amount'), 'asset': o.get('asset') or '', 'createTime': _ms(o.get('createTime')),
+                       'advNo': o.get('advNo')})
+    return salida
+
+
+def unir_binance(vivo, historial):
+    """Junta las dos fuentes de Binance. Manda el estado en vivo; del historial salen el rol (MAKER/TAKER) y el banco.
+    Una orden activa que solo está en el historial también entra: si la lista en vivo no la trajo, mejor sonar."""
+    por_n = {str(o.get('orderNumber')): o for o in historial}
+    unidas = []
+    for o in vivo:
+        h = por_n.pop(o['orderNumber'], None)
+        if h:
+            o['advertisementRole'] = h.get('advertisementRole') or 'MAKER'
+            o['payMethodName'] = h.get('payMethodName') or ''
+            o['fiat'] = o['fiat'] or h.get('fiat') or ''
+        unidas.append(o)
+    return unidas + list(por_n.values())
 
 
 def archivo_pitido(n):
@@ -142,10 +229,9 @@ def pitar(n):
 
 
 def probar_sonidos():
-    """Toca las opciones de venta al 75% del volumen, cada una dos veces y anunciada por voz."""
+    """Toca las opciones de venta al 75% del volumen, cada una dos veces (el número sale en pantalla)."""
     for n, (desc, _) in sorted(SONIDOS.items()):
         print('Opción %d: %s' % (n, desc), flush=True)
-        subprocess.run(['termux-tts-speak', '-s', 'ALARM', 'Opción %d' % n], check=False)
         time.sleep(0.5)
         for _ in range(2):
             tocar(*archivo_sonido(n), volumen=VOLUMEN_SUAVE)
@@ -162,13 +248,12 @@ def marca_ya(n, clase):
 def montos(o):
     try:
         monto = '{:,}'.format(int(float(o.get('totalPrice')))).replace(',', '.')
-        hablado = str(int(float(o.get('totalPrice'))))
     except (TypeError, ValueError):
-        monto = hablado = str(o.get('totalPrice'))
-    return '%s %s' % (monto, o.get('fiat') or ''), hablado
+        monto = str(o.get('totalPrice'))
+    return '%s %s' % (monto, o.get('fiat') or '')
 
 
-def notificar(id_, titulo, contenido, pitidos, frase, boton=None, sonido=None, volumen=1.0):
+def notificar(id_, titulo, contenido, pitidos, boton=None, sonido=None, volumen=1.0):
     cmd = ['termux-notification', '--id', id_, '--title', titulo, '--content', contenido,
            '--icon', 'warning', '--led-color', 'ff0000',
            '--priority', 'max', '--vibrate', '1000,500,1000,500,1000']
@@ -179,17 +264,16 @@ def notificar(id_, titulo, contenido, pitidos, frase, boton=None, sonido=None, v
         tocar(*archivo_sonido(sonido), volumen=volumen)
     else:
         pitar(pitidos)
-    subprocess.run(['termux-tts-speak', '-s', 'ALARM', frase], check=False)
 
 
-# Cómo se dice cada método de pago (se busca el pedazo, sin mayúsculas ni acentos, en lo que manda Binance).
+# Cómo se muestra cada método de pago (se busca el pedazo, sin mayúsculas ni acentos, en lo que manda Binance).
 BANCOS = (('prex', 'Prex'), ('itau', 'Itaú'), ('midinero', 'Mi Dinero'), ('redpagos', 'Mi Dinero'),
           ('mercado', 'Mercado Pago'), ('oca', 'OCA'))
 CAMPOS_METODO = ('payMethodName', 'tradeMethodName', 'payMethod', 'payType')
 
 
 def banco(o):
-    """Método de pago de la orden dicho lindo ('Prex', 'Itaú'…), o '' si Binance no lo manda."""
+    """Método de pago de la orden escrito lindo ('Prex', 'Itaú'…), o '' si Binance no lo manda."""
     crudo = next((str(o[k]) for k in CAMPOS_METODO if o.get(k)), '')
     plano = crudo.lower().replace('ú', 'u').replace(' ', '').replace('_', '')
     return next((lindo for clave, lindo in BANCOS if clave in plano), crudo)
@@ -199,16 +283,16 @@ def sonar(o, clase, insiste=False, fuerte=True):
     """fuerte=False: las ventas suenan al 75% del volumen; si en 10 min no tocaste YA ME ENTERÉ, una vez más al máximo."""
     n = str(o.get('orderNumber'))
     t = TEXTOS[clase]
-    monto, hablado = montos(o)
+    monto = montos(o)
     if t.get('sonido') and banco(o):
-        monto, hablado = '%s por %s' % (monto, banco(o)), '%s por %s' % (hablado, banco(o))
+        monto = '%s por %s' % (monto, banco(o))
     if o.get('exchange'):
-        monto, hablado = '%s en %s' % (monto, o['exchange']), '%s en %s' % (hablado, o['exchange'])
+        monto = '%s en %s' % (monto, o['exchange'])
     cant = '%s %s' % (o.get('amount'), o.get('asset'))
-    minutos = int((time.time() * 1000 - int(o.get('createTime') or 0)) / 60000)
+    minutos = max(0, int((time.time() * 1000 - _ms(o.get('createTime'))) / 60000)) if _ms(o.get('createTime')) else 0
     notificar(n[-9:], t['insiste' if insiste else 'titulo'] % monto,
               '%s · abierta hace %d min · orden …%s' % (cant, minutos, n[-6:]),
-              PITIDOS[insiste], t['voz_insiste' if insiste else 'voz'] % hablado, boton=marca_ya(n, clase),
+              PITIDOS[insiste], boton=marca_ya(n, clase),
               sonido=t.get('sonido'), volumen=1.0 if fuerte else VOLUMEN_SUAVE)
     print(time.strftime('%Y-%m-%d %H:%M:%S'), 'alarma', clase, 'insiste' if insiste else '', monto, '…' + n[-6:],
           flush=True)
@@ -219,6 +303,7 @@ class Estado:
         self.avisadas = {}          # orden → (clase, cuándo sonó la última vez)
         self.fichas = set()         # órdenes de Bybit cuya ficha de contraparte ya salió (o falló 3 veces)
         self.fallos_ficha = {}
+        self.fuente_binance = None  # 'vivo' o 'historial': se anota en el log solo cuando cambia
 
 
 def revisar_activas(activas, est, ahora, limpiar=True):
@@ -282,19 +367,31 @@ def fichas_bybit(cfg, est, pend):
 
 
 def vuelta(cfg, est):
-    """Una revisión de Binance (compras y ventas) y Bybit. Si una parte falla, las otras igual se revisan."""
+    """Una revisión de Binance (en vivo + historial) y Bybit. Si una parte falla, las otras igual se revisan."""
     activas, error = [], None
-    ventas = None
+    historial, ventas, error_hist = [], None, None
     for tipo, horas in (('BUY', 2), ('SELL', VENTANA_VENTAS_H)):
         try:
             lista = mis_ordenes(cfg, tipo, horas)
         except (Exception, SystemExit) as e:
-            error = e
+            error_hist = e
             continue
         if tipo == 'SELL':
             ventas = lista
-        activas += [(o, AVISOS[(tipo, o.get('orderStatus'))]) for o in lista
-                    if (tipo, o.get('orderStatus')) in AVISOS]
+        historial += lista
+    try:
+        binance = unir_binance(binance_vivo(cfg), historial)
+        fuente, error_vivo = 'vivo', None    # en vivo trae todas: aunque falle el historial, se puede limpiar
+    except (Exception, SystemExit) as e:
+        binance, fuente, error_vivo = historial, 'historial', e
+        error = error_hist                    # solo historial: si falló una mitad, no limpiar
+    if fuente != est.fuente_binance:
+        print(time.strftime('%Y-%m-%d %H:%M'), 'Binance: leyendo',
+              'la lista en vivo' if fuente == 'vivo' else 'solo el historial (en vivo falló: %s)' % error_vivo,
+              flush=True)
+        est.fuente_binance = fuente
+    activas += [(o, AVISOS[(o['tradeType'], o.get('orderStatus'))]) for o in binance
+                if o.get('advertisementRole') != 'TAKER' and (o['tradeType'], o.get('orderStatus')) in AVISOS]
     if cfg.get('BYBIT_KEY'):                 # Bybit: solo si está la key en el .env
         try:
             pend = bybit_ordenes.pendientes(cfg)
@@ -324,6 +421,12 @@ if __name__ == '__main__':
     if args.probar:
         est = Estado()
         activas, ventas = vuelta(cfg, est)
+        try:
+            vivo = binance_vivo(cfg)
+            print('Binance en vivo: %d órdenes en las últimas %d h (%s)' % (len(vivo), VENTANA_VENTAS_H, ', '.join(
+                '%s %s(%s)' % (o['tradeType'], o['orderStatus'], o['estadoCrudo']) for o in vivo[:8]) or '-'))
+        except (Exception, SystemExit) as e:
+            print('Binance en vivo: NO ANDA, sigo con el historial solo:', e)
         if cfg.get('BYBIT_KEY'):
             try:
                 pend = bybit_ordenes.pendientes(cfg)

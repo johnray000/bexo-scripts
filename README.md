@@ -14,10 +14,11 @@ Scripts que corren en el teléfono (Termux). Sin claves: la key de Binance vive 
   (Bybit solo si está `BYBIT_KEY` en el .env).
 
 Log en el teléfono: `tail -5 ~/subir.log`
-- `alerta_compras.py`: alarma (notificación + pitidos + voz) por las órdenes de tus anuncios de Binance: compra abierta
+- `alerta_compras.py`: alarma (notificación + pitidos, sin voz) por las órdenes de tus anuncios de Binance y Bybit: compra abierta
   (pitidos cada 5 min hasta que pagues) y venta nueva (un ding-ding al 75%; si en 10 min no tocaste YA ME ENTERÉ,
-  uno más al máximo y nada más) y venta pagada (escalera de notas: "Te pagaron 1500 por Prex. Revisá y liberá",
-  mismo esquema); revisa Binance y Bybit (si está BYBIT_KEY) cada 2 min. `telefono/alerta.sh` la arranca si no está corriendo (Termux lo corre cada 15 min).
+  uno más al máximo y nada más) y venta pagada (escalera de notas,
+  mismo esquema); revisa Binance y Bybit (si está BYBIT_KEY) cada 2 min, las dos con su lista EN VIVO de órdenes
+  sin terminar (Binance: `agent/orderMatch/listOrders`; si falla, sigue con el historial). `telefono/alerta.sh` la arranca si no está corriendo (Termux lo corre cada 15 min).
   Log: `tail -5 ~/alerta.log`
 - `bybit_contraparte.py`: con cada orden nueva de Bybit la alarma manda además por ntfy una tarjeta (sin voz) con la ficha de la
   contraparte: semáforo 🔴🟡🟢 y negativos en el título; positivos, antigüedad, últimos 30 días y cuántas veces operó
