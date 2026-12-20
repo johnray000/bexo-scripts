@@ -16,9 +16,11 @@ Entiende tres comandos:
 Comandos de hace más de MAX_EDAD_S se ignoran: una orden vieja ya no sirve. De a uno: mientras arma una orden, los
 que llegan esperan su turno (y si para entonces son viejos, se ignoran).
 """
+import fcntl
 import json
 import os
 import re
+import signal
 import subprocess
 import sys
 import time
@@ -34,6 +36,40 @@ LINK_BINANCE = re.compile(r'^https://c2c\.binance\.com/\S*[?&]code=\d+\S*$')
 CMD_MERCANTIL = re.compile(r'^mercantil ([\w.:-]{1,80}(?:#\d{1,2})?)$')   # "#2": pago 2 de un reparto
 LOG_MERCANTIL = os.path.expanduser('~/mercantil_pago.log')
 ENV = os.path.expanduser('~/.subir-ordenes.env')
+
+
+CANDADO = os.path.expanduser('~/.escuchar_ntfy.lock')
+
+
+def quedarme_solo(ruta=CANDADO, espera_s=10):
+    """20/12: había dos escuchando a la vez: la misma orden se armó dos veces y los dos recorridos se pisaron en la
+    pantalla. El que arranca último corta al anterior (que tiene el código viejo) y se queda con el candado.
+    Devuelve el archivo abierto: mientras el proceso viva, el candado es suyo."""
+    f = open(ruta, 'a+')
+    try:
+        fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        f.seek(0)
+        viejo = f.read().strip()
+        if viejo.isdigit() and int(viejo) != os.getpid():
+            print('%s ya había otro escuchando (pid %s): lo corto' % (hora(), viejo), flush=True)
+            try:
+                os.kill(int(viejo), signal.SIGTERM)
+            except OSError:
+                pass
+        for _ in range(espera_s * 10):
+            try:
+                fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                break
+            except OSError:
+                time.sleep(0.1)
+        else:
+            sys.exit('Hay otro escuchando ntfy y no lo pude cortar: no arranco un segundo.')
+    f.seek(0)
+    f.truncate()
+    f.write(str(os.getpid()))
+    f.flush()
+    return f
 
 
 def hora():
@@ -182,6 +218,7 @@ def escuchar():
     t = tema()
     if not t:
         sys.exit('Falta ~/.bexo-ntfy (el nombre del tema de ntfy).')
+    candado = quedarme_solo()  # noqa: F841  (se suelta solo cuando el proceso termina)
     ultimo, espera = None, 2
     print('%s escuchando %s-cmd (Ctrl+C para parar)' % (hora(), t[:9] + '…'), flush=True)
     publicar('Teléfono listo', 'Escuchando los botones de ntfy.', 2, ('ear',))
