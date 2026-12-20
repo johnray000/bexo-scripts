@@ -18,7 +18,8 @@ Log en el teléfono: `tail -5 ~/subir.log`
   (pitidos cada 5 min hasta que pagues) y venta nueva (un ding-ding al 75%; si en 10 min no tocaste YA ME ENTERÉ,
   uno más al máximo y nada más) y venta pagada (escalera de notas,
   mismo esquema); revisa Binance y Bybit (si está BYBIT_KEY) cada 2 min, las dos con su lista EN VIVO de órdenes
-  sin terminar (Binance: `agent/orderMatch/listOrders`; si falla, sigue con el historial). `telefono/alerta.sh` la arranca si no está corriendo (Termux lo corre cada 15 min).
+  sin terminar (Binance: `agent/orderMatch/listOrders`; si falla, sigue con el historial). Si la orden es en el anuncio de
+  otro (la tomaste vos), solo suena cuando te pagaron y tenés que liberar; la notificación dice "Tu anuncio" o "Anuncio de otro". `telefono/alerta.sh` la arranca si no está corriendo (Termux lo corre cada 15 min).
   Log: `tail -5 ~/alerta.log`
 - `bybit_contraparte.py`: con cada orden nueva de Bybit la alarma manda además por ntfy una tarjeta (sin voz) con la ficha de la
   contraparte: semáforo 🔴🟡🟢 y negativos en el título; positivos, antigüedad, últimos 30 días y cuántas veces operó
