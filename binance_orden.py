@@ -491,13 +491,20 @@ def en_filtrar(ns, monto, metodo, estado):
     return 'filtro (completo)'
 
 
+TITULO_METODO = ('Método de Pago', 'Método(s) de pago')   # 20/12: la app pasó a decir "Método(s) de pago"
+
+
+def titulo_metodo(ns):
+    return con(ns, *TITULO_METODO)
+
+
 def etiqueta_metodo(ns):
     """El texto chico a la derecha del título "Método de Pago" ("Todo", "(1 seleccionado/s)" o el nombre elegido).
     Grabación 17:21: con ninguno elegido dice "Todo"."""
-    tit = con(ns, 'Método de Pago')
+    tit = titulo_metodo(ns)
     if not tit:
         return None
-    fila = [n for n in ns if n.t and abs(n.y - tit[0].y) < 40 and n.x > tit[0].x + 300 and n.t != 'Método de Pago']
+    fila = [n for n in ns if n.t and abs(n.y - tit[0].y) < 40 and n.x > tit[0].x + 300 and n not in tit]
     return fila[0].t if fila else None
 
 
@@ -515,7 +522,7 @@ def seleccionados(ns):
 
 def botones_metodo(ns):
     """Los botones de la sección "Método de Pago" (entre su título y "País/región")."""
-    tit = con(ns, 'Método de Pago')
+    tit = titulo_metodo(ns)
     if not tit:
         return []
     hasta = min([n.y for n in con(ns, 'País/región')] + [n.y - 30 for n in con(ns, 'Restablecer')] + [10 ** 5])
