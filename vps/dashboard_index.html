@@ -113,7 +113,16 @@ td.n,th.n{text-align:right}
 .pb-row.mer .pb-l b{color:var(--warn)}
 .pb-obj{position:absolute;top:-22px;bottom:0;width:0;border-left:1.5px dashed #8b949e;pointer-events:none}
 .pb-obj span{position:absolute;top:0;font-size:11px;color:var(--tx);white-space:nowrap;transform:translateY(-2px)}
-.pb-obj span{left:5px}.pb-obj span.izq{left:auto;right:5px}
+.pb-obj span{left:5px}
+.pb-dot{position:absolute;top:50%;width:12px;height:12px;margin:-6px 0 0 -6px;border-radius:50%;background:#e6edf3}
+.pb-row.an .pb-seg,.pb-row.an .pb-dot{background:#58a6ff}.pb-row.an .pb-l b{color:#79b8ff}
+.pb-row.ult .pb-seg,.pb-row.ult .pb-dot{background:#8b98a8}
+.pb-row.mer .pb-dot{background:var(--warn)}
+.pb-row.rec .pb-dot{background:var(--panel);border:2.5px solid #a371f7}.pb-row.rec .pb-l b{color:#c297ff}
+.pb-row{height:40px}
+.pb{margin-top:44px}
+.pb-obj.alto{top:-42px}.pb-obj{top:-22px}
+.pb-obj span.izq{left:auto;right:5px}
 table.mg{width:100%;border-collapse:collapse;margin:4px 0 6px;font-variant-numeric:tabular-nums}
 table.mg th{font-size:11.5px;font-weight:500;color:var(--mut);text-align:left;padding:2px 8px 4px}
 table.mg td{padding:6px 8px;border-top:1px solid #222b38;vertical-align:top}
@@ -499,25 +508,52 @@ table.mg tr.mer b{color:var(--warn)}
       var mg = function (c, v) { return c > 0 && v > 0 ? (v / c - 1) * 100 : null; };
       var margen = mg(compra, venta), bien = margen >= minimo;
       var base = tC && tV ? 'tu margen' : !tC && !tV ? 'mercado' : 'con mercado en la ' + (tC ? 'venta' : 'compra');
-      var piso = compra * (1 + minimo / 100);
-      // Escala: todos los precios + el objetivo, con aire a los costados para los rótulos (van afuera de cada franja).
-      var vals = [compra, venta, piso].concat(mk ? [mC, mV] : []);
+      var piso = compra * (1 + minimo / 100), techo = venta / (1 + minimo / 100);
+      // Recomendado: el precio del mercado si te deja el margen; si no, el límite que te lo deja.
+      var recC = mk ? Math.min(mC, techo) : techo, recV = mk ? Math.max(mV, piso) : piso;
+      var o24C = ords.Compra && ords.Compra.horas === 24 ? ords.Compra.precio : 0, o24V = ords.Venta && ords.Venta.horas === 24 ? ords.Venta.precio : 0;
+      var uC = ords.ultCompra || null, uV = ords.ultVenta || null;
+      var hace = function (u) { var h = u.hace / 60; return h < 1 ? 'hace ' + u.hace + ' min' : h < 48 ? 'hace ' + Math.round(h) + ' h' : 'hace ' + Math.round(h / 24) + ' d'; };
+      // Escala: todo lo que se dibuja, con aire a los costados para los rótulos (van afuera de cada franja).
+      var vals = [compra, venta, piso, techo, recC, recV, anC && anC.precio, anV && anV.precio, o24C, o24V, uC && uC.precio, uV && uV.precio]
+        .concat(mk ? [mC, mV] : []).filter(function (x) { return x > 0; });
       var a = Math.min.apply(null, vals), b = Math.max.apply(null, vals), span = (b - a) || b * 0.02;
-      var lo = a - span * 0.32, hi = b + span * 0.32;
+      var aire = window.innerWidth < 600 ? 0.62 : 0.3, lo = a - span * aire, hi = b + span * aire;
       var pos = function (x) { return (x - lo) / (hi - lo) * 100; };
-      var fila = function (k, c, v, cls, sc, sv, pc, nota) {
-        var x1 = pos(Math.min(c, v)), x2 = pos(Math.max(c, v)), m = mg(c, v);
-        return '<div class="pb-row ' + cls + '"><div class="pb-k">' + k + '<b style="color:var(' + (m >= minimo ? '--ok' : '--bad') + ')">' + n(m, 1) + '%</b></div>' +
-          '<div class="pb-t"><span class="pb-seg' + (m >= minimo ? ' ok' : ' bad') + (nota ? ' parcial' : '') + '" style="left:' + x1 + '%;width:' + (x2 - x1) + '%"></span>' +
-          '<span class="pb-l izq" style="right:' + (100 - pos(c)) + '%"><b>' + fx(c) + '</b>' + sc + '</span>' +
-          '<span class="pb-l der" style="left:' + pos(v) + '%"><b>' + fx(v) + '</b>' + sv + '</span></div></div>';
+      // Una franja de compra (c) a venta (v). Si falta una punta, un punto solo.
+      var fila = function (k, c, v, cls, sc, sv, rayada, puntos) {
+        var m = puntos ? null : mg(c, v), pc = m == null ? '' : '<b style="color:var(' + (m >= minimo ? '--ok' : '--bad') + ')">' + n(m, 1) + '%</b>';
+        var h = '<div class="pb-row ' + cls + '"><div class="pb-k">' + k + pc + '</div><div class="pb-t">';
+        if (c > 0 && v > 0 && v < c) {   // venta más barata que la compra: el rótulo más barato a la izquierda
+          var t = c; c = v; v = t; t = sc; sc = sv; sv = t;
+        }
+        if (puntos) {
+          [c, v].forEach(function (x) { if (x > 0) h += '<span class="pb-dot" style="left:' + pos(x) + '%"></span>'; });
+        } else if (c > 0 && v > 0) {
+          var x1 = pos(Math.min(c, v)), x2 = pos(Math.max(c, v));
+          h += '<span class="pb-seg' + (m >= minimo ? ' ok' : ' bad') + (rayada ? ' parcial' : '') + '" style="left:' + x1 + '%;width:' + (x2 - x1) + '%"></span>';
+        } else {
+          h += '<span class="pb-dot" style="left:' + pos(c || v) + '%"></span>';
+        }
+        if (c > 0) h += '<span class="pb-l izq" style="right:' + (100 - pos(c)) + '%"><b>' + fx(c) + '</b>' + sc + '</span>';
+        if (v > 0) h += '<span class="pb-l der" style="left:' + pos(v) + '%"><b>' + fx(v) + '</b>' + sv + '</span>';
+        return h + '</div></div>';
       };
-      var bar = '<div class="pb"><div class="pb-obj" style="left:calc(64px + (100% - 64px) * ' + (pos(piso) / 100) + ')"><span class="' + (pos(piso) > 50 ? 'izq' : '') + '">venta mínima para ' + n(minimo) + '%: <b>' + fx(piso) + '</b></span></div>' +
-        fila('Vos', compra, venta, 'vos', tC ? 'compra' : 'compra (mercado)', tV ? 'venta' : 'venta (mercado)', null, !(tC && tV)) +
-        (mk ? fila('Mercado', mC, mV, 'mer', 'pagan', 'piden', null, false) : '') + '</div>';
+      var linea = function (x, txt, arriba) {
+        return '<div class="pb-obj' + (arriba ? ' alto' : '') + '" style="left:calc(64px + (100% - 64px) * ' + (pos(x) / 100) + ')"><span class="' + (pos(x) > 50 ? 'izq' : '') + '">' + txt + ' <b>' + fx(x) + '</b></span></div>';
+      };
+      var filas = [];
+      if (anC || anV) filas.push(fila('Anuncio', anC && anC.precio, anV && anV.precio, 'an', 'compra' + (anC ? ' · ' + esc(anC.ex) : ''), 'venta' + (anV ? ' · ' + esc(anV.ex) : '')));
+      if (o24C || o24V) filas.push(fila('24 h', o24C, o24V, 'o24', 'compra prom.', 'venta prom.'));
+      if (uC || uV) filas.push(fila('Última', uC && uC.precio, uV && uV.precio, 'ult', uC ? 'compra ' + hace(uC) : '', uV ? 'venta ' + hace(uV) : ''));
+      if (mk) filas.push(fila('Mercado', mC, mV, 'mer', 'pagan', 'piden'));
+      filas.push(fila('Sugerido', recC, recV, 'rec', 'compra', 'venta', false, true));
+      var bar = '<div class="pb">' + linea(piso, 'venta mín. ' + n(minimo) + '%:', true) + linea(techo, 'compra máx. ' + n(minimo) + '%:', false) + filas.join('') + '</div>';
       var nota = [];
-      nota.push('<b>Tu compra</b>: ' + (tC ? esc(tC.de) : 'no compraste: uso el mercado') + ' · <b>Tu venta</b>: ' + (tV ? esc(tV.de) : 'no vendiste: uso el mercado') + '.');
-      if (mk) nota.push('<b>Mercado</b>: lo que pagan los anuncios de compra y lo que piden los de venta. <span class="mer">Radar de hace ' + (mk.hace || 0) + ' min.</span>');
+      nota.push('El <b>%</b> de arriba usa tu compra (' + (tC ? esc(tC.de) : 'mercado') + ') y tu venta (' + (tV ? esc(tV.de) : 'mercado') + ').');
+      nota.push('<b>Mercado</b>: donde se amontonan los primeros 10 anuncios de cada exchange (sin los tuyos), la mediana; los que tienen movimiento pesan más.');
+      nota.push('<b>Sugerido</b>: para tu anuncio de venta, lo que piden los demás si con tu compra te deja el ' + n(minimo) + '%, si no la venta mínima; para el de compra, lo que pagan los demás si con tu venta te deja el ' + n(minimo) + '%, si no la compra máxima.');
+      if (mk) nota.push('<span class="mer">Radar de hace ' + (mk.hace || 0) + ' min.</span>');
       html.push(cab + ' <em class="mnow"' + (bien ? '' : ' style="background:#3a1418;border-color:#7a2a2a"') + '><small>' + base + '</small><b' + (bien ? '' : ' style="color:var(--bad)"') + '>' +
         n(margen, 1) + '%</b><small>' + fx(compra) + ' → ' + fx(venta) + '</small></em></h2>' + bar +
         '<div class="pp-nota">' + nota.join(' ') + '</div></div>');
