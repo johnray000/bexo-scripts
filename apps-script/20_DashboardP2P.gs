@@ -598,7 +598,8 @@ function dashboardP2P_(vivos, okxVivos, radarBybit, radarBitget) {
 /**
  * Tus precios recientes por moneda y punta, para las tarjetas de margen (19/12): promedio ponderado de tus órdenes
  * USDT/USDC completadas en las últimas 24 h; si no hubo, las de 72 h (marcadas con horas: 72).
- * { UYU: { Compra: {precio, n, usdt, hace, horas}, Venta: {...} }, VES: {...}, ARS: {...} }. hace = minutos desde la última.
+ * { UYU: { Compra: {precio, n, usdt, hace, horas}, Venta: {...}, ultCompra: {precio, hace, ex}, ultVenta: {...} }, VES: ..., ARS: ... }.
+ * hace = minutos desde la última. ultCompra/ultVenta: tu última orden de esa punta, de cuando sea.
  */
 function dashMisPrecios_(ok, ahora) {
   var out = {};
@@ -615,6 +616,8 @@ function dashMisPrecios_(ok, ahora) {
         out[mon][tipo] = { precio: dashR_(m / c, m / c >= 100 ? 2 : 3), n: l.length, usdt: Math.round(c), hace: Math.round((ahora - ult) / 6e4), horas: h };
         return true;
       });
+      var ult = de.reduce(function (x, o) { return !x || o.f > x.f ? o : x; }, null);   // la última, de cuando sea
+      if (ult) out[mon]['ult' + tipo] = { precio: dashR_(ult.monto / ult.cant, ult.monto / ult.cant >= 100 ? 2 : 3), hace: Math.round((ahora - ult.f) / 6e4), ex: ult.ex };
     });
   });
   return out;

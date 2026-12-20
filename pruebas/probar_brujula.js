@@ -425,6 +425,7 @@ caso('19/12: misPrecios = promedio de tus órdenes de 24 h por moneda y punta (7
   igual([v.precio, v.n, v.usdt, v.horas], [Math.round(177900 / 150 * 100) / 100, 2, 150, 24], 'venta VES 24 h');
   igual(r.misPrecios.VES.Compra.horas, 72, 'compra VES de hace 2 días');
   igual(r.misPrecios.ARS.Compra, undefined, 'sin órdenes ARS');
+  igual([r.misPrecios.VES.ultVenta.precio, r.misPrecios.VES.ultCompra.precio], [1180, 1050], 'última venta y compra VES');
 });
 
 let bien = 0;
