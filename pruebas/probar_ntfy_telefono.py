@@ -174,5 +174,19 @@ except ValueError as e:
 ver('sin red siempre: avisa después de 3 intentos', ok and len(intentos) == 3, motivo)
 esc.urllib.request.urlopen = _orig
 
+# 20/12: dos escuchando a la vez armaban la misma orden dos veces. El nuevo corta al viejo y se queda solo.
+import subprocess as _sp, tempfile as _tf, time  # noqa: E401,E402
+_cand = _tf.mktemp()
+_viejo = _sp.Popen([sys.executable, '-c', 'import sys, time; sys.path.insert(0, %r); import escuchar_ntfy as e; '
+                    'c = e.quedarme_solo(%r); time.sleep(30)' % (os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'telefono'), _cand)])
+for _ in range(50):
+    time.sleep(0.1)
+    if open(_cand).read().strip() == str(_viejo.pid):
+        break
+_f = esc.quedarme_solo(_cand, espera_s=5)
+ver('arranca otro escuchando: corta al viejo y se queda con el candado',
+    _viejo.wait(timeout=5) is not None and open(_cand).read().strip() == str(os.getpid()))
+_f.close()
+
 print('%d de %d bien' % (bien, n))
 sys.exit(0 if bien == n else 1)

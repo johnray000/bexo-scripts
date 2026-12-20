@@ -881,6 +881,22 @@ def resumen(principal, elegido, monto, metodo, faltan, base):
                     ' Casilla tildada: revisá y tocá Realizar Orden vos.') + ' (%s.png)' % base, alerta
 
 
+CANDADO = os.path.expanduser('~/.binance_orden.lock')
+
+
+def un_solo_recorrido(ruta=CANDADO):
+    """20/12: dos recorridos a la vez se pisan (uno toca mientras el otro lee y ninguno llega). Si ya hay uno
+    armando, este no toca nada. Devuelve el archivo abierto (el candado dura lo que dura el proceso)."""
+    import fcntl
+    f = open(ruta, 'a+')
+    try:
+        fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        f.close()
+        raise Frenado('Ya hay otra orden armándose en Binance: no toqué nada. Si esa se frenó, tocá Rearmar')
+    return f
+
+
 def recorrido(link):
     global EN_ORDEN, ELEGIDO, LINK_EN_CURSO
     LINK_EN_CURSO = link
@@ -1026,6 +1042,7 @@ if __name__ == '__main__':
         elif args[:1] == ['--grabar']:
             grabar(int(args[1]) if len(args) > 1 and args[1].isdigit() else 60)
         elif len(args) == 1 and not args[0].startswith('--'):
+            candado = un_solo_recorrido()  # noqa: F841
             r = recorrido(args[0])
             print(r)
         else:
