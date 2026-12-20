@@ -13,6 +13,8 @@ respaldo y para saber si la orden es de tu anuncio; si la lista en vivo falla, l
     "YA ME ENTERÉ", suena UNA vez más al máximo y nada más.
   - VENTA PAGADA (el comprador marcó "Pagado"): una escalera de notas al 75% y "TE PAGARON 1500 por Prex" en la
     notificación. Si en 10 min no tocaste "YA ME ENTERÉ", una vez más al máximo. Liberada o cancelada: no suena.
+  - ANUNCIO DE OTRO (la orden la tomaste vos): solo suena cuando te pagaron y tenés que liberar. La notificación
+    dice "Tu anuncio" o "Anuncio de otro".
 
   python alerta_compras.py            # queda corriendo (lo arranca telefono/alerta.sh)
   python alerta_compras.py --probar   # una sola vuelta, muestra lo que ve y suena una alarma de prueba
@@ -69,12 +71,66 @@ TEXTOS = {
 }
 
 
-def mis_ordenes(cfg, tipo, horas):
-    """Órdenes de tus propios anuncios (MAKER) de las últimas `horas`, de compra (BUY) o venta (SELL)."""
+def ordenes_binance(cfg, tipo, horas, filas=50):
+    """Todas tus órdenes de Binance (de tus anuncios y las que tomaste) de las últimas `horas`, BUY o SELL."""
     ahora = hora_binance_ms()
     r = firmar_y_pedir(cfg, {'tradeType': tipo, 'startTimestamp': ahora - horas * HORA_MS,
-                             'endTimestamp': ahora, 'page': 1, 'rows': 50})
-    return [dict(o, tradeType=tipo) for o in (r.get('data') or []) if o.get('advertisementRole') != 'TAKER']
+                             'endTimestamp': ahora, 'page': 1, 'rows': filas})
+    return [dict(o, tradeType=tipo) for o in (r.get('data') or [])]
+
+
+def mis_ordenes(cfg, tipo, horas):
+    """Órdenes de tus propios anuncios (MAKER) de las últimas `horas`, de compra (BUY) o venta (SELL)."""
+    return [o for o in ordenes_binance(cfg, tipo, horas) if o.get('advertisementRole') != 'TAKER']
+
+
+# De quién es cada anuncio de Binance (advNo → MAKER si es tuyo, TAKER si es de otro). La lista en vivo no dice el
+# rol: si la orden todavía no está en el historial, se mira de quién es el anuncio. Se aprende del historial y queda
+# guardado; la primera vez se siembra con los últimos 30 días.
+ARCHIVO_ANUNCIOS = os.path.join(HOME, '.alerta_anuncios.json')
+_anuncios = None
+
+
+def anuncios_conocidos():
+    global _anuncios
+    if _anuncios is None:
+        try:
+            with open(ARCHIVO_ANUNCIOS) as f:
+                _anuncios = json.load(f)
+        except (OSError, ValueError):
+            _anuncios = {}
+    return _anuncios
+
+
+def aprender_anuncios(ordenes):
+    conocidos, nuevos = anuncios_conocidos(), False
+    for o in ordenes:
+        adv, rol = o.get('advNo'), o.get('advertisementRole')
+        if adv and rol in ('MAKER', 'TAKER') and conocidos.get(str(adv)) != rol:
+            conocidos[str(adv)] = rol
+            nuevos = True
+    if nuevos:
+        try:
+            with open(ARCHIVO_ANUNCIOS, 'w') as f:
+                json.dump(conocidos, f)
+        except OSError:
+            pass
+
+
+def sembrar_anuncios(cfg):
+    """Una sola vez (si no hay archivo): aprende de quién es cada anuncio con las órdenes de los últimos 30 días."""
+    if os.path.exists(ARCHIVO_ANUNCIOS):
+        return
+    for tipo in ('BUY', 'SELL'):
+        try:
+            aprender_anuncios(ordenes_binance(cfg, tipo, 30 * 24 - 1, filas=100))
+        except (Exception, SystemExit) as e:
+            print(time.strftime('%Y-%m-%d %H:%M'), 'no pude sembrar los anuncios (%s): %s' % (tipo, e), flush=True)
+
+
+def debe_sonar(o, clase):
+    """En tu anuncio suena todo. Si tomaste el anuncio de otro, solo cuando te pagaron y tenés que liberar."""
+    return o.get('advertisementRole') != 'TAKER' or clase == 'liberar'
 
 
 def pedir_vivo(cfg, cuerpo, _reintento=True):
@@ -150,6 +206,8 @@ def unir_binance(vivo, historial):
             o['advertisementRole'] = h.get('advertisementRole') or 'MAKER'
             o['payMethodName'] = h.get('payMethodName') or ''
             o['fiat'] = o['fiat'] or h.get('fiat') or ''
+        elif o.get('advNo'):                    # todavía no está en el historial: ¿de quién es el anuncio?
+            o['advertisementRole'] = anuncios_conocidos().get(str(o['advNo']), 'MAKER')
         unidas.append(o)
     return unidas + list(por_n.values())
 
@@ -291,7 +349,8 @@ def sonar(o, clase, insiste=False, fuerte=True):
     cant = '%s %s' % (o.get('amount'), o.get('asset'))
     minutos = max(0, int((time.time() * 1000 - _ms(o.get('createTime'))) / 60000)) if _ms(o.get('createTime')) else 0
     notificar(n[-9:], t['insiste' if insiste else 'titulo'] % monto,
-              '%s · abierta hace %d min · orden …%s' % (cant, minutos, n[-6:]),
+              '%s%s · abierta hace %d min · orden …%s' % (
+                  'Anuncio de otro · ' if o.get('advertisementRole') == 'TAKER' else 'Tu anuncio · ', cant, minutos, n[-6:]),
               PITIDOS[insiste], boton=marca_ya(n, clase),
               sonido=t.get('sonido'), volumen=1.0 if fuerte else VOLUMEN_SUAVE)
     print(time.strftime('%Y-%m-%d %H:%M:%S'), 'alarma', clase, 'insiste' if insiste else '', monto, '…' + n[-6:],
@@ -370,15 +429,17 @@ def vuelta(cfg, est):
     """Una revisión de Binance (en vivo + historial) y Bybit. Si una parte falla, las otras igual se revisan."""
     activas, error = [], None
     historial, ventas, error_hist = [], None, None
+    sembrar_anuncios(cfg)
     for tipo, horas in (('BUY', 2), ('SELL', VENTANA_VENTAS_H)):
         try:
-            lista = mis_ordenes(cfg, tipo, horas)
+            lista = ordenes_binance(cfg, tipo, horas)
         except (Exception, SystemExit) as e:
             error_hist = e
             continue
         if tipo == 'SELL':
-            ventas = lista
+            ventas = [o for o in lista if o.get('advertisementRole') != 'TAKER']
         historial += lista
+    aprender_anuncios(historial)
     try:
         binance = unir_binance(binance_vivo(cfg), historial)
         fuente, error_vivo = 'vivo', None    # en vivo trae todas: aunque falle el historial, se puede limpiar
@@ -391,12 +452,14 @@ def vuelta(cfg, est):
               flush=True)
         est.fuente_binance = fuente
     activas += [(o, AVISOS[(o['tradeType'], o.get('orderStatus'))]) for o in binance
-                if o.get('advertisementRole') != 'TAKER' and (o['tradeType'], o.get('orderStatus')) in AVISOS]
+                if (o['tradeType'], o.get('orderStatus')) in AVISOS
+                and debe_sonar(o, AVISOS[(o['tradeType'], o.get('orderStatus'))])]
     if cfg.get('BYBIT_KEY'):                 # Bybit: solo si está la key en el .env
         try:
             pend = bybit_ordenes.pendientes(cfg)
             activas += [(o, AVISOS[(o['tradeType'], o['orderStatus'])]) for o in pend
-                        if o['advertisementRole'] != 'TAKER' and (o['tradeType'], o['orderStatus']) in AVISOS]
+                        if (o['tradeType'], o['orderStatus']) in AVISOS
+                        and debe_sonar(o, AVISOS[(o['tradeType'], o['orderStatus'])])]
             fichas_bybit(cfg, est, pend)
         except (Exception, SystemExit) as e:
             error = error or e
