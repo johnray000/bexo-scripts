@@ -122,6 +122,20 @@ td.n,th.n{text-align:right}
 .pb-row{height:40px}
 .pb{margin-top:44px}
 .pb-obj.alto{top:-42px}.pb-obj{top:-22px}
+.pb-row{height:auto;align-items:flex-start;margin-bottom:6px}
+.pb-c{flex:1;min-width:0}
+.pb-row .pb-t{height:40px}
+.pb-row .pb-k{padding-top:4px}
+.pb-mk{position:absolute;top:50%;width:3px;height:20px;margin:-10px 0 0 -1.5px;border-radius:2px;z-index:1}
+.pb-mk.an{background:#58a6ff}.pb-mk.ult{background:#b6c2d1}.pb-mk.rec{width:11px;height:11px;margin:-5.5px 0 0 -5.5px;border-radius:50%;background:var(--panel);border:2.5px solid #a371f7}
+.pb-l{z-index:2}
+.pb-ley{position:relative;display:flex;flex-wrap:wrap;gap:0 14px;font-size:11px;line-height:1.3}
+.pb-ml{white-space:nowrap;color:var(--mut);background:var(--panel);position:relative;z-index:2;padding-right:3px}.pb-ml b{color:var(--tx)}
+.pb-ml i{display:inline-block;width:3px;height:10px;border-radius:2px;margin-right:5px;vertical-align:-1px}
+.pb-ml.an i{background:#58a6ff}.pb-ml.ult i{background:#b6c2d1}.pb-ml.rec i{width:8px;height:8px;border-radius:50%;border:2px solid #a371f7;box-sizing:border-box}
+.pb-ml.an b{color:#79b8ff}.pb-ml.rec b{color:#c297ff}
+@media (max-width:560px){.pb-ml{white-space:normal}}
+
 .pb-obj span.izq{left:auto;right:5px}
 table.mg{width:100%;border-collapse:collapse;margin:4px 0 6px;font-variant-numeric:tabular-nums}
 table.mg th{font-size:11.5px;font-weight:500;color:var(--mut);text-align:left;padding:2px 8px 4px}
@@ -520,37 +534,42 @@ table.mg tr.mer b{color:var(--warn)}
       var a = Math.min.apply(null, vals), b = Math.max.apply(null, vals), span = (b - a) || b * 0.02;
       var aire = window.innerWidth < 600 ? 0.62 : 0.3, lo = a - span * aire, hi = b + span * aire;
       var pos = function (x) { return (x - lo) / (hi - lo) * 100; };
-      // Una franja de compra (c) a venta (v). Si falta una punta, un punto solo.
-      var fila = function (k, c, v, cls, sc, sv, rayada, puntos) {
-        var m = puntos ? null : mg(c, v), pc = m == null ? '' : '<b style="color:var(' + (m >= minimo ? '--ok' : '--bad') + ')">' + n(m, 1) + '%</b>';
-        var h = '<div class="pb-row ' + cls + '"><div class="pb-k">' + k + pc + '</div><div class="pb-t">';
-        if (c > 0 && v > 0 && v < c) {   // venta más barata que la compra: el rótulo más barato a la izquierda
-          var t = c; c = v; v = t; t = sc; sc = sv; sv = t;
-        }
-        if (puntos) {
-          [c, v].forEach(function (x) { if (x > 0) h += '<span class="pb-dot" style="left:' + pos(x) + '%"></span>'; });
-        } else if (c > 0 && v > 0) {
-          var x1 = pos(Math.min(c, v)), x2 = pos(Math.max(c, v));
-          h += '<span class="pb-seg' + (m >= minimo ? ' ok' : ' bad') + (rayada ? ' parcial' : '') + '" style="left:' + x1 + '%;width:' + (x2 - x1) + '%"></span>';
-        } else {
-          h += '<span class="pb-dot" style="left:' + pos(c || v) + '%"></span>';
-        }
+      // Una franja de compra (c) a venta (v), con marcas encima: arriba (banda 'arr') y abajo (banda 'aba') de la línea.
+      var fila = function (k, c, v, cls, sc, sv, marcas) {
+        var m = mg(c, v), pc = m == null ? '' : '<b style="color:var(' + (m >= minimo ? '--ok' : '--bad') + ')">' + n(m, 1) + '%</b>';
+        var h = '<div class="pb-row ' + cls + '"><div class="pb-k">' + k + pc + '</div><div class="pb-c"><div class="pb-t">';
+        if (c > 0 && v > 0 && v < c) { var t = c; c = v; v = t; t = sc; sc = sv; sv = t; }
+        if (c > 0 && v > 0) {
+          var x1 = pos(c), x2 = pos(v);
+          h += '<span class="pb-seg' + (m >= minimo ? ' ok' : ' bad') + '" style="left:' + x1 + '%;width:' + (x2 - x1) + '%"></span>';
+        } else if (c || v) h += '<span class="pb-dot" style="left:' + pos(c || v) + '%"></span>';
+        var ley = [];
+        (marcas || []).forEach(function (q2) {
+          if (!(q2.p > 0)) return;
+          h += '<span class="pb-mk ' + q2.cls + '" style="left:' + pos(q2.p) + '%"></span>';
+        });
+        // Los números de las marcas van en una leyenda debajo (en la barra solo la marca): así no se pisan nunca.
+        var grupos = {};
+        (marcas || []).forEach(function (q2) { if (q2.p > 0) (grupos[q2.cls] = grupos[q2.cls] || { txt: q2.txt, v: [] }).v.push(q2.v || fx(q2.p)); });
+        Object.keys(grupos).forEach(function (g) { ley.push('<span class="pb-ml ' + g + '"><i></i>' + grupos[g].txt + ' ' + grupos[g].v.join(' · ') + '</span>'); });
         if (c > 0) h += '<span class="pb-l izq" style="right:' + (100 - pos(c)) + '%"><b>' + fx(c) + '</b>' + sc + '</span>';
         if (v > 0) h += '<span class="pb-l der" style="left:' + pos(v) + '%"><b>' + fx(v) + '</b>' + sv + '</span>';
-        return h + '</div></div>';
+        return h + '</div>' + (ley.length ? '<div class="pb-ley">' + ley.join('') + '</div>' : '') + '</div></div>';
       };
       var linea = function (x, txt, arriba) {
         return '<div class="pb-obj' + (arriba ? ' alto' : '') + '" style="left:calc(64px + (100% - 64px) * ' + (pos(x) / 100) + ')"><span class="' + (pos(x) > 50 ? 'izq' : '') + '">' + txt + ' <b>' + fx(x) + '</b></span></div>';
       };
-      var filas = [];
-      if (anC || anV) filas.push(fila('Anuncio', anC && anC.precio, anV && anV.precio, 'an', 'compra' + (anC ? ' · ' + esc(anC.ex) : ''), 'venta' + (anV ? ' · ' + esc(anV.ex) : '')));
-      if (o24C || o24V) filas.push(fila('24 h', o24C, o24V, 'o24', 'compra prom.', 'venta prom.'));
-      if (uC || uV) filas.push(fila('Última', uC && uC.precio, uV && uV.precio, 'ult', uC ? 'compra ' + hace(uC) : '', uV ? 'venta ' + hace(uV) : ''));
-      if (mk) filas.push(fila('Mercado', mC, mV, 'mer', 'pagan', 'piden'));
-      filas.push(fila('Sugerido', recC, recV, 'rec', 'compra', 'venta', false, true));
-      var bar = '<div class="pb">' + linea(piso, 'venta mín. ' + n(minimo) + '%:', true) + linea(techo, 'compra máx. ' + n(minimo) + '%:', false) + filas.join('') + '</div>';
+      var marcasVos = [
+        { p: anC && anC.precio, v: anC && 'compra <b>' + fx(anC.precio) + '</b>', txt: 'tu anuncio:', cls: 'an' },
+        { p: anV && anV.precio, v: anV && 'venta <b>' + fx(anV.precio) + '</b>', txt: 'tu anuncio:', cls: 'an' },
+        { p: uC && uC.precio, v: uC && 'compra <b>' + fx(uC.precio) + '</b> (' + hace(uC) + ')', txt: 'última:', cls: 'ult' },
+        { p: uV && uV.precio, v: uV && 'venta <b>' + fx(uV.precio) + '</b> (' + hace(uV) + ')', txt: 'última:', cls: 'ult' }];
+      var marcasMer = [{ p: recC, v: 'compra <b>' + fx(recC) + '</b>', txt: 'sugerido:', cls: 'rec' }, { p: recV, v: 'venta <b>' + fx(recV) + '</b>', txt: 'sugerido:', cls: 'rec' }];
+      var bar = '<div class="pb">' + linea(piso, 'venta mín. ' + n(minimo) + '%:', true) + linea(techo, 'compra máx. ' + n(minimo) + '%:', false) +
+        fila('Vos', compra, venta, 'vos', tC ? 'compra' : 'compra (mercado)', tV ? 'venta' : 'venta (mercado)', marcasVos) +
+        (mk ? fila('Mercado', mC, mV, 'mer', 'pagan', 'piden', marcasMer) : '') + '</div>';
       var nota = [];
-      nota.push('El <b>%</b> de arriba usa tu compra (' + (tC ? esc(tC.de) : 'mercado') + ') y tu venta (' + (tV ? esc(tV.de) : 'mercado') + ').');
+      nota.push('<b>Vos</b>: tu compra (' + (tC ? esc(tC.de) : 'mercado') + ') y tu venta (' + (tV ? esc(tV.de) : 'mercado') + '). Encima: <span style="color:#79b8ff">tu anuncio</span> y <span style="color:#b6c2d1">tu última operación</span>.');
       nota.push('<b>Mercado</b>: donde se amontonan los primeros 10 anuncios de cada exchange (sin los tuyos), la mediana; los que tienen movimiento pesan más.');
       nota.push('<b>Sugerido</b>: para tu anuncio de venta, lo que piden los demás si con tu compra te deja el ' + n(minimo) + '%, si no la venta mínima; para el de compra, lo que pagan los demás si con tu venta te deja el ' + n(minimo) + '%, si no la compra máxima.');
       if (mk) nota.push('<span class="mer">Radar de hace ' + (mk.hace || 0) + ' min.</span>');
