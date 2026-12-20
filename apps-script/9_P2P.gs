@@ -299,7 +299,7 @@ var CONCEPTOS = {
   TERCERO: { raices: ['tercer', '3ro', '3er'], palabras: ['tercero', 'terceros', 'tercera', 'terceras'] },
   TITULAR: { raices: ['titular'], palabras: ['titular', 'titulares', 'titularidad'] },
   NEG:     { raices: [], palabras: ['no', 'ni', 'sin', 'nunca', 'prohibido', 'prohibidos', 'abstenerse',
-                                    'abstente', 'evitar', 'evite', 'rechazo', 'rechazamos', 'jamas'] },
+                                    'abstente', 'evitar', 'evite', 'rechazo', 'rechazamos', 'jamas', 'cero'] },
   SOLO:    { raices: ['exclusiv'], palabras: ['solo', 'solamente', 'unicamente', 'unico', 'unica'] },
   SI:      { raices: ['acept', 'permit', 'bienvenid'], palabras: ['si', 'valido', 'validos', 'problema'] },
   AUTH:    { raices: ['autoriz'], palabras: ['chat', 'captura', 'permiso', 'verificar', 'verificacion'] }
@@ -330,6 +330,9 @@ function distancia_(a, b) {
 function parecida_(texto, buscada) {
   if (texto === buscada) return true;
   if (buscada.length <= 3) return false;                 // no, ni, sin: exactas
+  // 20/12: con errores de tipeo, la primera letra tiene que coincidir: "termino" pasaba por "permiso" (2 letras
+  // distintas) y "NO ACEPTO PAGO DE TERCEROS BAJO NINGUN TERMINO" quedaba como que permitía terceros
+  if (texto.charAt(0) !== buscada.charAt(0)) return false;
   var tol = buscada.length >= 7 ? 2 : 1;
   return distancia_(texto, buscada) <= tol;
 }
@@ -350,13 +353,16 @@ function reglasFijas_(pal) {
       for (var i = Math.max(0, j - VENTANA); i <= Math.min(pal.length - 1, j + 3); i++) {
         if (i === j) continue;
         var negado = i > 0 && esConcepto_(pal[i - 1], 'NEG') || i > 1 && esConcepto_(pal[i - 2], 'NEG');
-        if (esConcepto_(pal[i], 'SI') && (pal[i] === 'problema' || !negado)) {
+        // "si no es su cuenta propia no oferte": ese "si" es condicional, no un sí (20/12, FerchocambiosFG)
+        var siNo = pal[i] === 'si' && i + 1 < pal.length && esConcepto_(pal[i + 1], 'NEG');
+        if (esConcepto_(pal[i], 'SI') && !siNo && (pal[i] === 'problema' || !negado)) {
           r.permite = r.permite || tramo_(pal, Math.min(i, j), Math.max(i, j));
         }
         if (esConcepto_(pal[i], 'AUTH') && i > j) {
           r.permite = r.permite || tramo_(pal, j, i);
         }
-        if (esConcepto_(pal[i], 'NEG') && (i < j || i <= j + 2)) {   // "no ... terceros" o "terceros NO"
+        var condicional = i > j && pal[i - 1] === 'si';           // "pago desde tercero, si no leiste…"
+        if (esConcepto_(pal[i], 'NEG') && !condicional && (i < j || i <= j + 2)) {   // "no ... terceros" o "terceros NO"
           r.bloquea = r.bloquea || tramo_(pal, Math.min(i, j), Math.max(i, j));
         }
       }
