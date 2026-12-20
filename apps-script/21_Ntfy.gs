@@ -39,7 +39,7 @@ function ntfyActivo_() {
 
 /**
  * Publica en NTFY_TOPIC. opciones: { prioridad: 1-5 (3 normal, 4 alta), tags: ['moneybag'], acciones: [...] (máximo 3),
- * click: link que se abre al tocar la notificación }. Devuelve true si ntfy lo aceptó.
+ * click: link que se abre al tocar la notificación, secuencia: id para reemplazar la anterior con el mismo id }. Devuelve true si ntfy lo aceptó.
  */
 function avisarNtfy_(titulo, texto, opciones) {
   if (!ntfyActivo_()) return false;
@@ -49,6 +49,8 @@ function avisarNtfy_(titulo, texto, opciones) {
                    priority: opciones.prioridad || 3, tags: opciones.tags || [],
                    actions: (opciones.acciones || []).slice(0, 3) };
     if (opciones.click) cuerpo.click = opciones.click;
+    // 20/12: misma secuencia = ntfy reemplaza la notificación anterior en vez de sumar otra
+    if (opciones.secuencia) cuerpo.sequence_id = String(opciones.secuencia).replace(/[^A-Za-z0-9_-]/g, '').slice(0, 64);
     return publicarNtfy_(cuerpo);
   } catch (e) {
     logError_('NTFY', e.message || e);
@@ -198,6 +200,9 @@ function finDesdeNtfy_(id) {
 function avisarComprobanteNtfy_(n, tasa, prueba) {
   if (!ntfyActivo_() || !n || !n.id) return false;
   if (!prueba) CacheService.getScriptCache().put('TARJETA_' + n.id, '1', 21600);   // 24_Reparto.gs: ya salió, reenviar si llega la cuenta
+  // 20/12 (Juan Mora: 4 tarjetas por 2 comprobantes): si la tarjeta se reenvía porque cambió la cuenta o el reparto,
+  // reemplaza a la anterior del mismo comprobante en vez de sumarse
+  var sec = (prueba ? 'prueba-' : 'comp-') + n.id;
   var titulo = (prueba ? 'PRUEBA · ' : '') + nombreTarjeta_(n.nombre) + ' · ' + fmtEntero_(n.monto) + ' ARS → ' +
                fmtEntero_(bsAEnviar_(n.monto, tasa)) + ' Bs';
   var conf = Number(n.confianza);
@@ -219,7 +224,7 @@ function avisarComprobanteNtfy_(n, tasa, prueba) {
     if (n.driveId) accJ.push({ action: 'view', label: '🧾 Comprobante', url: 'https://drive.google.com/file/d/' + n.driveId + '/view' });
     return avisarNtfy_(titulo.replace(/ → .*$/, ' · va con la de ' + horaCon),
                        (detalle ? detalle + '\n' : '') + 'Misma operación: se paga entera desde la tarjeta de ' + horaCon + '.',
-                       { prioridad: 3, tags: [prueba ? 'test_tube' : 'link'], acciones: accJ, click: linkPreOrden_(n.id) });
+                       { prioridad: 3, tags: [prueba ? 'test_tube' : 'link'], acciones: accJ, click: linkPreOrden_(n.id), secuencia: sec });
   }
   if (rep && rep.partes) {
     if (rep.junto) {                                            // la operación entera: este y los que van con él
@@ -237,7 +242,8 @@ function avisarComprobanteNtfy_(n, tasa, prueba) {
     detalle = (detalle ? detalle + '\n' : '') + 'Dividido en ' + rep.partes.length + ':\n' +
               rep.partes.map(lineaParte_).join('\n') + (rep.partes.length > 2 ? '\nLos pagos 3 en adelante, desde la página.' : '');
     return avisarNtfy_(titulo.replace(' → ', ' ÷ ' + rep.partes.length + ' → '), detalle,
-                       { prioridad: 4, tags: [prueba ? 'test_tube' : 'moneybag'], acciones: acc, click: linkPreOrden_(n.id) });
+                       { prioridad: 4, tags: [prueba ? 'test_tube' : 'moneybag'], acciones: acc, click: linkPreOrden_(n.id),
+                         secuencia: sec });
   }
   try {
     var sug = destinoDelCliente_(n.nombre, n.id);
@@ -265,7 +271,7 @@ function avisarComprobanteNtfy_(n, tasa, prueba) {
   // un solo emoji: el de la etiqueta (ntfy lo pone delante del título)
   return avisarNtfy_(titulo, detalle || 'Comprobante leído',
                      { prioridad: 4, tags: [prueba ? 'test_tube' : 'moneybag'], acciones: acciones,
-                       click: n.id ? linkPreOrden_(n.id) : drive });
+                       click: n.id ? linkPreOrden_(n.id) : drive, secuencia: sec });
 }
 
 /**

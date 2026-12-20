@@ -286,5 +286,13 @@ function armar(moneda, texto, id, nombre) {
       y.msg === 'Tarjetas reenviadas:\nJuan Pérez · 30.000 ARS · 12:39\nJuan Pérez · 50.000 ARS · 12:40', y.msg + ' ' + ids);
   ver('reenviar sin token: no autorizado', r.ctx.reenviarTarjetaWeb_({ reenviarTarjeta: true, token: 'no' }).error === 'no autorizado');
 }
+{ // 20/12 (4 tarjetas por 2 comprobantes): la tarjeta reenviada del mismo comprobante reemplaza a la anterior
+  const { ctx, pedidos } = cargar();
+  ctx.avisarComprobanteNtfy_({ id: 'MOV-90', nombre: 'BEXO Nadie', monto: 70000, hora: '12:00' }, 0.585);
+  ctx.avisarComprobanteNtfy_({ id: 'MOV-90', nombre: 'BEXO Nadie', monto: 70000, hora: '12:00' }, 0.585);
+  ctx.avisarComprobanteNtfy_({ id: 'MOV-91', nombre: 'BEXO Nadie', monto: 70000, hora: '12:01' }, 0.585);
+  const s = pedidos.map(p => JSON.parse(p.o.payload).sequence_id);
+  ver('reenviada: misma secuencia (ntfy la reemplaza); otro comprobante, otra', s[0] === 'comp-MOV-90' && s[1] === s[0] && s[2] === 'comp-MOV-91', s.join());
+}
 console.log(bien + ' de ' + n + ' bien');
 process.exit(bien === n ? 0 : 1);
