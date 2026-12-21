@@ -8,8 +8,8 @@ Qué queda en el video, en orden (es lo que piden en las apelaciones):
   1. Google "fecha y hora actual".
   2. Play Store en la página de Prex y el botón Abrir.
   3. El inicio de sesión: la huella la ponés vos (nunca escribe la clave).
-  4. Tu N° de cuenta: si no aparece solo en el inicio, vibra y te avisa; andá vos a la pantalla donde se ve y
-     quedate quieto. Cuando lo lee, espera unos segundos y vuelve al inicio.
+  4. Tu N° de cuenta: toca el perfil (ahí está). Si no llega, vibra: tocá vos el perfil y quedate quieto.
+     Cuando lo lee, espera unos segundos y vuelve al inicio.
   5. Movimientos: baja despacio desde hoy hasta la fecha de la orden, abre el detalle de la fila de ese día con
      ese monto (para que se lea el titular), vuelve y muestra también el día anterior.
 
@@ -31,6 +31,7 @@ sys.path.insert(0, os.path.join(RAIZ, 'facturacion'))
 import prex as p  # noqa: E402
 from okx_ordenes import adb, bloqueado, cerrar_cortina, conectar, tamano_pantalla, textos, tocar  # noqa: E402
 
+PERFIL = re.compile(r'perfil|profile|avatar|mi cuenta', re.I)
 VIDEO_TEL = '/sdcard/Download/prex_apelacion.mp4'
 VIDEO = os.path.join(p.DESCARGAS, 'prex_apelacion.mp4')
 LIVIANO = os.path.join(p.DESCARGAS, 'prex_apelacion_liviano.mp4')
@@ -64,24 +65,40 @@ def cortar(proc):
     time.sleep(2)                          # que Android termine de escribir el archivo
 
 
-def mostrar_cuenta(cuenta):
+def mostrar_cuenta(cuenta, ancho, alto):
+    """El N° de cuenta está en el perfil: toca el perfil, espera a que se lea y vuelve al inicio."""
     def se_ve(lista):
         return any(cuenta in re.sub(r'\D', '', t) for t, _, _, _ in lista)
-    if not se_ve(textos()[0]):
-        p.avisar('Video Prex', 'Andá a la pantalla donde se ve tu N° de cuenta y quedate quieto')
+    lista = textos()[0]
+    if not se_ve(lista):
+        perfil = [(x, y) for t, x, y, rid in lista if PERFIL.search(t) or PERFIL.search(rid)]
+        x, y = perfil[0] if perfil else (int(ancho * 0.1), int(alto * 0.07))   # el ícono de arriba a la izquierda
+        print('Toco el perfil en %d,%d' % (x, y), flush=True)
+        adb('shell', 'input', 'tap', str(x), str(y))
+    if not p.esperar(se_ve, 12, cada=1):
         p.vibrar(600)
-        print('Andá a la pantalla donde se ve tu N° de cuenta (te espero 45 s)…', flush=True)
-        if not p.esperar(se_ve, 45, cada=1):
+        print('No llegué al N° de cuenta: tocá vos tu perfil y quedate quieto (te espero 60 s)…', flush=True)
+        if not p.esperar(se_ve, 60, cada=1):
             print('No vi el N° de cuenta: sigo igual', flush=True)
-            return
-    print('Se ve el N° de cuenta', flush=True)
-    p.vibrar(80)
+            p.guardar_pantalla('video_prex_perfil')   # para ajustar dónde tocar
+    else:
+        print('Se ve el N° de cuenta', flush=True)
     ver(6)
     for _ in range(5):                     # volver al inicio de Prex (sin salir de la app)
         if any(t == 'Movimientos' for t, _, _, _ in textos()[0]):
             return
         adb('shell', 'input', 'keyevent', 'KEYCODE_BACK')
         time.sleep(1.5)
+
+
+def prex_al_frente(segundos=60):
+    fin = time.time() + segundos
+    while time.time() < fin:
+        for linea in adb('shell', 'dumpsys', 'window').splitlines():
+            if 'mCurrentFocus' in linea and p.PAQUETE in linea:
+                return True
+        time.sleep(1)
+    return False
 
 
 def bajar_hasta(fecha, monto, alto, abrir):
@@ -125,7 +142,6 @@ def main():
     if bloqueado():
         raise SystemExit('Teléfono bloqueado: desbloquealo y volvé a probar')
     ancho, alto = tamano_pantalla()
-    adb('shell', 'am', 'force-stop', p.PAQUETE)      # para que se vea el inicio de sesión
     cerrar_cortina()
     print('Grabando. No toques nada salvo la huella (y el N° de cuenta si te lo pide).', flush=True)
     proc = grabar(ancho, alto)
@@ -138,12 +154,17 @@ def main():
         if not tocar('Abrir', intentos=8):
             print('No vi el botón Abrir de Play Store: abro Prex directo', flush=True)
             adb('shell', 'monkey', '-p', p.PAQUETE, '-c', 'android.intent.category.LAUNCHER', '1')
-        p.avisar('Video Prex', 'Poné tu huella en Prex')
+        if not prex_al_frente():               # Prex tarda en abrir
+            raise SystemExit('Prex no abrió')
+        time.sleep(1.5)
+        cerrar_cortina()
         p.vibrar()
-        if not p.esperar_huella():
-            raise SystemExit('Prex no llegó al inicio (¿huella?)')
+        print('Poné tu huella', flush=True)
+        if not p.esperar_huella():             # toca el botón de la huella igual que prex.py
+            p.guardar_pantalla('video_prex_fallo')
+            raise SystemExit('Prex no llegó al inicio (¿huella?). Mandame Descargas/video_prex_fallo.xml')
         ver(2)
-        mostrar_cuenta(re.sub(r'\D', '', a.cuenta))
+        mostrar_cuenta(re.sub(r'\D', '', a.cuenta), ancho, alto)
         if not tocar('Movimientos') or not p.esperar(p.hay('Tus movimientos'), 30):
             raise SystemExit('No pude entrar a Movimientos')
         ver(3)
