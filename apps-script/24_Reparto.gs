@@ -98,10 +98,22 @@ function referenciaDe_(linea) {
   var l = sinTildes_(String(linea || '')).toLowerCase();
   if (/\b(a|para|pa|en)\s+mi\s+(cuenta|nombre)\b|\bla mia\b|\bla de siempre\b|\bmisma cuenta\b|\bmis datos\b/.test(l)) return { propia: true };
   var m = l.match(new RegExp('\\b(?:a|al|para|pa|de)\\s+(?:mi|su)\\s+(' + PARENTESCOS.join('|') + ')\\b'));
-  if (!m) return null;
+  if (!m) return nombrada_(l);
   // "envíame el comprobante para avisarle a mi hermana" (17/12, Gudy): a quién avisarle, no a quién mandarle
   if (/\b(avisa|dec|cont|mostra|ensena|reenvia)(r|rle|rles|le)?\b|\bcomprobante\b|\bcapture?\b/.test(l.slice(0, m.index))) return null;
   return { quien: m[1], nombre: palabrasNombre_(l.slice(m.index + m[0].length)) };
+}
+
+/**
+ * 21/12 ("por favor transferir a Rosa Méndez"): la nombra por nombre y apellido, sin datos. Con un verbo de
+ * mandar plata ("transferir a", "enviale a", "pasale a"…) o "a nombre de". Hacen falta 2 palabras de nombre: "manda a
+ * Venezuela" o "transferir a esta" no son nadie. { quien: 'nombre', nombre: ['rosa', 'mendez'] } o null.
+ */
+function nombrada_(l) {
+  var m = l.match(/\b(?:transferi\w*|transfiere\w*|envia\w*|envie\w*|manda\w*|mande\w*|deposita\w*|deposite\w*|pasa(?:r|le|selo|melo)?|paga\w*)\s+(?:a|al|para)\s+(.+)$|\ba nombre de\s+(.+)$/);
+  if (!m) return null;
+  var nombre = palabrasNombre_(m[1] || m[2]).filter(function (w) { return !/^(est|es)[aoe]s?$|^aqui$|^ahi$|^venezuela$/.test(w); }).slice(0, 4);
+  return nombre.length >= 2 ? { quien: 'nombre', nombre: nombre } : null;
 }
 
 /** "Bexo Pedro Pérez Lara 2025" → ['pedro', 'perez', 'lara']. */
@@ -201,6 +213,7 @@ function buscarReferencia_(ref, cliente, suyas, john) {
 
 /** Cómo se dice la cuenta nombrada en un aviso: "su viejo Ramon", "su cuenta". */
 function textoReferencia_(ref) {
+  if (ref.quien === 'nombre') return mayusculaInicial_(ref.nombre.join(' '));
   return ref.propia ? 'su cuenta' : 'su ' + ref.quien + (ref.nombre && ref.nombre.length ? ' ' + mayusculaInicial_(ref.nombre.join(' ')) : '');
 }
 
@@ -455,7 +468,9 @@ function analizarEventos_(eventos, fotos, montos, tasa, buscar) {
     });
     var x = resolverPiezas_(piezas.filter(function (p) { return p.k !== 'F'; }), seg.mitad);
     var hayMontos = piezas.some(function (p) { return p.k === 'M'; });
-    if (faltan.length && (hayMontos || (x && x.tipo !== 'una'))) {
+    // 21/12: si nombró a alguien por nombre y apellido y no está, se avisa (no se marca la de siempre callado)
+    var nombradoSinCuenta = faltan.some(function (f) { return f.quien === 'nombre'; }) && !x;
+    if (faltan.length && (hayMontos || nombradoSinCuenta || (x && x.tipo !== 'una'))) {
       var conocidas = x ? (x.cuenta ? [x.cuenta] : (x.partes || []).map(function (p) { return p.cuenta; }).concat(x.cuentas || [])) : [];
       x = { tipo: 'error', cuentas: conocidas,
             error: 'no tengo la cuenta de ' + faltan.map(textoReferencia_).join(' ni de ') + ' en la Agenda: pedile los datos' };

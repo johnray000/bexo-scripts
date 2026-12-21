@@ -286,6 +286,23 @@ const desc = x => !x ? 'nada' : x.tipo === 'una' ? 'una ' + corta(x.cuenta) : x.
   ver('un nombre suelto de otro cliente no alcanza', ctx.buscarReferencia_({ quien: 'tio', nombre: ['ramon'] }, CLI, [],
       ctx.cuentasAgendaJohn_([['otro', '01020099880000112233 Ramón Gil 9988776']])) === null);
 }
+{ // 21/12: "por favor transferir a Rosa Méndez" (foto + texto), sin datos: la cuenta con ese nombre en tu AGENDA,
+  // aunque el cliente tenga otras suyas en la del bot. Otra "Mendez" de otro cliente no confunde (falta el nombre).
+  const CLI = 'Bexo Pedro Gil', SUYA = '01020011220011223344', ROSA = '01050055660055669999';
+  const filasJohn = [['pedro', ROSA + ' rosa Mendez 12345670'], ['otro', '01340099880000112233 Ana Mendez 9988776']];
+  const R = cargar([[-20, 'cl', 'Buen día Amigo, por favor transferir a Rosa Méndez', true]], [['MOV-1', -20, 200000]], CLI);
+  R.agenda.push({ clave: 'TR:' + SUYA, tipo: 'TRANSF', banco: '0102', numero: SUYA, cedula: 'V22334455', titular: '', clientes: [CLI], veces: 2 });
+  R.ctx.agendaJohn_ = () => R.ctx.cuentasAgendaJohn_(filasJohn);
+  ver('"transferir a Rosa Méndez": la de Rosa (no la de siempre)', desc(R.res()['MOV-1']) === 'una 0105…9999' &&
+      R.res()['MOV-1'].cuenta.titular === 'Rosa Mendez', desc(R.res()['MOV-1']));
+  const { ctx } = R;
+  ver('"manda a Venezuela", "transferir a esta cuenta" y "te paso a tu cuenta" no nombran a nadie',
+      ctx.referenciaDe_('manda a Venezuela') === null && ctx.referenciaDe_('transferir a esta cuenta') === null &&
+      ctx.referenciaDe_('te paso a tu cuenta') === null);
+  R.ctx.agendaJohn_ = () => [];
+  ver('si no está: avisa que falta la cuenta de Rosa Mendez (no marca la de siempre callado)', R.res()['MOV-1'].tipo === 'error' &&
+      /no tengo la cuenta de Rosa Mendez en la Agenda/.test(R.res()['MOV-1'].error), desc(R.res()['MOV-1']));
+}
 { // los montos: lo que no es monto
   const { ctx } = cargar([], []);
   ver('Bs siempre arriba a la centena: 11.984 → 12.000, 11.384 → 11.400, 11.400 queda', ctx.bsAEnviar_(21400, 0.56) === 12000 &&
