@@ -48,5 +48,40 @@ ver('lista arriba: sigue siendo p2p', b.que_es(arriba) == 'p2p', b.que_es(arriba
 ver('inicio: sigue siendo inicio', b.que_es([N('P2P', 160, 700, 'TextView', '', True, None),
                                              N('Depositar', 400, 700, 'TextView', '', True, None)]) == 'inicio')
 
+# 21/12: el filtro de terceros también en el teléfono (PEDOSPRO: "SOLO TITULARES" pasó con la descripción vacía)
+for texto, descarta in (('Saludos, SOLO TITULARES Los pagos se realizan rápidamente solo a titulares', True),
+                        ('No acepto pago de terceros bajo ningún término', True),
+                        ('No realizo pago a cuentas de terceros', True),            # frase de la hoja Filtro
+                        ('Activo pagos de terceros', False),
+                        ('Pago desde tercero, si no leiste los terminos no me culpes', False),
+                        ('Soy titular, pago rápido', False), ('', False)):
+    m = b.motivo_descarte(texto)
+    ver('filtro: %s → %s' % (texto[:40] or '(vacía)', m or 'pasa'), bool(m) == descarta)
+
+# el anuncio de la pre-orden dice "solo titulares": se usa la reserva, sin abrir la app con ese
+_orig = b.detalle_anuncio
+DET = {'1': {'apodo': 'Titulares', 'precio': 100.0, 'min': 1, 'max': 99999, 'descripcion': 'Saludos, SOLO TITULARES',
+             'metodos': [{'id': 'PagoMovil', 'nombre': 'Pago Movil'}]},
+       '2': {'apodo': 'Reserva', 'precio': 99.9, 'min': 1, 'max': 99999, 'descripcion': 'Pago rápido',
+             'metodos': [{'id': 'PagoMovil', 'nombre': 'Pago Movil'}]}}
+b.detalle_anuncio = lambda ad: DET[ad]
+b.paso = lambda t: None
+cands, met, princ = b.armar_candidatos('1', ['2'], 5000, 'PagoMovil')
+ver('pre-orden "solo titulares": queda solo la reserva', [c['apodo'] for c in cands] == ['Reserva'], cands)
+b.detalle_anuncio = _orig
+
+# en la pantalla de la orden: si la app muestra "solo titulares", se frena sin tocar nada
+orden = [N('Vender USDT', 540, 140, 'TextView', '', False, None), N('Vendes', 135, 723, 'TextView', '', False, None),
+         N('Info. del anunciante', 214, 1140, 'TextView', '', False, None),
+         N('Saludos, SOLO TITULARES', 250, 1394, 'TextView', '', False, None),
+         N('Realizar Orden', 540, 2190, 'Button', '', True, None)]
+b.frenar = lambda motivo, nombre='', ns=None: (_ for _ in ()).throw(b.Frenado(motivo))
+try:
+    b.completar_orden(orden, 'PEDOSPRO', {'id': 'PagoMovil', 'nombre': 'Pago Movil'}, 11400)
+    r = 'no frenó'
+except b.Frenado as e:
+    r = str(e)
+ver('orden con "solo titulares": se frena antes de tocar', 'no la armé' in r, r)
+
 print('%d de %d bien' % (bien, n))
 sys.exit(0 if bien == n else 1)

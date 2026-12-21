@@ -520,7 +520,9 @@ function elegirAnuncioVesMetodo_(montoVes, metodo, traders, frases, saltados, fo
     var k = conocidos[c];
     k.ordenesConVos = traders[k.apodo];
     if (memoria[k.adNo]) continue;
-    if (k.descripcion === undefined) k.descripcion = leerDescripcion_(k.adNo);
+    // 21/12: la búsqueda trae la descripción vacía ('', no undefined): antes los conocidos nunca se leían y pasaban
+    // "sin descripción" (PEDOSPRO: "SOLO TITULARES"). Se lee del detalle si no hay texto.
+    if (!k.descripcion) k.descripcion = leerDescripcion_(k.adNo);
     var mk = motivoDescarte_(k.descripcion, frases);
     registrarFiltro_(k, mk);
     if (!mk) {
@@ -577,7 +579,7 @@ function conAlternativas_(r, ads, traders, frases) {
     var a = ads[i];
     if (apodos.indexOf(a.apodo) !== -1) continue;
     if (memoria[a.adNo]) continue;   // conocidos o nuevos: todos pasan por el filtro de descripción
-    if (a.descripcion === undefined) {
+    if (!a.descripcion) {                                   // 21/12: '' de la búsqueda = sin leer todavía
       if (leidas >= MAX_DESCRIPCIONES_ALT) continue;
       leidas++;
       a.descripcion = leerDescripcion_(a.adNo);
