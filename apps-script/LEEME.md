@@ -28,6 +28,10 @@ de Google (si pasó, **no sube** y te avisa, para no perder ese cambio), sube el
 de la implementación (lo que antes era Implementar → Administrar implementaciones → ✏️ → Nueva versión).
 La URL de la implementación no cambia, así que WAHA/GOWS, Termux y el diagnóstico siguen funcionando igual.
 
+Google deja **200 versiones** por proyecto. Si el Apps Script no cambió desde la última publicación (por ejemplo, una
+actualización que era solo del teléfono), `subir.sh` no sube nada ni crea versión. Desde 180 versiones avisa; para
+liberar lugar: editor de Apps Script → Historial del proyecto (reloj) → Borrar versiones de forma masiva.
+
 Regla de oro: **ya no edites en el editor de Google.** Si hace falta un cambio, pedíselo a Claude.
 Mirar el código ahí, ejecutar funciones o ver los registros sí se puede, como siempre.
 
