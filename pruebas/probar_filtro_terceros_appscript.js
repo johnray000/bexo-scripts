@@ -33,5 +33,29 @@ n++;
 const p = ctx.parecida_('termino', 'permiso') || ctx.parecida_('ternino', 'permiso');
 bien += !p;
 console.log((!p ? 'BIEN ' : 'MAL  ') + 'con tipeo la primera letra tiene que coincidir (termino ≠ permiso)');
+// 21/12: la búsqueda trae la descripción vacía (''): un trader conocido igual se lee del detalle y se filtra
+{
+  const ads = [{ adNo: '1', apodo: 'Conocido', precio: 1000, min: 1, max: 1e9, pagos: ['PagoMovil'], descripcion: '' },
+               { adNo: '2', apodo: 'Otro', precio: 999, min: 1, max: 1e9, pagos: ['PagoMovil'], descripcion: '' },
+               { adNo: '3', apodo: 'Reserva', precio: 998, min: 1, max: 1e9, pagos: ['PagoMovil'], descripcion: '' }];
+  const detalle = { '1': 'Saludos, SOLO TITULARES', '2': 'Pago rápido', '3': '' };
+  const leidos = [];
+  ctx.leerAnunciosP2P_ = () => ads.map(a => Object.assign({}, a));
+  ctx.anunciosValidos_ = x => x;
+  ctx.leerDescripcion_ = ad => { leidos.push(ad); return detalle[ad]; };
+  ctx.leerMemoriaDescartes_ = () => ({});
+  ctx.guardarMemoriaDescartes_ = () => {};
+  ctx.registrarFiltro_ = () => {};
+  const r = ctx.elegirAnuncioVesMetodo_(10000, 'PagoMovil', { Conocido: 5 }, sinFrases, []);
+  n++;
+  const ok = r.anuncio && r.anuncio.apodo === 'Otro' && r.descartados.some(d => d.apodo === 'Conocido') && leidos.indexOf('1') !== -1;
+  bien += ok;
+  console.log((ok ? 'BIEN ' : 'MAL  ') + 'conocido "SOLO TITULARES" con la búsqueda vacía: se lee el detalle y se descarta · ' +
+              (r.anuncio && r.anuncio.apodo) + ' · leídos ' + leidos.join());
+  n++;
+  const res = (r.alternativas || []).map(a => a.apodo);
+  bien += res.indexOf('Conocido') === -1 ? 1 : 0;
+  console.log((res.indexOf('Conocido') === -1 ? 'BIEN ' : 'MAL  ') + 'y no queda de reserva · reservas ' + res.join());
+}
 console.log(bien + ' de ' + n + ' bien');
 process.exit(bien === n ? 0 : 1);
