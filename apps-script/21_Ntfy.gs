@@ -209,6 +209,7 @@ function finDesdeNtfy_(id) {
  */
 function avisarComprobanteNtfy_(n, tasa, prueba) {
   if (!ntfyActivo_() || !n || !n.id) return false;
+  if (!prueba) tasa = tasaComprobante_(n.id, tasa);   // 21/12: la de cuando llegó (9_P2P.gs), no la de ahora
   if (!prueba) CacheService.getScriptCache().put('TARJETA_' + n.id, '1', 21600);   // 24_Reparto.gs: ya salió, reenviar si llega la cuenta
   // 20/12 (Juan Mora: 4 tarjetas por 2 comprobantes): si la tarjeta se reenvía porque cambió la cuenta o el reparto,
   // reemplaza a la anterior del mismo comprobante en vez de sumarse
@@ -409,7 +410,7 @@ function armarDesdeNtfy_(id, parte) {
     }
     var saltados = [];   // 21/12: los que salteaste en la página de este comprobante (11_PreOrden.gs)
     try { saltados = JSON.parse(propsBot_().getProperty('SALTADOS_' + id) || '[]'); } catch (e) { saltados = []; }
-    var texto = textoAnuncio_(monto, nombre, sug.cuenta, false, saltados);
+    var texto = textoAnuncio_(monto, nombre, sug.cuenta, false, saltados, tasaComprobante_(id));
     var link = linkAnuncioDe_(texto);
     if (!link) {
       avisarNtfy_('Sin anuncio · ' + nombreTarjeta_(nombre), String(texto).slice(0, 300), { secuencia: sec, prioridad: 4, tags: ['warning'] });
@@ -459,8 +460,8 @@ function botonMercantil_(cuenta, id, parte) {
 }
 
 /** Bs a pagar: monto en ARS × tasa neta, redondeado arriba a la centena (igual que el monto del link de Binance). */
-function montoBsPm_(montoArs) {
-  return bsAEnviar_(montoArs, tasaNetaActual_());
+function montoBsPm_(montoArs, id) {
+  return bsAEnviar_(montoArs, id ? tasaComprobante_(id) : tasaNetaActual_());
 }
 
 /** El comprobante en ARS y su Pago Móvil, o { error } con el motivo. */
@@ -486,7 +487,7 @@ function pagoMovilDe_(id, parte) {
     return { error: sug && sug.cuenta ? 'Esa cuenta no la puedo pagar por Mercantil' : 'No tengo los datos de cuenta del cliente',
              nombre: nombre, sug: sug };
   }
-  return { nombre: nombre, montoArs: monto, bs: montoBsPm_(monto), sug: sug, partes: partes };
+  return { nombre: nombre, montoArs: monto, bs: montoBsPm_(monto, id), sug: sug, partes: partes };
 }
 
 /**

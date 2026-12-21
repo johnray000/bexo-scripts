@@ -201,7 +201,7 @@ function enviarPreOrdenes(siempre) {
         // 16/12: la pre-orden en ARS ya no va por WhatsApp: llega la tarjeta de ntfy y tocándola se abre la página.
         // Si ntfy no está configurado, o PREORDEN_POR_WHATSAPP = true, va por WhatsApp como antes.
         if (PREORDEN_POR_WHATSAPP || !ntfyActivo_()) {
-          var msj = mensajePreOrden_(n, tasa, agenda);
+          var msj = mensajePreOrden_(n, tasaComprobante_(n.id, tasa), agenda);   // 9_P2P.gs: la tasa de cuando llegó
           ok = whatsAppConfirmado_(msj.orden);
           if (ok && msj.datos) whatsAppConfirmado_(msj.datos);
           // ntfy: la tarjeta del comprobante con "✅ Armar en Binance" (21_Ntfy.gs); sin ntfy, el link solo por WhatsApp
@@ -313,7 +313,7 @@ function mensajePreOrden_(n, tasa, agenda) {
   lineas.push('');
   // El link de la página va primero: desde ahí se abre Binance y, con Atrás, se vuelve a Confirmar
   lineas.splice(3, 0, '👉 Abrir, ir a Binance y confirmar:', linkPreOrden_(n.id), '');
-  lineas.push(textoAnuncio_(n.monto, n.nombre, cuenta));
+  lineas.push(textoAnuncio_(n.monto, n.nombre, cuenta, false, [], tasa));
   // Los datos van en un segundo mensaje, limpios, para copiarlos de un toque
   return { orden: lineas.join('\n'), datos: cuenta ? lineasCuenta_(cuenta).join('\n') : '' };
 }
@@ -362,9 +362,9 @@ function normTxt_(t) {
  * El anuncio de Binance para ese monto y esa cuenta (texto de prepararOrdenP2P_ en 9_P2P.gs).
  * conEncabezado = false le saca las 2 primeras líneas (nombre y cálculo), que el mensaje de la pre-orden ya trae.
  */
-function textoAnuncio_(monto, nombre, cuenta, conEncabezado, saltados) {
+function textoAnuncio_(monto, nombre, cuenta, conEncabezado, saltados, tasa) {
   try {
-    var t = prepararOrdenP2P_(monto, nombre, saltados || [], null, metodosParaCuenta_(cuenta));
+    var t = prepararOrdenP2P_(monto, nombre, saltados || [], null, metodosParaCuenta_(cuenta), tasa);
     return (!conEncabezado && /^\*/.test(t)) ? t.split('\n').slice(2).join('\n') : t;
   } catch (e) {
     logError_('PREORDEN_ANUNCIO', e.message || e);
@@ -403,7 +403,7 @@ function paginaPreOrden_(p) {
   if (!r) return HtmlService.createHtmlOutput('No encontré ese comprobante (¿lo borraste?)');
   if (String(r.datos[C.MONEDA - 1]).trim() === 'VES') return paginaPreOrdenVes_(p, sh, r, col);   // 13_CuentasVes.gs
   var d = r.datos, orden = String(d[col - 1] || '');
-  var tasa = tasaNetaActual_();
+  var tasa = tasaComprobante_(movId);   // 21/12: la de cuando llegó el comprobante, igual que la tarjeta (9_P2P.gs)
   var monto = Number(d[C.MONTO - 1]) || 0;
   var aprobada = orden.indexOf(PRE_APROBADA) === 0;
   var foto = miniaturaComprobante_(d[C.DRIVE_ID - 1]);
@@ -635,7 +635,7 @@ function rebuscarAnuncioWeb(k, id, monto, clave, texto, saltados) {
   // 21/12: los que salteaste quedan anotados para este comprobante: "✅ Binance" (armarDesdeNtfy_, 21_Ntfy.gs) arma
   // en la app con el mismo criterio y no vuelve al que saltaste
   propsBot_().setProperty('SALTADOS_' + id, JSON.stringify(saltados || []));
-  var t = textoAnuncio_(monto, nombre, cuentaParaBuscar_(r, sh, clave, texto), false, saltados || []);
+  var t = textoAnuncio_(monto, nombre, cuentaParaBuscar_(r, sh, clave, texto), false, saltados || [], tasaComprobante_(id));
   var link = (t.match(new RegExp(LINK_ANUNCIO.replace(/[.?]/g, '\\$&') + '\\S+')) || [])[0];
   var u = link ? JSON.parse(propsBot_().getProperty('P2P_ULTIMA') || '{}') : {};
   return {

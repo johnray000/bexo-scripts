@@ -43,6 +43,30 @@ L = 'https://c2c.binance.com/es-LA/adv?code=1295&monto=5000&pago=PagoMovil&alt=1
 ahora = 1_000_000.0
 ver('link nuevo → arma', esc.procesar({'message': L, 'time': ahora - 3}, ahora) == 'binance' and corridos == [L])
 ver('link viejo (3 min) → ignora', esc.procesar({'message': L, 'time': ahora - 180}, ahora) == 'viejo' and len(corridos) == 1)
+# 21/12: el teléfono estaba ocupado. La orden espera su turno y se avisa en su misma notificación
+avisos_k = []
+esc.publicar = lambda *a, **k: avisos.append(a) or avisos_k.append(k)
+LS = L + '&mov=MOV-8&seq=rec-MOV-8'
+esc.OCUPADO[0] = 'leyendo los movimientos de Mercantil'
+ver('llega mientras está ocupado: avisa ya, en la notificación de esa orden', esc.avisar_ocupado(LS) and
+    avisos_k[-1].get('secuencia') == 'rec-MOV-8' and 'ocupado' in avisos[-1][0] or 'Esperando' in avisos[-1][0], avisos[-1])
+esc.OCUPADO[0] = ''
+ver('libre: no avisa nada', not esc.avisar_ocupado(LS))
+ver('esperó su turno 3 min (llegó a tiempo) → la arma igual',
+    esc.procesar({'message': LS, 'time': ahora - 180}, ahora, recibido=ahora - 178) == 'binance' and corridos[-1] == LS)
+ver('esperó más de 5 min → no la arma, avisa con Rearmar en la misma notificación',
+    esc.procesar({'message': LS, 'time': ahora - 400}, ahora, recibido=ahora - 398) == 'viejo' and
+    avisos_k[-1].get('secuencia') == 'rec-MOV-8' and any(b['label'] == '🔁 Rearmar' for b in avisos_k[-1].get('acciones', [])),
+    avisos_k[-1])
+ver('mientras arma, el teléfono queda "ocupado" y después se libera',
+    esc.OCUPADO[0] == '')
+_cb = esc.correr_binance
+esc.correr_binance = lambda link: corridos.append(esc.OCUPADO[0])
+esc.procesar({'message': LS, 'time': ahora}, ahora)
+ver('… y durante la orden dice qué está haciendo', corridos[-1] == 'armando una orden de Binance', corridos[-1])
+esc.correr_binance = _cb
+esc.publicar = lambda *a, **k: avisos.append(a)
+del corridos[1:]   # las de arriba no cuentan para lo que sigue
 ver('otra cosa → desconocido', esc.procesar({'message': 'rm -rf /', 'time': ahora}, ahora) == 'desconocido' and
     len(corridos) == 1)
 ver('link de otro sitio → desconocido', esc.procesar({'message': 'https://evil.com/?code=1', 'time': ahora}, ahora) ==

@@ -21,19 +21,27 @@ que llegan esperan su turno (y si para entonces son viejos, se ignoran).
 import fcntl
 import json
 import os
+import queue
 import re
 import signal
 import subprocess
 import sys
+import threading
 import time
+import urllib.parse
 import urllib.request
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))   # bexo_ntfy, mercantil_pago
-from bexo_ntfy import NTFY_URL, publicar, secuencia, tema  # noqa: E402
+from bexo_ntfy import NTFY_URL, botones_orden, publicar, secuencia, tema  # noqa: E402
 
 RAIZ = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 LOG = os.path.expanduser('~/binance_orden.log')
 MAX_EDAD_S = 120
+# 21/12 ("dice armando y nunca abre"): si el teléfono estaba ocupado (otra orden, un pago, el cotejo de Mercantil),
+# la orden espera su turno hasta MAX_ESPERA_COLA_S y se avisa enseguida que está esperando. Antes se tiraba como "vieja"
+# con un aviso silencioso y la notificación "Armando" quedaba para siempre.
+MAX_ESPERA_COLA_S = 300
+OCUPADO = ['']   # qué está haciendo el teléfono ahora ('' = nada)
 LINK_BINANCE = re.compile(r'^https://c2c\.binance\.com/\S*[?&]code=\d+\S*$')
 CMD_MERCANTIL = re.compile(r'^mercantil ([\w.:-]{1,80}(?:#\d{1,2})?)$')   # "#2": pago 2 de un reparto
 LOG_MERCANTIL = os.path.expanduser('~/mercantil_pago.log')
@@ -209,28 +217,73 @@ def correr_anuncios():
         subprocess.run([sys.executable, os.path.join(RAIZ, 'bybit_ordenes.py'), '--anuncios'], stdout=log, stderr=log, timeout=90)
 
 
-def procesar(ev, ahora=None):
-    """Un mensaje del tema de comandos. Devuelve qué hizo (para las pruebas)."""
+def recorrido_de(texto):
+    """De un comando de orden o pago: (qué es, id de su notificación, botones para rehacerlo). None si no es eso."""
+    if LINK_BINANCE.match(texto):
+        q = urllib.parse.parse_qs(urllib.parse.urlparse(texto).query)
+        seq = (q.get('seq') or [''])[0] or secuencia((q.get('mov') or q.get('code') or [''])[0])
+        return 'la orden de Binance', seq, botones_orden(texto)
+    m = CMD_MERCANTIL.match(texto)
+    if m:
+        import mercantil_pago
+        return 'el pago de Mercantil', secuencia(m.group(1)), mercantil_pago.botones(m.group(1), reintentar=True)
+    return None
+
+
+def avisar_ocupado(texto):
+    """Llegó una orden o un pago mientras el teléfono hacía otra cosa: se avisa ya, en la misma notificación."""
+    rec = recorrido_de(texto)
+    if rec and OCUPADO[0]:
+        publicar('⏳ Esperando: el teléfono está %s' % OCUPADO[0],
+                 'Armo %s apenas termine (espero hasta %d min). No toques nada.' % (rec[0], MAX_ESPERA_COLA_S // 60),
+                 3, secuencia=rec[1])
+        return True
+    return False
+
+
+def procesar(ev, ahora=None, recibido=None):
+    """Un mensaje del tema de comandos. Devuelve qué hizo (para las pruebas).
+    recibido: cuándo lo leyó el teléfono (si llegó a tiempo y esperó su turno, puede esperar hasta MAX_ESPERA_COLA_S)."""
     texto = (ev.get('message') or '').strip()
-    edad = (ahora or time.time()) - float(ev.get('time') or 0)
+    enviado = float(ev.get('time') or 0)
+    edad = (ahora or time.time()) - enviado
     if edad > MAX_EDAD_S and texto == 'anuncios-bybit':
         return 'viejo'   # llega uno cada 10 min: si el teléfono estuvo dormido, los viejos se tiran sin avisar
-    if edad > MAX_EDAD_S:
+    en_cola = recibido is not None and recibido - enviado <= MAX_EDAD_S
+    if edad > (MAX_ESPERA_COLA_S if en_cola else MAX_EDAD_S):
         print('%s ignoro un comando de hace %d s: %s' % (hora(), edad, texto[:60]), flush=True)
-        publicar('Comando viejo ignorado', 'Llegó con %d s de atraso: no armo una orden vieja.' % edad, 2)
+        rec = recorrido_de(texto)
+        if rec:   # en la misma notificación que decía "Armando", con el botón para rehacerla
+            publicar('⚠️ No armé %s' % rec[0], 'Llegó hace %d min y el teléfono %s. Tocá el botón para hacerla ahora.' % (
+                round(edad / 60) or 1, 'estuvo ocupado' if en_cola else 'no la recibió a tiempo (¿sin conexión?)'),
+                4, acciones=rec[2], secuencia=rec[1])
+        else:
+            publicar('Comando viejo ignorado', 'Llegó con %d s de atraso.' % edad, 2)
         return 'viejo'
     if LINK_BINANCE.match(texto):
-        correr_binance(texto)
+        OCUPADO[0] = 'armando una orden de Binance'
+        try:
+            correr_binance(texto)
+        finally:
+            OCUPADO[0] = ''
         return 'binance'
     m = CMD_MERCANTIL.match(texto)
     if m:
-        correr_mercantil(m.group(1))
+        OCUPADO[0] = 'haciendo un pago en Mercantil'
+        try:
+            correr_mercantil(m.group(1))
+        finally:
+            OCUPADO[0] = ''
         return 'mercantil'
     if texto == 'anuncios-bybit':          # el VPS cada 10 min (vps/dashboard_p2p.py)
         correr_anuncios()
         return 'anuncios'
     if texto == 'cotejar-mercantil':       # botón "Cotejar Mercantil" de la Brújula (vps/dashboard_p2p.py)
-        correr_cotejo()
+        OCUPADO[0] = 'leyendo los movimientos de Mercantil'
+        try:
+            correr_cotejo()
+        finally:
+            OCUPADO[0] = ''
         return 'cotejo'
     if texto == 'subir-ordenes':           # botón "Actualizar ahora" de la Brújula P2P (vps/dashboard_p2p.py)
         correr_subir()
@@ -245,9 +298,24 @@ def escuchar():
     if not t:
         sys.exit('Falta ~/.bexo-ntfy (el nombre del tema de ntfy).')
     candado = quedarme_solo()  # noqa: F841  (se suelta solo cuando el proceso termina)
-    ultimo, espera = None, 2
     print('%s escuchando %s-cmd (Ctrl+C para parar)' % (hora(), t[:9] + '…'), flush=True)
     publicar('Teléfono listo', 'Escuchando los botones de ntfy.', 2, ('ear',), secuencia='telefono')   # se reemplaza a sí misma
+    # 21/12: uno lee ntfy todo el tiempo (y avisa enseguida si el teléfono está ocupado); otro hace los comandos de a uno
+    cola = queue.Queue()
+    threading.Thread(target=leer_comandos, args=(t, cola), daemon=True).start()
+    try:
+        while True:
+            ev, recibido = cola.get()
+            try:
+                procesar(ev, recibido=recibido)
+            except Exception as e:  # noqa: BLE001  (un comando que falla no puede dejar al teléfono sordo)
+                print('%s error con un comando: %s' % (hora(), e), flush=True)
+    except KeyboardInterrupt:
+        print('chau', flush=True)
+
+
+def leer_comandos(t, cola):
+    ultimo, espera = None, 2
     while True:
         url = '%s/%s-cmd/json' % (NTFY_URL, t) + ('?since=%s' % ultimo if ultimo else '')
         try:
@@ -258,10 +326,8 @@ def escuchar():
                     if ev.get('event') != 'message':
                         continue
                     ultimo = ev.get('id')
-                    procesar(ev)
-        except KeyboardInterrupt:
-            print('chau', flush=True)
-            return
+                    avisar_ocupado((ev.get('message') or '').strip())
+                    cola.put((ev, time.time()))
         except (OSError, ValueError) as e:
             print('%s se cortó la conexión con ntfy (%s): reintento en %d s' % (hora(), e, espera), flush=True)
             time.sleep(espera)
