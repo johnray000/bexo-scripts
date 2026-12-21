@@ -58,7 +58,7 @@ INTERRUPTORES = {'Solo anuncios comerciables': False, 'Solo comerciantes Pro': F
 # confirma (así lo hace john); en la segunda se pone todo.
 PRIMERA_VUELTA = 'Solo anuncios comerciables'
 # Cuántas veces se puede repetir una acción sin avanzar. El embudo a veces no abre al primer toque.
-LIMITE = {'embudo': 6}
+LIMITE = {'embudo': 6, 'subir la lista': 8}
 
 
 class Frenado(Exception):
@@ -265,6 +265,7 @@ PANTALLAS = {
     'divisa':  'Seleccionar divisa (grabación 01)',
     'activo':  'Seleccionar activo (se abrió por error el 15/11 02:08)',
     'p2p':     'lista de P2P: Comprar / Vender arriba, barra P2P · Órdenes · Anuncios (grabación 04)',
+    'p2p bajada': 'lista de P2P bajada: sin las pestañas Comprar / Vender arriba (21/12)',
     'inicio':  'inicio de Binance: animado, uiautomator no lo lee (o se lee P2P / Depositar)',
     'cartel':  'un cartel con Cerrar / Omitir / OK…',
     'precio cambiado': 'cartel sobre la orden: "El precio del anuncio se ha actualizado…" + Entendido (15/11 17:46)',
@@ -290,6 +291,11 @@ def que_es(ns):
     # la barra de abajo (Anuncios) no siempre sale en el xml (grabación 15/11 15:27, pantalla 08): se usan las de arriba
     if con(ns, 'Comprar') and con(ns, 'Vender') and con(ns, 'Rápido', 'Comercio por bloques', 'Anuncios'):
         return 'p2p'
+    # 21/12: la lista de P2P bajada (Binance retoma donde quedó): las pestañas Comprar / Vender de arriba no se ven,
+    # pero sí los Vender de las tarjetas y la barra de abajo (P2P · Órdenes · Anuncios). Antes se tomaba por el
+    # inicio, tocaba "P2P" de la barra 3 veces y se frenaba.
+    if con(ns, 'Vender') and con(ns, 'Órdenes') and con(ns, 'Anuncios') and not con(ns, 'Comprar'):
+        return 'p2p bajada'
     if not ns or con(ns, 'P2P', 'Depositar', 'Exchange'):
         return 'inicio'
     if any(norm(n.t) in CERRAR for n in ns):
@@ -704,6 +710,12 @@ def llegar_a_la_orden(candidatos, metodo, monto):
             if hecho == 'listo':
                 buscar_en_lista(candidatos, estado.get('tolerancia', TOLERANCIA_PRECIO))
                 hecho = 'buscar a %s' % ELEGIDO['apodo']
+        elif p == 'p2p bajada':
+            paso('la lista está bajada: la subo hasta arriba')
+            adb('shell', 'input', 'swipe', str(ancho // 2), str(int(alto * .30)), str(ancho // 2),
+                str(int(alto * .85)), '250')
+            time.sleep(1.2)
+            hecho = 'subir la lista'
         elif p == 'filtrar':
             hecho = en_filtrar(ns, monto, metodo, estado)
         elif p == 'monto':               # la hoja del chip Monto: no debería abrirse (se va por el embudo)

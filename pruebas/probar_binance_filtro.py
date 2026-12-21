@@ -36,5 +36,17 @@ for tit in ('Método de Pago', 'Método(s) de pago'):
 ver('con uno elegido la etiqueta lo muestra', b.seleccionados(pantalla('Método(s) de pago', 'Mercantil')) == 1)
 ver('sin el título no hay botones', b.botones_metodo(pantalla('Otra cosa')) == [])
 
+# 21/12: lista bajada (sin Comprar / Vender arriba) no es el inicio
+bajada = [N('USDT', 130, 157, 'TextView', '', True, None), N('114,000', 330, 157, 'TextView', '', True, None),
+          N('TKD_Trader', 175, 1028, 'TextView', '', False, None), N('Vender', 942, 1309, 'TextView', '', True, None),
+          N('P2P', 108, 2257, 'TextView', '', True, None), N('Órdenes', 324, 2257, 'TextView', '', True, None),
+          N('Anuncios', 540, 2257, 'TextView', '', True, None), N('Chat', 756, 2257, 'TextView', '', True, None)]
+ver('lista bajada: la reconoce (no es el inicio)', b.que_es(bajada) == 'p2p bajada', b.que_es(bajada))
+arriba = bajada + [N('Comprar', 150, 350, 'TextView', '', True, None), N('Vender', 350, 350, 'TextView', '', True, None),
+                   N('Rápido', 220, 196, 'TextView', '', True, None)]
+ver('lista arriba: sigue siendo p2p', b.que_es(arriba) == 'p2p', b.que_es(arriba))
+ver('inicio: sigue siendo inicio', b.que_es([N('P2P', 160, 700, 'TextView', '', True, None),
+                                             N('Depositar', 400, 700, 'TextView', '', True, None)]) == 'inicio')
+
 print('%d de %d bien' % (bien, n))
 sys.exit(0 if bien == n else 1)
