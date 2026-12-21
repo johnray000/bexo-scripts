@@ -903,9 +903,10 @@ table.mg tr.mer b{color:var(--warn)}
       '<div><b class="' + (r.nSinExplicar ? 'warn' : 'ok') + '">' + (r.nSinExplicar ? n(s.sinExplicar) : '✓') + '</b><span>' +
       (r.nSinExplicar ? 'Bs que salieron sin explicar' : 'todo explicado') + '</span></div>';
     var partes = ['Entró: ventas P2P ' + n(e.ventasP2P) + (e.otras ? ', otras ' + n(e.otras) : '') + '.',
-                  'Salió ' + n(r.salio) + ': remesas ' + n(rem) + (s.remesasProbables ? ' (' + n(s.remesasProbables) + ' por monto, sin referencia)' : '') +
+                  'Salió ' + n(r.salio) + ': remesas ' + n(rem) + (s.remesasProbables ? ' (' + n(s.remesasProbables) + ' por monto aproximado)' : '') +
                   ', compras P2P ' + n(s.comprasP2P) + (s.comisiones ? ', comisiones ' + n(s.comisiones) : '') + '.'];
     if (s.propias) partes.push('Aparte, ' + n(s.propias) + ' pasaron entre tus cuentas (recargas para transferir): no cuentan como entrada ni salida.');
+    if (r.antes != null) partes.push('Tenías ' + n(r.antes) + ' y ahora tenés ' + n(r.ahora) + '.');
     var porCta = r.cuentas || {}, ctas = Object.keys(porCta).length ? Object.keys(porCta) : Object.keys(r.saldos || {});
     var filas = ctas.map(function (k) {
       var c = porCta[k] || {}, sal = (r.saldos || {})[k];
@@ -1210,7 +1211,7 @@ table.mg tr.mer b{color:var(--warn)}
   $('btnCot').onclick = function () {
     $('cotNota').textContent = 'Avisando al teléfono…';
     fetch('cotejar-mercantil', { cache: 'no-store' }).then(function (r) { return r.json(); }).then(function (x) {
-      $('cotNota').textContent = x.ok ? 'Listo: poné tu huella en Mercantil. Cuando termine te llega el resumen a ntfy y se ve acá.'
+      $('cotNota').textContent = x.ok ? 'Listo: poné tu huella en Mercantil. Puede tardar varios minutos. Cuando termine te llega el resumen a ntfy y se ve acá.'
         : (x.error || 'No pude avisarle al teléfono');
     }).catch(function () { $('cotNota').textContent = 'No pude avisarle al teléfono'; });
   };

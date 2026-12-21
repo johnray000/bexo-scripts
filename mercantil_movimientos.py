@@ -12,10 +12,11 @@ aviso en ntfy), que manda "cotejar-mercantil" al tema de comandos que escucha te
 
 Qué hace:
   1. Entra a Mercantil con tu huella (entrar() de mercantil_pago.py) y lee el saldo de cada Cuenta Corriente.
-  2. Abre cada cuenta, va bajando por sus movimientos y anota fecha, monto (+ entra, − sale), descripción y
-     referencia, hasta pasar los días pedidos.
-  3. Manda todo a la planilla (doPost {movsMercantil}, 27_CotejoMercantil.gs) junto con ~/.mercantil_pagados (las
-     referencias de los pagos hechos desde el teléfono). La planilla explica cada movimiento y devuelve el resumen.
+  2. Abre cada cuenta ("Detalle de tu cuenta", grabación del 21/12) y va bajando por sus movimientos: descripción,
+     fecha y monto (+ entra, − sale), hasta pasar los días pedidos. La lista no trae hora ni referencia (están en el
+     detalle de cada uno, que no se abre: serían varios segundos por movimiento).
+  3. Manda todo a la planilla (doPost {movsMercantil}, 27_CotejoMercantil.gs) junto con ~/.mercantil_pagados (los
+     pagos hechos desde el teléfono: comprobante, día y monto). La planilla explica cada movimiento y devuelve el resumen.
      Lee las dos cuentas: lo que pasa de una a la otra (recargar la de las transferencias) se empareja y no cuenta
      como entrada ni salida.
   4. Avisa en ntfy, en una sola notificación: entró, salió en remesas, en compras P2P y lo que no se explica.
@@ -37,74 +38,97 @@ import mercantil_pago as mp  # noqa: E402
 DESCARGAS = os.path.expanduser('~/storage/downloads')
 CSV = os.path.join(DESCARGAS, 'mercantil_movimientos.csv')
 ENV = os.path.expanduser('~/.subir-ordenes.env')
-MAX_PANTALLAS = 25          # por cuenta: si después de bajar tanto no llegó a la fecha, corta y avisa
-FECHA = re.compile(r'(\d{1,2})[/-](\d{1,2})[/-](\d{2,4})(?:\s+(\d{1,2}):(\d{2}))?')
-MONTO = re.compile(r'^([+-])?\s*(?:Bs\.?S?\.?\s*)?([+-])?\s*(\d{1,3}(?:\.\d{3})*,\d{2})$', re.I)
-REF = re.compile(r'(?:ref(?:erencia)?\.?|n[°º]\s*(?:de\s*)?ref\.?|operaci[oó]n)\s*:?\s*(\d{4,})', re.I)
+MAX_PANTALLAS = 150         # por cuenta: si después de bajar tanto no llegó a la fecha, corta y avisa
+FECHA = re.compile(r'^(\d{2})/(\d{2})/(\d{4})$')
+MONTO = re.compile(r'^(-)?\s*(\d{1,3}(?:\.\d{3})*,\d{2})$')
+# La tarjeta de arriba queda fija y se mueve solo la lista (y de 1150 a 2050 en 1080x2400; cada movimiento mide 200).
+# Se desliza despacio y corto, para que siempre queden movimientos ya leídos con los que enganchar.
+DESLIZAR = (1900, 1400, 1200)   # desde y, hasta y, ms
+SALTO = DESLIZAR[0] - DESLIZAR[1]
 
 
 # ---------- leer la pantalla (sin teléfono: se prueba con pruebas/probar_mercantil_movimientos.py) ----------
 def fecha_de(t):
-    m = FECHA.search(t or '')
-    if not m:
-        return None
-    d, mes, a = int(m.group(1)), int(m.group(2)), int(m.group(3))
-    a = a + 2000 if a < 100 else a
+    m = FECHA.match((t or '').strip())
     try:
-        return datetime(a, mes, d, int(m.group(4) or 12), int(m.group(5) or 0)), bool(m.group(4))
+        return datetime(int(m.group(3)), int(m.group(2)), int(m.group(1))) if m else None
     except ValueError:
         return None
 
 
 def monto_de(t):
-    """'-1.500,00' / 'Bs. 1.500,00' / '+ Bs 1.500,00' → float con signo (sin signo: positivo), o None."""
+    """'-1.500,00' → -1500.0; None si no es un monto."""
     m = MONTO.match((t or '').strip())
     if not m:
         return None
-    v = float(m.group(3).replace('.', '').replace(',', '.'))
-    return -v if '-' in ((m.group(1) or '') + (m.group(2) or '')) else v
+    v = float(m.group(2).replace('.', '').replace(',', '.'))
+    return -v if m.group(1) else v
 
 
 def leer_lista(ns):
-    """Movimientos de la pantalla: [{f, conHora, monto, desc, ref, y}]. Cada movimiento es una fila con un monto;
-    la fecha es la última vista arriba (como encabezado o en la misma fila), la descripción el texto más largo de la
-    fila y la referencia un número largo de la fila. Montos en rojo o con − son salidas."""
-    montos = [n for n in ns if monto_de(n.t) is not None]
-    fechas = sorted([(n.y, fecha_de(n.t)) for n in ns if fecha_de(n.t)], key=lambda x: x[0])
+    """Movimientos enteros de la pantalla, de arriba abajo: [{f, monto, desc, y}]. Cada uno son tres renglones seguidos:
+    descripción, fecha y monto. Los cortados por el borde se saltean: aparecen enteros en otra pantalla."""
+    ns = sorted((n for n in ns if n.t), key=lambda n: n.y)
     filas = []
-    for m in sorted(montos, key=lambda n: n.y):
-        cerca = [n for n in ns if abs(n.y - m.y) < 70 and n is not m]
-        f = [fd for y, fd in fechas if y <= m.y + 70]
-        if not f:
+    for d, f, m in zip(ns, ns[1:], ns[2:]):
+        fecha, monto = fecha_de(f.t), monto_de(m.t)
+        if fecha is None or monto is None or fecha_de(d.t) is not None or monto_de(d.t) is not None:
             continue
-        textos = [n.t.strip() for n in cerca if n.t.strip() and fecha_de(n.t) is None and monto_de(n.t) is None]
-        ref = ''
-        for t in textos:
-            r = REF.search(t) or re.fullmatch(r'(\d{6,})', t)
-            if r:
-                ref = r.group(1)
-        desc = max((t for t in textos if not re.fullmatch(r'\d+', t)), key=len, default='')
-        valor = monto_de(m.t)
-        if valor > 0 and re.search(r'\b(d[eé]bito|pago|env[ií]o|enviad|transferencia a|compra|comisi)', desc, re.I) \
-                and not re.search(r'recib|cr[eé]dito|abono', desc, re.I) and not m.t.strip().startswith('+'):
-            valor = -valor           # la app muestra el monto sin signo: lo dice la descripción
-        filas.append({'f': f[-1][0], 'conHora': f[-1][1], 'monto': valor, 'desc': desc, 'ref': ref, 'y': m.y})
+        if f.y - d.y > 90 or m.y - f.y > 90:
+            continue
+        filas.append({'f': fecha, 'monto': monto, 'desc': d.t.strip(), 'y': m.y})
     return filas
 
 
-def clave(f):
-    return (f['f'].strftime('%d/%m/%Y'), round(f['monto'], 2), f['ref'] or f['desc'])
+def igual(a, b):
+    return (a['f'], a['monto'], a['desc']) == (b['f'], b['monto'], b['desc'])
 
 
-def leer_pagados(ruta=mp.PAGADOS):
-    """~/.mercantil_pagados → [{mov, ref}] (solo los que tienen referencia)."""
-    salida = []
+def enganchar(todas, nuevas):
+    """Suma a todas (lo leído, con la y que tenía en la última pantalla) lo nuevo de la pantalla siguiente. Hay
+    movimientos idénticos el mismo día (dos comisiones iguales): no se comparan por contenido solo, también tiene que
+    coincidir cuánto se corrió la lista. Devuelve cuánto se corrió, o None si no engancha (se saltearía alguno)."""
+    if not todas:
+        todas.extend(nuevas)
+        return SALTO
+    opciones = []
+    for p in range(len(todas)):
+        pares = list(zip(todas[p:], nuevas))
+        if not all(igual(a, b) for a, b in pares):
+            continue
+        corridas = [a['y'] - b['y'] for a, b in pares]
+        if max(corridas) - min(corridas) <= 40 and -40 <= corridas[0] <= SALTO + 250:
+            opciones.append((abs(corridas[0] - SALTO), p, corridas[0]))
+    if not opciones:
+        return None
+    _, p, corrida = min(opciones)
+    for f in todas:
+        f['y'] -= corrida
+    for i, f in enumerate(nuevas):
+        if p + i < len(todas):
+            todas[p + i]['y'] = f['y']
+        else:
+            todas.append(f)
+    return corrida
+
+
+def leer_pagados(ruta=mp.PAGADOS, ahora=None):
+    """~/.mercantil_pagados → [{mov, ref, f, monto}] de los últimos 60 días. Cada línea: "MOV ref dd/mm HH:MM [monto]"
+    (el monto se guarda desde el 21/12; en los anteriores va 0 y la planilla lo calcula con el comprobante)."""
+    ahora, salida = ahora or datetime.now(), []
     try:
         with open(ruta) as fh:
             for linea in fh:
-                p = linea.split()
-                if len(p) >= 2 and p[1] != '-':
-                    salida.append({'mov': p[0], 'ref': p[1]})
+                m = re.match(r'(\S+) (.*?) (\d\d/\d\d) (\d\d:\d\d)(?: ([\d.]+))?\s*$', linea)
+                if not m:
+                    continue
+                f = datetime.strptime('%s/%d %s' % (m.group(3), ahora.year, m.group(4)), '%d/%m/%Y %H:%M') \
+                    if m.group(3) != '29/02' else None
+                if f and f > ahora + timedelta(days=1):
+                    f = f.replace(year=f.year - 1)
+                if f and ahora - f < timedelta(days=60):
+                    salida.append({'mov': m.group(1), 'ref': m.group(2), 'f': f.strftime('%d/%m/%Y %H:%M'),
+                                   'monto': float(m.group(5) or 0)})
     except OSError:
         pass
     return salida
@@ -120,92 +144,108 @@ def resumen_txt(r):
                                                        bs((r.get('entradas') or {}).get('otras'))),
               'Salió Bs %s:' % bs(r.get('salio')),
               '  remesas %s%s' % (bs(s.get('remesas', 0) + s.get('remesasProbables', 0)),
-                                  ' (%s por monto, sin referencia)' % bs(s['remesasProbables']) if s.get('remesasProbables') else ''),
+                                  ' (%s por monto aproximado)' % bs(s['remesasProbables']) if s.get('remesasProbables') else ''),
               '  compras P2P %s' % bs(s.get('comprasP2P'))]
     if s.get('comisiones'):
         lineas.append('  comisiones %s' % bs(s['comisiones']))
     if s.get('propias'):
         lineas.append('Entre tus cuentas (no suma): %s' % bs(s['propias']))
+    if r.get('antes') is not None:
+        lineas.append('Tenías Bs %s y ahora tenés Bs %s' % (bs(r['antes']), bs(r.get('ahora'))))
     n = r.get('nSinExplicar') or 0
-    lineas.append('Sin explicar: %d (salidas Bs %s). Detalle en la Brújula y en la hoja "Movs Mercantil".'
-                  % (n, bs(s.get('sinExplicar'))) if n else 'Todo explicado ✅')
+    lineas.append('Sin explicar: %d (salieron Bs %s, entraron Bs %s). Detalle en la Brújula y en la hoja "Movs Mercantil".'
+                  % (n, bs(s.get('sinExplicar')), bs((r.get('entradas') or {}).get('otras'))) if n else 'Todo explicado ✅')
     return '\n'.join(lineas)
 
 
 # ---------- el recorrido en el teléfono ----------
+def en_detalle(ns, cuenta):
+    return mp.hay(ns, 'Detalle de tu cuenta') and mp.nodo(ns, 'Cta. Corriente ' + cuenta) is not None
+
+
 def abrir_cuenta(ns, cuenta):
-    """Toca 'Cuenta Corriente *1111' y espera la lista de movimientos."""
+    """Toca 'Cuenta Corriente *1111' en el Resumen y espera 'Detalle de tu cuenta' con esa cuenta y su lista."""
     def toca(v):
         c = mp.nodo(v, 'Cuenta Corriente ' + cuenta)
         if c:
             mp.T.tocar(c.x, c.y)
-    return mp.paso(toca, lambda v: bool(leer_lista(v)) or mp.hay(v, 'Movimientos'), 'movs_' + cuenta[-4:],
-                   'Toqué la cuenta %s y no aparecieron sus movimientos' % cuenta,
-                   antes=lambda v: mp.nodo(v, 'Cuenta Corriente ' + cuenta) is not None)
+    ns = mp.paso(toca, lambda v: en_detalle(v, cuenta), 'movs', 'Toqué la cuenta %s y no se abrió su detalle' % cuenta,
+                 antes=lambda v: mp.nodo(v, 'Cuenta Corriente ' + cuenta) is not None)
+    return mp.esperar_pantalla(lambda v: en_detalle(v, cuenta) and leer_lista(v), 15) or ns
+
+
+def deslizar():
+    desde, hasta, ms = DESLIZAR
+    mp.T.b.adb('shell', 'input', 'swipe', '540', str(desde), '540', str(hasta), str(ms))
 
 
 def leer_cuenta(ns, cuenta, desde):
-    vistos, filas, iguales = set(), [], 0
+    """Baja por la lista hasta pasar la fecha. Devuelve (movimientos desde esa fecha, estado): 'ok', 'fin' (se terminó
+    la lista antes de llegar a la fecha) o 'corte' (demasiadas pantallas)."""
+    todas, quieta, estado = [], 0, 'corte'
     for _ in range(MAX_PANTALLAS):
-        nuevas = 0
-        for f in leer_lista(ns):
-            k = clave(f)
-            if k in vistos:
-                continue
-            vistos.add(k)
-            nuevas += 1
-            if f['f'] >= desde:
-                f['cuenta'] = cuenta
-                filas.append(f)
-        lista = leer_lista(ns)
-        if lista and min(f['f'] for f in lista) < desde:
-            return filas, True
-        iguales = iguales + 1 if not nuevas else 0
-        if iguales >= 2:                    # bajó y no aparece nada nuevo: es el final de la lista
-            return filas, True
-        mp.T.bajar()
-        mp.T.esperar(1.5)
+        if not en_detalle(ns, cuenta):
+            mp.frenar('Se salió del detalle de la cuenta %s' % cuenta, 'movs')
+        nuevas = leer_lista(ns)
+        primera = not todas
+        corrida = enganchar(todas, nuevas) if nuevas else 0
+        if corrida is None:
+            # puede ser una pantalla a medio cargar: se mira una vez más antes de frenar
+            mp.T.esperar(2)
+            corrida = enganchar(todas, leer_lista(mp.T.pantalla()))
+            if corrida is None:
+                mp.frenar('Bajando por la cuenta %s se me pudo saltear algún movimiento: prefiero no darte un número '
+                          'equivocado' % cuenta, 'movs')
+        if todas and todas[-1]['f'] < desde:
+            estado = 'ok'
+            break
+        quieta = quieta + 1 if not primera and abs(corrida) < 20 or not nuevas else 0
+        if quieta >= 3:                     # tres veces sin moverse: es el final de la lista
+            estado = 'fin'
+            break
+        deslizar()
+        mp.T.esperar(1)
         ns = mp.T.pantalla()
-    return filas, False
+    filas = [dict(f, cuenta=cuenta) for f in todas if f['f'] >= desde]
+    return filas, estado
 
 
-def volver_a_cuentas(cuenta_siguiente):
-    for _ in range(4):
-        ns = mp.T.pantalla()
-        if mp.nodo(ns, 'Cuenta Corriente ' + cuenta_siguiente):
-            return ns
-        mp.T.atras()
-        mp.T.esperar(1.5)
-    mp.frenar('No pude volver a la lista de cuentas', 'volver')
+def volver_al_resumen():
+    mp.T.atras()                            # una sola vez: desde el Resumen, Atrás sale de la app
+    ns = mp.esperar_pantalla(lambda v: mp.hay(v, 'Resumen financiero'), 20)
+    if not ns:
+        mp.frenar('No pude volver al Resumen financiero', 'volver')
+    return ns
 
 
 def recorrer(dias):
-    mp.T = mp.T or mp.Telefono()
+    """(movimientos, saldos, desde, avisos para el resumen)."""
     desde = datetime.now().replace(hour=0, minute=0, second=0, microsecond=0) - timedelta(days=dias)
     ns = mp.entrar()
-    mp.T.avisar('Mercantil: leyendo movimientos', 'Ya entré. No toques la pantalla: leo las cuentas de los últimos %d días.' % dias, 2)
+    mp.T.avisar('Mercantil: leyendo movimientos', 'Ya entré. No toques la pantalla: leo tus cuentas, los últimos %d días. '
+                'Puede tardar varios minutos.' % dias, 2)
     saldos, ns = mp.leer_saldos(ns)
-    todas, incompletas = [], []
-    cuentas = list(saldos)
-    for i, c in enumerate(cuentas):
+    todas, avisos = [], []
+    for i, c in enumerate(saldos):
         if i:
-            ns = volver_a_cuentas(c)
-        ns = abrir_cuenta(ns, c)
-        filas, completa = leer_cuenta(ns, c, desde)
+            _, ns = mp.leer_saldos(volver_al_resumen())
+        filas, estado = leer_cuenta(abrir_cuenta(ns, c), c, desde)
         todas += filas
-        if not completa:
-            incompletas.append(c)
-    mp.T.atras()
-    return todas, saldos, incompletas
+        if estado == 'fin':
+            avisos.append('En la %s la app %s.' % (c, 'muestra movimientos recién desde el ' + filas[-1]['f'].strftime('%d/%m')
+                                                  if filas else 'no muestra movimientos en esos días'))
+        elif estado == 'corte':
+            avisos.append('La %s tiene demasiados movimientos: leí hasta el %s.' % (c, filas[-1]['f'].strftime('%d/%m')))
+    return todas, saldos, desde, avisos
 
 
 def guardar_csv(filas):
     try:
         with open(CSV, 'w', newline='') as fh:
             w = csv.writer(fh)
-            w.writerow(['fecha', 'cuenta', 'monto', 'descripcion', 'referencia'])
+            w.writerow(['fecha', 'cuenta', 'monto', 'descripcion'])
             for f in filas:
-                w.writerow([f['f'].strftime('%d/%m/%Y %H:%M'), f['cuenta'], '%.2f' % f['monto'], f['desc'], f['ref']])
+                w.writerow([f['f'].strftime('%d/%m/%Y'), f['cuenta'], '%.2f' % f['monto'], f['desc']])
     except OSError:
         pass
 
@@ -223,13 +263,13 @@ def leer_env(ruta=ENV):
     return cfg
 
 
-def mandar(filas, saldos, pagados):
+def mandar(filas, saldos, pagados, desde):
     cfg = leer_env()
     if not cfg.get('WEBAPP_URL') or not cfg.get('ORDENES_TOKEN'):
         raise mp.Frenado('Falta WEBAPP_URL u ORDENES_TOKEN en ~/.subir-ordenes.env')
-    movs = [{'f': f['f'].strftime('%d/%m/%Y %H:%M') if f['conHora'] else f['f'].strftime('%d/%m/%Y'),
-             'monto': round(f['monto'], 2), 'desc': f['desc'], 'ref': f['ref'], 'cuenta': f['cuenta']} for f in filas]
-    cuerpo = json.dumps({'movsMercantil': movs, 'pagados': pagados, 'saldos': saldos, 'token': cfg['ORDENES_TOKEN']}).encode()
+    movs = [{'f': f['f'].strftime('%d/%m/%Y'), 'monto': f['monto'], 'desc': f['desc'], 'cuenta': f['cuenta']} for f in filas]
+    cuerpo = json.dumps({'movsMercantil': movs, 'pagados': pagados, 'saldos': saldos, 'desde': desde.strftime('%d/%m/%Y'),
+                         'token': cfg['ORDENES_TOKEN']}).encode()
     req = urllib.request.Request(cfg['WEBAPP_URL'], data=cuerpo, headers={'Content-Type': 'application/json'})
     with urllib.request.urlopen(req, timeout=180) as r:
         res = json.loads(r.read().decode('utf-8', 'replace'))
@@ -253,24 +293,24 @@ def main():
     p.add_argument('--probar', action='store_true', help='lee y muestra, sin mandar nada')
     a = p.parse_args()
     import bexo_ntfy
-    bexo_ntfy.SECUENCIA = 'cotejo-mercantil-' + time.strftime('%Y%m%d%H%M')
+    bexo_ntfy.SECUENCIA = 'cotejo-mercantil'      # siempre la misma notificación
     mp.T = mp.Telefono()
     try:
-        filas, saldos, incompletas = recorrer(a.dias)
+        filas, saldos, desde, avisos = recorrer(a.dias)
         guardar_csv(filas)
         for f in filas:
-            print('%s %s %12.2f %s %s' % (f['f'].strftime('%d/%m %H:%M'), f['cuenta'], f['monto'], f['ref'], f['desc'][:40]))
+            print('%s %s %12.2f %s' % (f['f'].strftime('%d/%m'), f['cuenta'], f['monto'], f['desc'][:45]))
         if a.probar:
-            print('Prueba: %d movimientos, no mandé nada. Copia en %s' % (len(filas), CSV))
+            texto = '\n'.join(['Leí %d movimientos, no mandé nada. Copia en %s' % (len(filas), CSV)] + avisos)
+            mp.T.avisar('Mercantil: prueba de lectura lista', texto, 3)
+            print(texto)
             return
-        r = mandar(filas, saldos, leer_pagados())
-        texto = resumen_txt(r)
-        if incompletas:
-            texto += '\nOjo: en %s no llegué hasta hace %d días (la lista es muy larga).' % (', '.join(incompletas), a.dias)
+        r = mandar(filas, saldos, leer_pagados(), desde)
+        texto = '\n'.join([resumen_txt(r)] + avisos)
         mp.T.avisar('Mercantil: cotejo listo ' + ('✅' if not r.get('nSinExplicar') else '🔎'), texto, 4, boton_de_nuevo())
         print(texto)
-    except mp.Frenado as e:
-        print('Frenado:', e)
+    except Exception as e:  # noqa: BLE001  (sin red, ADB cortado…: que el aviso no quede en "leyendo")
+        print('Frenado:', repr(e))
         mp.T.avisar('Mercantil: no pude cotejar ⚠️', str(e)[:300], 4, boton_de_nuevo())
         sys.exit(1)
 

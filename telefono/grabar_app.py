@@ -37,6 +37,9 @@ def grabar(nombre, segundos=120, espera_inicio=5):
     ultima, n, fin, resumen = None, 0, time.time() + segundos, []
     while time.time() < fin:
         xml = b.volcar(10, 1)
+        if 'package="com.termux"' in xml:   # 21/12: se grababa a sí mismo (cada línea que imprime es "otra pantalla")
+            time.sleep(0.5)
+            continue
         ns = b.leer_nodos(xml)
         f = b.firma(ns)
         if ns and f != ultima:

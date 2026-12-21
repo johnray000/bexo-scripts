@@ -7,12 +7,14 @@ aviso y el comando "cotejar-mercantil" de escuchar_ntfy.py. Datos inventados.
 import os
 import sys
 import tempfile
+from datetime import datetime, timedelta
 from types import SimpleNamespace
 
 RAIZ = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, RAIZ)
 sys.path.insert(0, os.path.join(RAIZ, 'telefono'))
 import binance_orden as b  # noqa: E402
+import mercantil_pago as mp  # noqa: E402
 import mercantil_movimientos as mm  # noqa: E402
 
 N = b.N
@@ -27,33 +29,111 @@ def ver(nombre, ok, detalle=''):
 
 
 def nodo(t, x, y):
-    return N(t, x, y, 'android.widget.TextView', '', False, None)
+    return N(t, x, y, 'TextView', '', False, None)
 
 
-# Lista con encabezado de fecha y filas: descripción a la izquierda, monto a la derecha, referencia abajo
-ns = [nodo('Movimientos', 540, 200),
-      nodo('19/12/2026', 120, 300),
-      nodo('Pago móvil enviado', 300, 380), nodo('-10.000,00', 900, 380), nodo('Ref: 000123456', 300, 420),
-      nodo('Transferencia recibida', 300, 520), nodo('52.000,00', 900, 520), nodo('Ref. 778899', 300, 560),
-      nodo('18/12/2026', 120, 660),
-      nodo('Comisión pago móvil', 300, 740), nodo('Bs. 35,00', 900, 740)]
-filas = mm.leer_lista(ns)
-ver('lee 3 movimientos', len(filas) == 3, [(f['f'].day, f['monto'], f['ref']) for f in filas])
-ver('salida con signo', filas[0]['monto'] == -10000 and filas[0]['ref'] == '000123456' and filas[0]['f'].day == 19)
-ver('entrada', filas[1]['monto'] == 52000 and filas[1]['ref'] == '778899' and 'recibida' in filas[1]['desc'])
-ver('comisión sin signo cuenta como salida', filas[2]['monto'] == -35 and filas[2]['f'].day == 18, filas[2])
-ver('sin hora queda marcado', not filas[0]['conHora'])
+HOY = datetime.now().replace(hour=0, minute=0, second=0, microsecond=0)
 
-# Fecha con hora en la misma fila
-ns2 = [nodo('20/12/2026 14:35', 200, 300), nodo('Pago móvil', 200, 340), nodo('-1.500,50', 900, 320)]
-f = mm.leer_lista(ns2)
-ver('fecha con hora en la fila', len(f) == 1 and f[0]['conHora'] and f[0]['f'].hour == 14 and f[0]['monto'] == -1500.5, f)
-ver('montos', mm.monto_de('+ Bs 1.000,00') == 1000 and mm.monto_de('Bs. -2,50') == -2.5 and mm.monto_de('hola') is None)
 
-with tempfile.NamedTemporaryFile('w', delete=False) as fh:
-    fh.write('MOV-1 000123456 18/12 11:30\nMOV-2 - 18/12 12:00\nMOV-3#2 555666 19/12 09:00\n')
-p = mm.leer_pagados(fh.name)
-ver('pagados con referencia', p == [{'mov': 'MOV-1', 'ref': '000123456'}, {'mov': 'MOV-3#2', 'ref': '555666'}], p)
+def pesos(v):
+    return ('-' if v < 0 else '') + mp.fmt(abs(v))
+
+
+class Falso:
+    """Mercantil inventado con la forma de la grabación del 21/12: tarjeta fija arriba y la lista corriéndose abajo
+    (y 1150 a 2050, 200 por movimiento). tope: cuánto corre de verdad cada deslizada."""
+    b = property(lambda self: self)
+
+    def __init__(self, cuentas, tope=500, saltea=0):
+        self.cuentas, self.tope, self.saltea = cuentas, tope, saltea
+        self.cta, self.corrido, self.avisos, self.toques = None, 0, [], []
+
+    def adb(self, *a):
+        assert a[:3] == ('shell', 'input', 'swipe'), a
+        largo = len(self.cuentas[self.cta][1]) * 200
+        self.corrido = min(self.corrido + self.tope + self.saltea, max(0, largo - 850))
+
+    def pantalla(self):
+        if not self.cta:
+            ns = [nodo('Resumen financiero', 464, 192), nodo('Cuentas', 579, 769)]
+            for i, (c, (saldo, _)) in enumerate(self.cuentas.items()):
+                ns += [nodo('Cuenta Corriente ' + c, 247, 1044 + i * 183), nodo(mp.fmt(saldo), 714, 1044 + i * 183)]
+            return ns + [nodo('Cuenta de Ahorro *9999', 247, 1410), nodo('0,01', 714, 1410)]
+        ns = [nodo('Detalle de tu cuenta', 540, 192), nodo('Cta. Corriente ' + self.cta, 447, 363),
+              nodo('2.582,50', 845, 705), nodo('Total', 862, 940), nodo('2.582,50', 862, 985)]
+        for i, (d, desc, v) in enumerate(self.cuentas[self.cta][1]):
+            for t, y in ((desc, 1187), ((HOY - timedelta(days=d)).strftime('%d/%m/%Y'), 1240), (pesos(v), 1303)):
+                y += i * 200 - self.corrido
+                if 1150 < y < 2030:
+                    ns.append(nodo(t, 540, y))
+        return ns + [nodo('Resumen', 114, 2227), nodo('Transferencias', 341, 2228)]
+
+    def tocar(self, x, y):
+        self.toques.append((x, y))
+        if not self.cta:
+            self.cta, self.corrido = list(self.cuentas)[round((y - 1044) / 183)], 0
+
+    def atras(self):
+        assert self.cta, 'Atrás en el Resumen: se saldría de la app'
+        self.cta = None
+
+    def avisar(self, *a):
+        self.avisos.append(a)
+
+    def esperar(self, s):
+        pass
+
+    def guardar(self, nombre):
+        return nombre
+
+
+COM, PM, INT, CCE = ('Comision pago movil interbancario', 'Pago movil interbancario', 'Transferencia de fondos via internet',
+                     'Credito inmediato camara de compensacion')
+# Con repetidos idénticos el mismo día (dos pagos iguales con su comisión), que no se pueden perder ni duplicar
+A = [(0, COM, -39.0), (0, PM, -13000.0), (0, COM, -39.0), (0, PM, -13000.0), (0, COM, -39.0), (0, CCE, 69900.0),
+     (0, INT, -96100.0), (1, COM, -51.3), (1, PM, -17100.0), (1, COM, -51.3), (1, PM, -17100.0), (2, CCE, 5000.0),
+     (3, CCE, 5000.0), (3, CCE, 5000.0), (6, PM, -200.0), (9, PM, -300.0), (9, PM, -300.0), (9, PM, -300.0), (9, PM, -300.0)]
+B = [(0, 'Comision por transferencia de fondos', -284.4), (0, CCE, -94800.0), (0, INT, 96100.0)]
+mp.entrar = lambda: mp.T.pantalla()
+
+
+def leer(cuentas, dias=7, **k):
+    mp.T = Falso(cuentas, **k)
+    return mm.recorrer(dias)
+
+
+def plano(filas, c):
+    return [((HOY - f['f']).days, f['desc'], f['monto']) for f in filas if f['cuenta'] == c]
+
+
+for tope in (500, 430, 300, 560):
+    filas, saldos, desde, avisos = leer({'*1111': (76473.75, A), '*2222': (2582.5, B)}, tope=tope)
+    ver('las dos cuentas completas, con repetidos (corre %d)' % tope, plano(filas, '*1111') == A[:15] and plano(filas, '*2222') == B,
+        '%d y %d' % (len(plano(filas, '*1111')), len(plano(filas, '*2222'))))
+ver('solo toca las dos cuentas', len(mp.T.toques) == 2, mp.T.toques)
+ver('saldos', saldos == {'*1111': 76473.75, '*2222': 2582.5}, saldos)
+ver('avisa que en la segunda la lista no llega a 7 días', len(avisos) == 1 and '*2222' in avisos[0], avisos)
+filas, _, _, avisos = leer({'*1111': (1.0, [])})
+ver('cuenta sin movimientos', filas == [] and 'no muestra' in avisos[0], avisos)
+try:
+    leer({'*1111': (1.0, A)}, saltea=700)
+    ver('si se saltea movimientos se frena', False)
+except mp.Frenado as e:
+    ver('si se saltea movimientos se frena', True, e)
+ver('montos', mm.monto_de('-1.500,50') == -1500.5 and mm.monto_de('69.900,00') == 69900 and mm.monto_de('21/12/2026') is None)
+
+with tempfile.TemporaryDirectory() as d:
+    ruta = os.path.join(d, 'pagados')
+    mp.marcar_pagado('MOV-9', '77', ruta, 5000)
+    with open(ruta, 'a') as fh:
+        fh.write('MOV-1 000123456 18/12 11:30\nMOV-2 - 18/12 12:00\nMOV-3#2 555666 19/12 09:00 1200.50\nMOV-0 1 01/06 10:00\n')
+    ver('ya_pagado sigue andando con el monto', mp.ya_pagado('MOV-9', ruta) and not mp.ya_pagado('MOV-8', ruta))
+    p = mm.leer_pagados(ruta, datetime(2026, 12, 21, 18, 0))
+    q = {x['mov']: x for x in p}
+    ver('pagados con y sin monto, sin los viejos', q['MOV-3#2']['monto'] == 1200.5 and q['MOV-1']['monto'] == 0 and 'MOV-2' in q
+        and 'MOV-0' not in q and q['MOV-1']['f'] == '18/12/2026 11:30', p)
+    p = mm.leer_pagados(ruta, datetime(2027, 1, 3, 10, 0))
+    ver('en enero, lo de diciembre es del año pasado', [x for x in p if x['mov'] == 'MOV-1'][0]['f'].startswith('18/12/2026'))
 ver('sin archivo de pagados', mm.leer_pagados('/no/existe') == [])
 
 r = {'desde': '18/12', 'hasta': '20/12', 'movimientos': 7, 'entro': 62400, 'salio': 56635,
@@ -63,7 +143,7 @@ r = {'desde': '18/12', 'hasta': '20/12', 'movimientos': 7, 'entro': 62400, 'sali
 t = mm.resumen_txt(r)
 ver('aviso: entró y salió', 'Entró Bs 62.400' in t and 'Salió Bs 56.635' in t, t.replace('\n', ' | '))
 ver('aviso: remesas juntas y cuántas por monto', 'remesas 16.100 (6.100 por monto' in t)
-ver('aviso: sin explicar', 'Sin explicar: 2 (salidas Bs 15.000)' in t)
+ver('aviso: sin explicar', 'Sin explicar: 2 (salieron Bs 15.000, entraron Bs 10.400)' in t)
 r['nSinExplicar'] = 0
 ver('aviso: todo explicado', 'Todo explicado' in mm.resumen_txt(r))
 
@@ -75,7 +155,10 @@ e.LOG_COTEJO = os.path.join(tempfile.mkdtemp(), 'log')
 import time  # noqa: E402
 ver('cotejar-mercantil corre el cotejo', e.procesar({'message': 'cotejar-mercantil', 'time': time.time()}) == 'cotejo'
     and llamadas and llamadas[0][-1].endswith('mercantil_movimientos.py'), llamadas)
-ver('no lo corre dos veces seguidas', e.correr_cotejo() == 'repetido' and len(llamadas) == 1)
+e.ULTIMO_COTEJO[0] = 0
+e.correr_cotejo(lambda cmd, **k: SimpleNamespace(returncode=1))
+ver('si falló, se puede reintentar enseguida', e.correr_cotejo() == 'cotejo' and len(llamadas) == 2)
+ver('no lo corre dos veces seguidas', e.correr_cotejo() == 'repetido' and len(llamadas) == 2)
 
 print('\n%d de %d bien' % (bien, n))
 sys.exit(0 if bien == n else 1)

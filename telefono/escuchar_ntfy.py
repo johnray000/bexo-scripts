@@ -181,16 +181,18 @@ LOG_COTEJO = os.path.expanduser('~/mercantil_movimientos.log')
 
 
 def correr_cotejo(correr=subprocess.run):
-    """Lee los movimientos de Mercantil y los coteja (mercantil_movimientos.py). Como mucho uno cada 5 min."""
-    if time.time() - ULTIMO_COTEJO[0] < 300:
-        print('%s cotejar-mercantil: ya lo corrí hace menos de 5 min' % hora(), flush=True)
+    """Lee los movimientos de Mercantil y los coteja (mercantil_movimientos.py). Un segundo toque mientras corría
+    se ignora; si falló, se puede reintentar enseguida."""
+    if time.time() - ULTIMO_COTEJO[0] < 60:
+        print('%s cotejar-mercantil: terminó hace menos de 1 min' % hora(), flush=True)
         return 'repetido'
-    ULTIMO_COTEJO[0] = time.time()
     print('%s cotejo Mercantil (leo los movimientos)' % hora(), flush=True)
     with open(LOG_COTEJO, 'a') as log:
         log.write(time.strftime('--- %d/%m %H:%M (ntfy)\n'))
         log.flush()
         r = correr([sys.executable, os.path.join(RAIZ, 'mercantil_movimientos.py')], stdout=log, stderr=subprocess.STDOUT)
+    if r.returncode == 0:
+        ULTIMO_COTEJO[0] = time.time()
     print('%s cotejo terminado (código %d); detalle en %s' % (hora(), r.returncode, LOG_COTEJO), flush=True)
     return 'cotejo'
 

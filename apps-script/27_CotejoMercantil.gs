@@ -1,34 +1,32 @@
 /**
  * 27_CotejoMercantil.gs — ¿Cuadra lo que entró en Mercantil con lo que salió para remesas? (21/12, pedido de john)
  *
- * El teléfono (mercantil_movimientos.py) lee los movimientos de la app de Mercantil y los manda por doPost:
- *   {movsMercantil: [{f: 'dd/MM/yyyy[ HH:mm]', monto: ±Bs, desc, ref, cuenta: '*1234'}], pagados: [{mov, ref}],
- *    saldos: {'*1234': Bs}, token}
- * pagados = ~/.mercantil_pagados del teléfono (comprobante → referencia de los pagos hechos desde ahí).
+ * El teléfono (mercantil_movimientos.py) lee los movimientos de las cuentas de Mercantil y los manda por doPost:
+ *   {movsMercantil: [{f: 'dd/MM/yyyy', monto: ±Bs, desc, cuenta: '*1234'}], desde: 'dd/MM/yyyy', saldos: {'*1234': Bs},
+ *    pagados: [{mov, ref, f: 'dd/MM/yyyy HH:mm', monto}], token}
+ * pagados = ~/.mercantil_pagados (los pagos hechos desde el teléfono). La lista de la app no trae hora ni referencia.
  *
- * Los anota en la hoja "Movs Mercantil" (sin duplicar: cuenta + referencia + monto) y explica cada uno:
- *   salida de una cuenta y entrada del mismo monto en la OTRA cuenta tuya (misma referencia, o hasta 30 min de
- *     diferencia; sin hora, el mismo día) → Entre tus cuentas. Pasa cuando recargás la cuenta de las transferencias
- *     (mercantil_transferencia.py recarga la *1238 desde la otra). No es plata que entró ni que salió: no suma en
- *     "entró" ni en "salió" (21/12, pedido de john: tiene 2 cuentas en Mercantil).
- *   salida con la referencia de un pago hecho desde el teléfono → Remesa (con el cliente y los pesos)
- *   entrada igual (±1 Bs) a una VENTA P2P en VES de esas horas → Venta P2P
- *   salida igual (±1 Bs) a una COMPRA P2P en VES de esas horas → Compra P2P
- *   salida ≈ pesos de un CONTADO × tasa neta (±3%, de 2 h antes a 48 h después) → Remesa (probable)
- *   texto de comisión / impuesto / entre tus cuentas → Comisión / Entre tus cuentas
+ * Los anota en la hoja "Movs Mercantil" sin duplicar y explica cada uno, en este orden:
+ *   texto de comisión → Comisión
+ *   mismo monto y día que un pago hecho desde el teléfono → Remesa (con el cliente y los pesos)
+ *   sale de una cuenta y entra lo mismo en la OTRA el mismo día → Entre tus cuentas: no suma en "entró" ni "salió"
+ *     (solo se puede transferir a otros bancos desde una, y se recarga desde la otra)
+ *   mismo monto (±1 Bs) que una venta (entrada) o compra (salida) P2P en VES de esos días → Venta P2P / Compra P2P
+ *   salida ≈ pesos de un CONTADO × tasa neta (±3%) → Remesa (probable)
  *   el resto → Sin explicar (lo que hay que mirar a mano)
- * El resumen (entró, salió en remesas, en compras, sin explicar) queda en Estado_Bot (COTEJO_MERCANTIL), lo muestra
- * la Brújula y vuelve al teléfono para la notificación de ntfy.
+ * El banco anota lo del fin de semana el día hábil siguiente: por eso se acepta hasta COTEJO_DIAS_BANCO después.
+ * El resumen queda en Estado_Bot (COTEJO_MERCANTIL), lo muestra la Brújula y vuelve al teléfono para el aviso de ntfy.
  */
 var HOJA_MOVS_MERCANTIL = 'Movs Mercantil';
 var ENC_MOVS_MERCANTIL = ['Fecha', 'Cuenta', 'Monto Bs', 'Descripción', 'Referencia', 'Qué es', 'Detalle', 'Leído'];
 var COTEJO_TOLERANCIA_BS = 1;          // P2P: el depósito es exacto al monto de la orden
 var COTEJO_TOLERANCIA_REMESA = 0.03;   // remesa sin referencia: pesos × tasa neta, redondeado
 var COTEJO_P2P_ANTES_MS = 3 * 36e5, COTEJO_P2P_DESPUES_MS = 24 * 36e5;
+var COTEJO_DIAS_BANCO = 4;
 var COTEJO_PROPIAS_MS = 30 * 6e4;
 var COTEJO_REM_ANTES_MS = 2 * 36e5, COTEJO_REM_DESPUES_MS = 48 * 36e5;
-var COTEJO_COMISION = /comisi|cargo|impuesto|igtf|itf\b|mantenimiento|iva\b/i;
-var COTEJO_PROPIAS = /propia|mis cuentas|entre cuentas|traspaso/i;
+var COTEJO_COMISION = /comisi|impuesto|\bigtf\b|\bitf\b|mantenimiento|\biva\b/i;
+var COTEJO_OTRO_BANCO = /c[aá]mara|interbancari|m[oó]vil/i;   // nunca es entre tus cuentas
 
 function recibirMovsMercantil_(data) {
   var salida = function (obj) {
@@ -41,7 +39,10 @@ function recibirMovsMercantil_(data) {
     lock.waitLock(30000);
     var movs = (data.movsMercantil || []).map(cotejoMov_).filter(function (m) { return m.f && m.monto; });
     var nuevos = cotejoGuardar_(movs);
-    var r = cotejarMercantil_(cotejoLeerHoja_(), data.pagados || [], data.saldos || {});
+    // Solo el período leído ahora: en la hoja se van juntando los de antes.
+    var desde = dashFecha_(data.desde);
+    var periodo = cotejoLeerHoja_().filter(function (m) { return !desde || m.f >= desde; });
+    var r = cotejarMercantil_(periodo, data.pagados || [], data.saldos || {});
     r.nuevos = nuevos;
     propsBot_().setProperty('COTEJO_MERCANTIL', JSON.stringify(r));
     r.ok = true;
@@ -73,7 +74,7 @@ function cotejoMov_(m) {
 }
 
 function cotejoClave_(m) {
-  return [m.cuenta, m.ref || (m.f ? m.f.toDateString() + ' ' + m.desc : ''), Math.round(m.monto * 100)].join('|');
+  return [m.cuenta, m.ref || (m.f ? Utilities.formatDate(m.f, Session.getScriptTimeZone(), 'yyyyMMdd') + ' ' + m.desc : ''), Math.round(m.monto * 100)].join('|');
 }
 
 function hojaMovsMercantil_() {
@@ -91,18 +92,23 @@ function hojaMovsMercantil_() {
   return sh;
 }
 
-/** Agrega los que no estaban. Devuelve cuántos eran nuevos. */
-function cotejoGuardar_(movs) {
-  var sh = hojaMovsMercantil_();
+/**
+ * Agrega los que no estaban y devuelve cuántos. Puede haber varios iguales el mismo día (dos comisiones del mismo monto):
+ * se comparan las cantidades, si la app muestra 3 iguales y en la hoja hay 2, falta 1.
+ */
+function cotejoNuevos_(movs, enHoja) {
   var ya = {};
-  cotejoLeerHoja_().forEach(function (m) { ya[cotejoClave_(m)] = 1; });
-  var ahora = new Date();
-  var filas = movs.filter(function (m) {
+  enHoja.forEach(function (m) { var k = cotejoClave_(m); ya[k] = (ya[k] || 0) + 1; });
+  return movs.filter(function (m) {
     var k = cotejoClave_(m);
-    if (ya[k]) return false;
-    ya[k] = 1;
+    if (ya[k] > 0) { ya[k]--; return false; }
     return true;
-  }).map(function (m) {
+  });
+}
+
+function cotejoGuardar_(movs) {
+  var sh = hojaMovsMercantil_(), ahora = new Date();
+  var filas = cotejoNuevos_(movs, cotejoLeerHoja_()).map(function (m) {
     return [m.f, m.cuenta, m.monto, m.desc, m.ref ? "'" + m.ref : '', '', '', ahora];
   });
   if (filas.length) sh.getRange(sh.getLastRow() + 1, 1, filas.length, ENC_MOVS_MERCANTIL.length).setValues(filas);
@@ -128,10 +134,14 @@ function cotejoMismaRef_(a, b) {
   return a.slice(-n) === b.slice(-n);
 }
 
-/** ¿f cae en la ventana [base - antes, base + despues]? Si el movimiento no tiene hora, se mira el día entero. */
+/** ¿f cae en la ventana [base - antes, base + despues]? Sin hora: del mismo día a COTEJO_DIAS_BANCO después. */
 function cotejoEnVentana_(mov, base, antes, despues) {
   var d = mov.f - base;
-  if (!mov.conHora) return d >= -antes - 12 * 36e5 && d <= despues + 12 * 36e5;
+  if (!mov.conHora) {   // las 2 h: en Venezuela puede ser todavía el día anterior
+    var b = new Date(base.getTime() - 2 * 36e5), m = mov.f;
+    var dias = Math.round((new Date(m.getFullYear(), m.getMonth(), m.getDate()) - new Date(b.getFullYear(), b.getMonth(), b.getDate())) / 864e5);
+    return dias >= 0 && dias <= COTEJO_DIAS_BANCO;
+  }
   return d >= -antes && d <= despues;
 }
 
@@ -154,22 +164,37 @@ function cotejarMercantil_(movs, pagados, saldos, fuentes) {
   var zona = fuentes.zona || Session.getScriptTimeZone();
   var hora = function (f) { return Utilities.formatDate(f, zona, 'dd/MM HH:mm'); };
 
+  var dia = function (m) { return Utilities.formatDate(m.f, zona, m.conHora ? 'dd/MM HH:mm' : 'dd/MM'); };
+
   var lista = movs.slice().sort(function (a, b) { return a.f - b.f; });
-  // 1) referencias de los pagos hechos desde el teléfono (lo más seguro, va primero)
+  // 1) comisiones (van primero: su monto chico no tiene que confundirse con otra cosa)
   lista.forEach(function (m) {
-    if (m.monto >= 0 || !m.ref) return;
-    var p = (pagados || []).filter(function (x) { return cotejoMismaRef_(x.ref, m.ref); })[0];
-    if (!p) return;
-    var id = String(p.mov || '').split('#')[0], c = porId[id];
+    if (m.monto < 0 && COTEJO_COMISION.test(m.desc)) m.que = 'Comisión';
+  });
+  // 2) pagos hechos desde el teléfono: referencia si la hay; si no, el monto en esos días. Los de antes del 21/12 no
+  // tienen el monto guardado: se calcula con los pesos del comprobante (en un reparto no se sabe cuánto fue cada parte).
+  (pagados || []).forEach(function (p) {
+    var id = String(p.mov || '').split('#')[0], c = porId[id], f = dashFecha_(p.f), bs = Number(p.monto) || 0, tol = 0.01;
+    if (!bs && c && f && String(p.mov).indexOf('#') < 0) {
+      bs = c.ars * dashNetaEn_(tasas, f);
+      tol = bs * COTEJO_TOLERANCIA_REMESA;
+    }
+    var dif = function (m) { return Math.abs(-m.monto - bs); };
+    var m = lista.filter(function (m) {
+      if (m.que || m.monto >= 0) return false;
+      if (m.ref && cotejoMismaRef_(p.ref, m.ref)) return true;
+      return !m.ref && f && bs > 0 && dif(m) <= tol && cotejoEnVentana_(m, f, COTEJO_REM_ANTES_MS, COTEJO_REM_DESPUES_MS);
+    }).sort(function (a, b) { return dif(a) - dif(b) || a.f - b.f; })[0];
+    if (!m) return;
     if (c) usadosCli[c.id] = 1;
     m.que = 'Remesa';
     m.detalle = (c ? c.nombre + ' · ' + fmtEntero_(c.ars) + ' ARS' : id) + ' (pagada desde el teléfono)';
   });
-  // 1b) entre tus cuentas: una salida y una entrada del mismo monto en cuentas distintas, juntas en el tiempo
+  // 3) entre tus cuentas: una salida y una entrada del mismo monto en cuentas distintas, juntas en el tiempo
   lista.forEach(function (m) {
-    if (m.que || m.monto >= 0) return;
+    if (m.que || m.monto >= 0 || COTEJO_OTRO_BANCO.test(m.desc)) return;
     var cand = lista.filter(function (x) {
-      if (x.que || x.monto <= 0 || x.cuenta === m.cuenta || Math.abs(x.monto + m.monto) > 0.009) return false;
+      if (x.que || COTEJO_OTRO_BANCO.test(x.desc) || x.monto <= 0 || x.cuenta === m.cuenta || Math.abs(x.monto + m.monto) > 0.009) return false;
       if (m.ref && x.ref && cotejoMismaRef_(m.ref, x.ref)) return true;
       if (m.conHora && x.conHora) return Math.abs(x.f - m.f) <= COTEJO_PROPIAS_MS;
       return x.f.toDateString() === m.f.toDateString();
@@ -180,7 +205,7 @@ function cotejarMercantil_(movs, pagados, saldos, fuentes) {
     m.detalle = 'pasó a ' + x.cuenta;
     x.detalle = 'vino de ' + m.cuenta;
   });
-  // 2) P2P en VES: monto exacto, la orden más cercana en el tiempo
+  // 4) P2P en VES: monto exacto, la orden más cercana en el tiempo
   lista.forEach(function (m) {
     if (m.que) return;
     var tipo = m.monto > 0 ? 'Venta' : 'Compra', bs = Math.abs(m.monto);
@@ -195,28 +220,25 @@ function cotejarMercantil_(movs, pagados, saldos, fuentes) {
     m.que = tipo + ' P2P';
     m.detalle = o.ex + ' ' + hora(o.f) + ' · ' + dashR_(o.cant) + ' ' + o.cripto + (o.contra ? ' · ' + o.contra : '');
   });
-  // 3) remesas sin referencia: pesos del CONTADO × tasa neta de ese momento
+  // 5) remesas pagadas a mano: pesos del CONTADO × tasa neta. Se asignan primero las que más se parecen.
+  var pares = [];
   lista.forEach(function (m) {
     if (m.que || m.monto >= 0) return;
-    var bs = -m.monto;
-    var cand = clientes.filter(function (c) {
-      if (usadosCli[c.id || c.fila]) return false;
-      var esperado = c.ars * dashNetaEn_(tasas, c.f);
-      return esperado > 0 && Math.abs(bs - esperado) / esperado <= COTEJO_TOLERANCIA_REMESA &&
-             cotejoEnVentana_(m, c.f, COTEJO_REM_ANTES_MS, COTEJO_REM_DESPUES_MS);
-    }).sort(function (a, b) { return Math.abs(m.f - a.f) - Math.abs(m.f - b.f); });
-    if (!cand.length) return;
-    var c = cand[0];
+    clientes.forEach(function (c) {
+      var esperado = c.ars * dashNetaEn_(tasas, c.f), dif = Math.abs(-m.monto - esperado) / esperado;
+      if (esperado > 0 && dif <= COTEJO_TOLERANCIA_REMESA && cotejoEnVentana_(m, c.f, COTEJO_REM_ANTES_MS, COTEJO_REM_DESPUES_MS))
+        pares.push({ m: m, c: c, dif: dif });
+    });
+  });
+  pares.sort(function (a, b) { return a.dif - b.dif; }).forEach(function (x) {
+    var m = x.m, c = x.c;
+    if (m.que || usadosCli[c.id || c.fila]) return;
     usadosCli[c.id || c.fila] = 1;
     m.que = 'Remesa (probable)';
-    m.detalle = c.nombre + ' · ' + fmtEntero_(c.ars) + ' ARS del ' + hora(c.f) + ' (por monto: sin referencia)';
+    m.detalle = c.nombre + ' · ' + fmtEntero_(c.ars) + ' ARS del ' + hora(c.f) + ' (por monto aproximado)';
   });
-  // 4) por el texto del banco
   lista.forEach(function (m) {
-    if (m.que) return;
-    if (COTEJO_PROPIAS.test(m.desc)) { m.que = 'Entre tus cuentas'; m.detalle = 'por el texto (no vi la otra punta)'; }
-    else if (m.monto < 0 && COTEJO_COMISION.test(m.desc)) m.que = 'Comisión';
-    else m.que = 'Sin explicar';
+    m.que = m.que || 'Sin explicar';
     m.detalle = m.detalle || '';
   });
 
@@ -240,13 +262,19 @@ function cotejarMercantil_(movs, pagados, saldos, fuentes) {
                sinExplicar: Math.round(-suma(function (m) { return m.monto < 0 && m.que === 'Sin explicar'; })) },
     nRemesas: lista.filter(function (m) { return /^Remesa/.test(m.que); }).length,
     sinExplicar: sinExp.slice(-15).reverse().map(function (m) {
-      return { f: hora(m.f), monto: dashR_(m.monto, 2), desc: m.desc.slice(0, 60), cuenta: m.cuenta };
+      return { f: dia(m), monto: dashR_(m.monto, 2), desc: m.desc.slice(0, 60), cuenta: m.cuenta };
     }),
     nSinExplicar: sinExp.length,
     saldos: saldos || {},
     cuentas: cotejoPorCuenta_(lista)
   };
   r.neto = Math.round(r.entro - r.salio);
+  // Lo que había antes del primer movimiento leído: el saldo de ahora menos todo lo que se movió.
+  var ctas = Object.keys(r.saldos);
+  if (ctas.length) {
+    r.ahora = Math.round(ctas.reduce(function (s, k) { return s + Number(r.saldos[k]); }, 0));
+    r.antes = Math.round(ctas.reduce(function (s, k) { return s + Number(r.saldos[k]); }, 0) - suma(function () { return true; }));
+  }
   return r;
 }
 
@@ -266,10 +294,10 @@ function cotejoPorCuenta_(lista) {
 
 function cotejoEscribir_(lista) {
   var sh = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(HOJA_MOVS_MERCANTIL);
-  if (!sh) return;
-  lista.forEach(function (m) {
-    if (m.fila) sh.getRange(m.fila, 6, 1, 2).setValues([[m.que, m.detalle || '']]);
-  });
+  if (!sh || sh.getLastRow() < 2) return;
+  var rango = sh.getRange(2, 6, sh.getLastRow() - 1, 2), v = rango.getValues();   // de una vez: fila por fila tarda
+  lista.forEach(function (m) { if (m.fila) v[m.fila - 2] = [m.que, m.detalle || '']; });
+  rango.setValues(v);
 }
 
 /** CONTADO en ARS desde 2 días antes del primer movimiento: [{id, f, ars, nombre, fila}]. */

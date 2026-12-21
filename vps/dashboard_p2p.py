@@ -392,11 +392,11 @@ COTEJO = {'pedido': 0}
 
 def pedir_cotejo_mercantil():
     """Botón "Cotejar Mercantil": le pide al teléfono (ntfy, tema-cmd) que lea los movimientos de Mercantil y los
-    coteje (mercantil_movimientos.py). Como mucho uno cada 5 min. Devuelve {ok} o {error} para la página."""
+    coteje (mercantil_movimientos.py). Como mucho uno por minuto. Devuelve {ok} o {error} para la página."""
     if not NTFY_TEMA:
         return {'error': 'Falta DASH_NTFY_TEMA en /etc/dashboard-p2p.env'}
-    if time.time() - COTEJO['pedido'] < 300:
-        return {'error': 'Ya se lo pedí hace menos de 5 minutos: poné tu huella en Mercantil'}
+    if time.time() - COTEJO['pedido'] < 60:
+        return {'error': 'Ya se lo pedí hace un momento: poné tu huella en Mercantil'}
     try:
         req = urllib.request.Request(f'https://ntfy.sh/{NTFY_TEMA}-cmd', data=b'cotejar-mercantil')
         urllib.request.urlopen(req, timeout=10).read()
@@ -406,7 +406,7 @@ def pedir_cotejo_mercantil():
     COTEJO['pedido'] = int(time.time())
     log('Le pedí al teléfono el cotejo de Mercantil')
 
-    def despues():   # huella + lectura + planilla: unos minutos. Se vuelven a pedir los números dos veces.
+    def despues():   # huella + lectura + planilla: varios minutos. bucle() igual actualiza cada 10.
         for espera in (240, 360):
             time.sleep(espera)
             actualizar()
