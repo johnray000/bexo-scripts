@@ -7,6 +7,10 @@
  * pagados = ~/.mercantil_pagados del teléfono (comprobante → referencia de los pagos hechos desde ahí).
  *
  * Los anota en la hoja "Movs Mercantil" (sin duplicar: cuenta + referencia + monto) y explica cada uno:
+ *   salida de una cuenta y entrada del mismo monto en la OTRA cuenta tuya (misma referencia, o hasta 30 min de
+ *     diferencia; sin hora, el mismo día) → Entre tus cuentas. Pasa cuando recargás la cuenta de las transferencias
+ *     (mercantil_transferencia.py recarga la *1238 desde la otra). No es plata que entró ni que salió: no suma en
+ *     "entró" ni en "salió" (21/12, pedido de john: tiene 2 cuentas en Mercantil).
  *   salida con la referencia de un pago hecho desde el teléfono → Remesa (con el cliente y los pesos)
  *   entrada igual (±1 Bs) a una VENTA P2P en VES de esas horas → Venta P2P
  *   salida igual (±1 Bs) a una COMPRA P2P en VES de esas horas → Compra P2P
@@ -21,6 +25,7 @@ var ENC_MOVS_MERCANTIL = ['Fecha', 'Cuenta', 'Monto Bs', 'Descripción', 'Refere
 var COTEJO_TOLERANCIA_BS = 1;          // P2P: el depósito es exacto al monto de la orden
 var COTEJO_TOLERANCIA_REMESA = 0.03;   // remesa sin referencia: pesos × tasa neta, redondeado
 var COTEJO_P2P_ANTES_MS = 3 * 36e5, COTEJO_P2P_DESPUES_MS = 24 * 36e5;
+var COTEJO_PROPIAS_MS = 30 * 6e4;
 var COTEJO_REM_ANTES_MS = 2 * 36e5, COTEJO_REM_DESPUES_MS = 48 * 36e5;
 var COTEJO_COMISION = /comisi|cargo|impuesto|igtf|itf\b|mantenimiento|iva\b/i;
 var COTEJO_PROPIAS = /propia|mis cuentas|entre cuentas|traspaso/i;
@@ -160,6 +165,21 @@ function cotejarMercantil_(movs, pagados, saldos, fuentes) {
     m.que = 'Remesa';
     m.detalle = (c ? c.nombre + ' · ' + fmtEntero_(c.ars) + ' ARS' : id) + ' (pagada desde el teléfono)';
   });
+  // 1b) entre tus cuentas: una salida y una entrada del mismo monto en cuentas distintas, juntas en el tiempo
+  lista.forEach(function (m) {
+    if (m.que || m.monto >= 0) return;
+    var cand = lista.filter(function (x) {
+      if (x.que || x.monto <= 0 || x.cuenta === m.cuenta || Math.abs(x.monto + m.monto) > 0.009) return false;
+      if (m.ref && x.ref && cotejoMismaRef_(m.ref, x.ref)) return true;
+      if (m.conHora && x.conHora) return Math.abs(x.f - m.f) <= COTEJO_PROPIAS_MS;
+      return x.f.toDateString() === m.f.toDateString();
+    }).sort(function (a, b) { return Math.abs(a.f - m.f) - Math.abs(b.f - m.f); });
+    if (!cand.length) return;
+    var x = cand[0];
+    m.que = x.que = 'Entre tus cuentas';
+    m.detalle = 'pasó a ' + x.cuenta;
+    x.detalle = 'vino de ' + m.cuenta;
+  });
   // 2) P2P en VES: monto exacto, la orden más cercana en el tiempo
   lista.forEach(function (m) {
     if (m.que) return;
@@ -194,7 +214,7 @@ function cotejarMercantil_(movs, pagados, saldos, fuentes) {
   // 4) por el texto del banco
   lista.forEach(function (m) {
     if (m.que) return;
-    if (COTEJO_PROPIAS.test(m.desc)) m.que = 'Entre tus cuentas';
+    if (COTEJO_PROPIAS.test(m.desc)) { m.que = 'Entre tus cuentas'; m.detalle = 'por el texto (no vi la otra punta)'; }
     else if (m.monto < 0 && COTEJO_COMISION.test(m.desc)) m.que = 'Comisión';
     else m.que = 'Sin explicar';
     m.detalle = m.detalle || '';
@@ -210,22 +230,37 @@ function cotejarMercantil_(movs, pagados, saldos, fuentes) {
     desde: lista.length ? Utilities.formatDate(lista[0].f, zona, 'dd/MM') : '',
     hasta: lista.length ? Utilities.formatDate(lista[lista.length - 1].f, zona, 'dd/MM') : '',
     movimientos: lista.length,
-    entro: Math.round(suma(function (m) { return m.monto > 0; })),
-    salio: Math.round(-suma(function (m) { return m.monto < 0; })),
+    entro: Math.round(suma(function (m) { return m.monto > 0 && m.que !== 'Entre tus cuentas'; })),
+    salio: Math.round(-suma(function (m) { return m.monto < 0 && m.que !== 'Entre tus cuentas'; })),
     entradas: { ventasP2P: Math.round(suma(de('Venta P2P'))),
-                otras: Math.round(suma(function (m) { return m.monto > 0 && m.que !== 'Venta P2P'; })) },
+                otras: Math.round(suma(function (m) { return m.monto > 0 && m.que === 'Sin explicar'; })) },
     salidas: { remesas: Math.round(-suma(de('Remesa'))), remesasProbables: Math.round(-suma(de('Remesa (probable)'))),
                comprasP2P: Math.round(-suma(de('Compra P2P'))), comisiones: Math.round(-suma(de('Comisión'))),
-               propias: Math.round(-suma(function (m) { return m.monto < 0 && m.que === 'Entre tus cuentas'; })),
+               propias: Math.round(-suma(function (m) { return m.monto < 0 && m.que === 'Entre tus cuentas'; })),   // aparte: no suma en "salió"
                sinExplicar: Math.round(-suma(function (m) { return m.monto < 0 && m.que === 'Sin explicar'; })) },
     nRemesas: lista.filter(function (m) { return /^Remesa/.test(m.que); }).length,
     sinExplicar: sinExp.slice(-15).reverse().map(function (m) {
       return { f: hora(m.f), monto: dashR_(m.monto, 2), desc: m.desc.slice(0, 60), cuenta: m.cuenta };
     }),
     nSinExplicar: sinExp.length,
-    saldos: saldos || {}
+    saldos: saldos || {},
+    cuentas: cotejoPorCuenta_(lista)
   };
   r.neto = Math.round(r.entro - r.salio);
+  return r;
+}
+
+/** Por cuenta: {'*1238': {entro, salio, propiasEntro, propiasSalio, n}} (entró/salió sin contar lo de entre tus cuentas). */
+function cotejoPorCuenta_(lista) {
+  var r = {};
+  lista.forEach(function (m) {
+    var c = r[m.cuenta] = r[m.cuenta] || { entro: 0, salio: 0, propiasEntro: 0, propiasSalio: 0, n: 0 };
+    var propia = m.que === 'Entre tus cuentas';
+    c.n++;
+    if (m.monto > 0) c[propia ? 'propiasEntro' : 'entro'] += m.monto;
+    else c[propia ? 'propiasSalio' : 'salio'] -= m.monto;
+  });
+  Object.keys(r).forEach(function (k) { ['entro', 'salio', 'propiasEntro', 'propiasSalio'].forEach(function (x) { r[k][x] = Math.round(r[k][x]); }); });
   return r;
 }
 

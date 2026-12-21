@@ -60,6 +60,29 @@ const dos = [mov(d(18, 10, 5), 52000, 'Transf'), mov(d(18, 10, 40), 52000, 'Tran
 ctx.cotejarMercantil_(dos, [], {}, { ordenes, tasas, clientes, sinEscribir: true });
 ver('la misma orden no explica dos movimientos', dos[0].que === 'Venta P2P' && dos[1].que === 'Sin explicar', dos.map(m => m.que).join(', '));
 
+// Dos cuentas: la recarga de la *1238 desde la *4321 no es plata que entró ni que salió
+const mc = (f, monto, cuenta, desc, ref, conHora) => Object.assign(mov(f, monto, desc, ref, conHora), { cuenta });
+const dc = [
+  mc(d(20, 10, 0), -300000, '*4321', 'Transferencia a cuenta propia'),
+  mc(d(20, 10, 1), 300000, '*1238', 'Transferencia recibida'),
+  mc(d(20, 10, 5), -280000, '*1238', 'Transferencia a terceros'),          // remesa por transferencia (Rita)
+  mc(d(20, 11, 0), -500, '*4321', 'Pago móvil'),
+  mc(d(20, 15, 0), 500, '*1238', 'Pago móvil recibido'),                   // mismo monto pero 4 h después: no es propia
+  mc(d(21, 12), -7000, '*4321', 'Traspaso', '', false),                    // sin hora, mismo día
+  mc(d(21, 12), 7000, '*1238', 'Traspaso', '', false)
+];
+const cli2 = [{ id: 'MOV-9', f: d(20, 9), ars: 466667, nombre: 'Rita', fila: 9 }];
+const r2 = ctx.cotejarMercantil_(dc, [], {}, { ordenes: [], tasas, clientes: cli2, sinEscribir: true });
+ver('recarga entre tus cuentas, las dos puntas', dc[0].que === 'Entre tus cuentas' && dc[1].que === 'Entre tus cuentas' &&
+    dc[0].detalle === 'pasó a *1238' && dc[1].detalle === 'vino de *4321', dc.map(m => m.que).join(', '));
+ver('la transferencia que sigue es la remesa', dc[2].que === 'Remesa (probable)' && /Rita/.test(dc[2].detalle), dc[2].detalle);
+ver('mismo monto 4 h después no se empareja', dc[3].que !== 'Entre tus cuentas' && dc[4].que !== 'Entre tus cuentas');
+ver('sin hora: mismo día se empareja', dc[5].que === 'Entre tus cuentas' && dc[6].que === 'Entre tus cuentas');
+ver('lo de entre tus cuentas no suma en entró ni salió', r2.entro === 500 && r2.salio === 280500 && r2.salidas.propias === 307000,
+    r2.entro + ' / ' + r2.salio + ' / ' + r2.salidas.propias);
+ver('por cuenta', r2.cuentas['*1238'].propiasEntro === 307000 && r2.cuentas['*1238'].salio === 280000 &&
+    r2.cuentas['*4321'].propiasSalio === 307000 && r2.cuentas['*4321'].salio === 500, JSON.stringify(r2.cuentas));
+
 // Un movimiento como llega del teléfono
 const m = ctx.cotejoMov_({ f: '19/12/2026 08:05', monto: '-1500.5', desc: 'x', ref: '99', cuenta: '*2222' });
 ver('lee la fecha con hora', m.f.getDate() === 19 && m.f.getHours() === 8 && m.conHora && m.monto === -1500.5);

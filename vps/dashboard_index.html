@@ -241,6 +241,7 @@ table.mg tr.mer b{color:var(--warn)}
 .cot-sin{margin-top:10px}.cot-sin summary{cursor:pointer;font-size:13px}
 .cot-fila{display:grid;grid-template-columns:auto auto minmax(0,1fr);gap:4px 12px;font-size:12.5px;padding:5px 0;border-bottom:1px solid var(--bd,#222a35)}
 .cot-fila .m{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}.cot-fila .d{color:var(--mut);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.cot-fila.cot-cta .d{white-space:normal}
 .cli-kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin-bottom:12px}
 .cli-kpis div{background:#0f141b;border-radius:8px;padding:9px 11px}
 .cli-kpis b{display:block;font-size:19px;font-weight:650}.cli-kpis span{font-size:11.5px;color:var(--mut)}
@@ -903,11 +904,17 @@ table.mg tr.mer b{color:var(--warn)}
       (r.nSinExplicar ? 'Bs que salieron sin explicar' : 'todo explicado') + '</span></div>';
     var partes = ['Entró: ventas P2P ' + n(e.ventasP2P) + (e.otras ? ', otras ' + n(e.otras) : '') + '.',
                   'Salió ' + n(r.salio) + ': remesas ' + n(rem) + (s.remesasProbables ? ' (' + n(s.remesasProbables) + ' por monto, sin referencia)' : '') +
-                  ', compras P2P ' + n(s.comprasP2P) + (s.comisiones ? ', comisiones ' + n(s.comisiones) : '') +
-                  (s.propias ? ', entre tus cuentas ' + n(s.propias) : '') + '.'];
-    var saldos = Object.keys(r.saldos || {});
-    if (saldos.length) partes.push('Saldo al leer: ' + saldos.map(function (k) { return esc(k) + ' ' + n(r.saldos[k]); }).join(' · ') + '.');
-    $('cotSalidas').innerHTML = partes.join(' ');
+                  ', compras P2P ' + n(s.comprasP2P) + (s.comisiones ? ', comisiones ' + n(s.comisiones) : '') + '.'];
+    if (s.propias) partes.push('Aparte, ' + n(s.propias) + ' pasaron entre tus cuentas (recargas para transferir): no cuentan como entrada ni salida.');
+    var porCta = r.cuentas || {}, ctas = Object.keys(porCta).length ? Object.keys(porCta) : Object.keys(r.saldos || {});
+    var filas = ctas.map(function (k) {
+      var c = porCta[k] || {}, sal = (r.saldos || {})[k];
+      return '<div class="cot-fila cot-cta"><b>' + esc(k) + '</b><span class="m">+' + n(c.entro) + ' / −' + n(c.salio) + '</span><span class="d">' +
+        (c.propiasEntro ? 'recibió ' + n(c.propiasEntro) + ' de tu otra cuenta · ' : '') +
+        (c.propiasSalio ? 'pasó ' + n(c.propiasSalio) + ' a tu otra cuenta · ' : '') +
+        (sal != null ? 'saldo ' + n(sal) : '') + '</span></div>';
+    });
+    $('cotSalidas').innerHTML = partes.join(' ') + (filas.length ? '<div style="margin-top:8px">' + filas.join('') + '</div>' : '');
     $('cotSin').innerHTML = r.nSinExplicar ? '<details class="cot-sin"' + (r.nSinExplicar <= 5 ? ' open' : '') + '><summary><b>' + r.nSinExplicar +
       ' movimientos sin explicar</b>' + (r.nSinExplicar > 15 ? ' (los 15 más nuevos; todos en la hoja "Movs Mercantil")' : '') + '</summary>' +
       r.sinExplicar.map(function (m) {

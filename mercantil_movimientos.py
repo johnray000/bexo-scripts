@@ -16,6 +16,8 @@ Qué hace:
      referencia, hasta pasar los días pedidos.
   3. Manda todo a la planilla (doPost {movsMercantil}, 27_CotejoMercantil.gs) junto con ~/.mercantil_pagados (las
      referencias de los pagos hechos desde el teléfono). La planilla explica cada movimiento y devuelve el resumen.
+     Lee las dos cuentas: lo que pasa de una a la otra (recargar la de las transferencias) se empareja y no cuenta
+     como entrada ni salida.
   4. Avisa en ntfy, en una sola notificación: entró, salió en remesas, en compras P2P y lo que no se explica.
 Siempre deja una copia en Descargas/mercantil_movimientos.csv (tiene tus montos: no va al repo).
 """
@@ -123,7 +125,7 @@ def resumen_txt(r):
     if s.get('comisiones'):
         lineas.append('  comisiones %s' % bs(s['comisiones']))
     if s.get('propias'):
-        lineas.append('  entre tus cuentas %s' % bs(s['propias']))
+        lineas.append('Entre tus cuentas (no suma): %s' % bs(s['propias']))
     n = r.get('nSinExplicar') or 0
     lineas.append('Sin explicar: %d (salidas Bs %s). Detalle en la Brújula y en la hoja "Movs Mercantil".'
                   % (n, bs(s.get('sinExplicar'))) if n else 'Todo explicado ✅')
