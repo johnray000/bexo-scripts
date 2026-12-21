@@ -105,9 +105,9 @@ function referenciaDe_(linea) {
 }
 
 /**
- * 21/12 (Israel: "por favor transferir a Raíza Hernández"): la nombra por nombre y apellido, sin datos. Con un verbo de
+ * 21/12 ("por favor transferir a Rosa Méndez"): la nombra por nombre y apellido, sin datos. Con un verbo de
  * mandar plata ("transferir a", "enviale a", "pasale a"…) o "a nombre de". Hacen falta 2 palabras de nombre: "manda a
- * Venezuela" o "transferir a esta" no son nadie. { quien: 'nombre', nombre: ['raiza', 'hernandez'] } o null.
+ * Venezuela" o "transferir a esta" no son nadie. { quien: 'nombre', nombre: ['rosa', 'mendez'] } o null.
  */
 function nombrada_(l) {
   var m = l.match(/\b(?:transferi\w*|transfiere\w*|envia\w*|envie\w*|manda\w*|mande\w*|deposita\w*|deposite\w*|pasa(?:r|le|selo|melo)?|paga\w*)\s+(?:a|al|para)\s+(.+)$|\ba nombre de\s+(.+)$/);
