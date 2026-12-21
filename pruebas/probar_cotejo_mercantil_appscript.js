@@ -1,0 +1,135 @@
+// Prueba sin Google el cruce de los movimientos de Mercantil con remesas y P2P (27_CotejoMercantil.gs), con datos
+// inventados.   node pruebas/probar_cotejo_mercantil_appscript.js   (desde la raíz del repo)
+const fs = require('fs'), vm = require('vm');
+let bien = 0, n = 0;
+function ver(nombre, ok, detalle) { n++; bien += ok ? 1 : 0; console.log((ok ? 'BIEN ' : 'MAL  ') + nombre + (detalle ? ' · ' + detalle : '')); }
+
+const ctx = { console, Logger: { log: () => {} }, Session: { getScriptTimeZone: () => 'America/Montevideo' },
+  Utilities: { formatDate: (f) => String(f.getDate()).padStart(2, '0') + '/' + String(f.getMonth() + 1).padStart(2, '0') + ' ' +
+                                   String(f.getHours()).padStart(2, '0') + ':' + String(f.getMinutes()).padStart(2, '0') },
+  logError_: (a, b) => console.log('logError_', a, b) };
+vm.createContext(ctx);
+for (const f of ['20_DashboardP2P', '24_RemesasBrujula', '21_Ntfy', '27_CotejoMercantil'])
+  vm.runInContext(fs.readFileSync('apps-script/' + f + '.gs', 'utf8'), ctx);
+const F = vm.runInContext('Date', ctx);
+const d = (dia, h, m) => new F(2026, 11, dia, h, m || 0);
+const mov = (f, monto, desc, ref, conHora) => ({ f, monto, desc: desc || '', ref: ref || '', cuenta: '*1111', conHora: conHora !== false });
+
+const ordenes = [
+  { ex: 'Binance', f: d(18, 10), tipo: 'Venta', cripto: 'USDT', cant: 100, mon: 'VES', monto: 52000, estado: 'Completada', contra: 'Pedro' },
+  { ex: 'Binance', f: d(18, 15), tipo: 'Compra', cripto: 'USDT', cant: 50, mon: 'VES', monto: 25500, estado: 'Completada', contra: 'Ana' },
+  { ex: 'Binance', f: d(19, 9), tipo: 'Venta', cripto: 'USDT', cant: 20, mon: 'VES', monto: 10400, estado: 'Cancelada' },
+  { ex: 'Binance', f: d(19, 11), tipo: 'Venta', cripto: 'USDT', cant: 30, mon: 'ARS', monto: 52000, estado: 'Completada' }
+];
+const tasas = [{ f: d(1, 0), neta: 0.5 }, { f: d(19, 0), neta: 0.6 }];
+const clientes = [
+  { id: 'MOV-1', f: d(18, 11), ars: 20000, nombre: 'Carla', fila: 5 },     // pagada desde el teléfono, ref 000123456
+  { id: 'MOV-2', f: d(19, 12), ars: 10000, nombre: 'Luis', fila: 6 },      // a mano: 10000 × 0,6 = 6000 Bs (6100 da +1,7%)
+  { id: 'MOV-3', f: d(19, 13), ars: 30000, nombre: 'Rita', fila: 7 }       // pagada por venta P2P: no pasa por Mercantil
+];
+const pagados = [{ mov: 'MOV-1', ref: '000123456' }];
+const movs = [
+  mov(d(18, 10, 20), 52000, 'Transferencia recibida'),                  // venta P2P
+  mov(d(18, 11, 30), -10000, 'Pago móvil', '123456'),                   // remesa Carla (ref recortada)
+  mov(d(18, 15, 10), -25500, 'Pago móvil'),                             // compra P2P
+  mov(d(19, 12), -6100, 'Pago móvil', '', false),                       // remesa Luis por monto (sin hora)
+  mov(d(19, 14), -35, 'Comisión pago móvil'),
+  mov(d(19, 16), -15000, 'Pago móvil'),                                 // nadie: sin explicar
+  mov(d(20, 9), 10400, 'Transferencia recibida')                        // la venta de 10400 está cancelada: sin explicar
+];
+
+const r = ctx.cotejarMercantil_(movs, pagados, { '*1111': 80000 }, { ordenes, tasas, clientes, sinEscribir: true });
+const que = movs.map(m => m.que);
+ver('venta P2P', que[0] === 'Venta P2P', movs[0].detalle);
+ver('remesa por referencia del teléfono (recortada)', que[1] === 'Remesa' && /Carla/.test(movs[1].detalle), movs[1].detalle);
+ver('compra P2P', que[2] === 'Compra P2P', movs[2].detalle);
+ver('remesa probable por monto, sin hora', que[3] === 'Remesa (probable)' && /Luis/.test(movs[3].detalle), movs[3].detalle);
+ver('comisión', que[4] === 'Comisión');
+ver('salida sin explicar', que[5] === 'Sin explicar');
+ver('una orden cancelada no explica nada', que[6] === 'Sin explicar');
+ver('entró', r.entro === 62400, r.entro);
+ver('salió', r.salio === 56635, r.salio);
+ver('remesas', r.salidas.remesas === 10000 && r.salidas.remesasProbables === 6100, JSON.stringify(r.salidas));
+ver('compras', r.salidas.comprasP2P === 25500);
+ver('sin explicar', r.nSinExplicar === 2 && r.salidas.sinExplicar === 15000 && r.sinExplicar[0].monto === 10400, JSON.stringify(r.sinExplicar));
+ver('entradas', r.entradas.ventasP2P === 52000 && r.entradas.otras === 10400, JSON.stringify(r.entradas));
+ver('período', r.desde === '18/12' || r.desde.indexOf('18/12') === 0, r.desde + ' a ' + r.hasta);
+
+// Una orden no se usa dos veces
+const dos = [mov(d(18, 10, 5), 52000, 'Transf'), mov(d(18, 10, 40), 52000, 'Transf')];
+ctx.cotejarMercantil_(dos, [], {}, { ordenes, tasas, clientes, sinEscribir: true });
+ver('la misma orden no explica dos movimientos', dos[0].que === 'Venta P2P' && dos[1].que === 'Sin explicar', dos.map(m => m.que).join(', '));
+
+// Dos cuentas: la recarga de la *1238 desde la *4321 no es plata que entró ni que salió
+const mc = (f, monto, cuenta, desc, ref, conHora) => Object.assign(mov(f, monto, desc, ref, conHora), { cuenta });
+const dc = [
+  mc(d(20, 10, 0), -300000, '*4321', 'Transferencia a cuenta propia'),
+  mc(d(20, 10, 1), 300000, '*1238', 'Transferencia recibida'),
+  mc(d(20, 10, 5), -280000, '*1238', 'Transferencia a terceros'),          // remesa por transferencia (Rita)
+  mc(d(20, 11, 0), -500, '*4321', 'Pago móvil'),
+  mc(d(20, 15, 0), 500, '*1238', 'Pago móvil recibido'),                   // mismo monto pero 4 h después: no es propia
+  mc(d(21, 12), -7000, '*4321', 'Traspaso', '', false),                    // sin hora, mismo día
+  mc(d(21, 12), 7000, '*1238', 'Traspaso', '', false)
+];
+const cli2 = [{ id: 'MOV-9', f: d(20, 9), ars: 466667, nombre: 'Rita', fila: 9 }];
+const r2 = ctx.cotejarMercantil_(dc, [], {}, { ordenes: [], tasas, clientes: cli2, sinEscribir: true });
+ver('recarga entre tus cuentas, las dos puntas', dc[0].que === 'Entre tus cuentas' && dc[1].que === 'Entre tus cuentas' &&
+    dc[0].detalle === 'pasó a *1238' && dc[1].detalle === 'vino de *4321', dc.map(m => m.que).join(', '));
+ver('la transferencia que sigue es la remesa', dc[2].que === 'Remesa (probable)' && /Rita/.test(dc[2].detalle), dc[2].detalle);
+ver('mismo monto 4 h después no se empareja', dc[3].que !== 'Entre tus cuentas' && dc[4].que !== 'Entre tus cuentas');
+ver('sin hora: mismo día se empareja', dc[5].que === 'Entre tus cuentas' && dc[6].que === 'Entre tus cuentas');
+ver('lo de entre tus cuentas no suma en entró ni salió', r2.entro === 500 && r2.salio === 280500 && r2.salidas.propias === 307000,
+    r2.entro + ' / ' + r2.salio + ' / ' + r2.salidas.propias);
+ver('por cuenta', r2.cuentas['*1238'].propiasEntro === 307000 && r2.cuentas['*1238'].salio === 280000 &&
+    r2.cuentas['*4321'].propiasSalio === 307000 && r2.cuentas['*4321'].salio === 500, JSON.stringify(r2.cuentas));
+
+// Como llega de verdad: sin hora ni referencia. Pagos desde el teléfono por monto y día
+const COM = 'Comision pago movil interbancario', PM = 'Pago movil interbancario', INT = 'Transferencia de fondos via internet', CCE = 'Credito inmediato camara de compensacion';
+const sh = (dia, monto, desc, cuenta) => mc(d(dia, 12), monto, cuenta || '*4321', desc, '', false);
+const real = [sh(21, -17100, PM), sh(21, -51.3, COM), sh(21, -10050, PM), sh(21, 69900, CCE), sh(21, -20615, PM),
+              sh(21, -96100, INT), sh(21, 96100, INT, '*1238'), sh(21, -69900, CCE, '*1238')];
+const cli3 = [{ id: 'MOV-20', f: d(21, 9), ars: 28500, nombre: 'Eva', fila: 20 }, { id: 'MOV-21', f: d(21, 9), ars: 16700, nombre: 'Tito', fila: 21 },
+              { id: 'MOV-22', f: d(21, 9), ars: 116000, nombre: 'Sol', fila: 22 }];
+const ord3 = [{ ex: 'Binance', f: d(19, 18), tipo: 'Venta', cripto: 'USDT', cant: 100, mon: 'VES', monto: 69900, estado: 'Completada' },
+              { ex: 'Binance', f: d(21, 10), tipo: 'Compra', cripto: 'USDT', cant: 30, mon: 'VES', monto: 20615.4, estado: 'Completada' }];
+const pag3 = [{ mov: 'MOV-20', ref: '1', f: '21/12/2026 09:30', monto: 17100 }, { mov: 'MOV-21', ref: '2', f: '21/12/2026 09:40', monto: 0 }];
+const r3 = ctx.cotejarMercantil_(real, pag3, { '*4321': 1000, '*1238': 500 }, { ordenes: ord3, tasas, clientes: cli3, sinEscribir: true });
+const q3 = real.map(m => m.que);
+ver('pago del teléfono por monto guardado', q3[0] === 'Remesa' && /Eva/.test(real[0].detalle), real[0].detalle);
+ver('pago viejo del teléfono: monto calculado', q3[2] === 'Remesa' && /Tito/.test(real[2].detalle), real[2].detalle);
+ver('venta del sábado anotada el lunes', q3[3] === 'Venta P2P', q3[3]);
+ver('compra P2P sin hora', q3[4] === 'Compra P2P', q3[4]);
+ver('recarga sin hora', q3[5] === 'Entre tus cuentas' && q3[6] === 'Entre tus cuentas');
+ver('a otro banco nunca es entre tus cuentas (mismo monto que una entrada)', q3[7] === 'Remesa (probable)' && /Sol/.test(real[7].detalle), real[7].detalle);
+ver('tenías = saldo − lo que se movió', r3.ahora === 1500 && r3.antes === Math.round(1500 - real.reduce((s, m) => s + m.monto, 0)), r3.antes);
+const iguales = [sh(21, -39, COM), sh(21, -39, COM), sh(21, -39, COM)];
+ver('repetidos: si hay 2 en la hoja y la app muestra 3, falta 1', ctx.cotejoNuevos_(iguales, iguales.slice(0, 2)).length === 1 && ctx.cotejoNuevos_(iguales, iguales).length === 0);
+
+// Un movimiento como llega del teléfono
+const m = ctx.cotejoMov_({ f: '19/12/2026 08:05', monto: '-1500.5', desc: 'x', ref: '99', cuenta: '*2222' });
+ver('lee la fecha con hora', m.f.getDate() === 19 && m.f.getHours() === 8 && m.conHora && m.monto === -1500.5);
+const s = ctx.cotejoMov_({ f: '19/12/2026', monto: 10 });
+ver('sin hora queda al mediodía y marcado', s.f.getHours() === 12 && !s.conHora);
+
+// De punta a punta con una hoja falsa: dos envíos iguales no duplican, y quedan escritos "Qué es" y "Detalle"
+ctx.HOJA_ORDENES_P2P = 'Ordenes_P2P';
+let hoja = null; const estado = {};
+const crear = () => { const v = []; return { v, getLastRow: () => v.length, setFrozenRows: () => {},
+  getRange: (r, c, n, k) => typeof r === 'string' ? { setNumberFormat: () => {} } : {
+    getValues: () => Array.from({ length: n }, (_, i) => Array.from({ length: k }, (_, j) => v[r - 1 + i][c - 1 + j])),
+    setValues: x => { x.forEach((f, i) => { v[r - 1 + i] = v[r - 1 + i] || []; f.forEach((y, j) => { v[r - 1 + i][c - 1 + j] = y; }); }); return { setFontWeight: () => {} }; } } }; };
+ctx.SpreadsheetApp = { getActiveSpreadsheet: () => ({ getSheetByName: x => x === 'Movs Mercantil' ? hoja : null, insertSheet: () => (hoja = crear()) }) };
+ctx.ContentService = { MimeType: {}, createTextOutput: t => ({ setMimeType: () => JSON.parse(t) }) };
+ctx.LockService = { getScriptLock: () => ({ waitLock: () => {}, releaseLock: () => {} }) };
+ctx.propsBot_ = () => ({ getProperty: k => k === 'ORDENES_TOKEN' ? 't' : estado[k], setProperty: (k, v) => { estado[k] = v; } });
+const envio = { token: 't', desde: '19/12/2026', saldos: { '*1238': 100 }, pagados: [], movsMercantil: [
+  { f: '21/12/2026', monto: -39, desc: COM, cuenta: '*1238' }, { f: '21/12/2026', monto: -39, desc: COM, cuenta: '*1238' },
+  { f: '20/12/2026', monto: 500, desc: CCE, cuenta: '*1238' }] };
+const e1 = ctx.recibirMovsMercantil_(envio), e2 = ctx.recibirMovsMercantil_(envio);
+ver('dos envíos iguales no duplican', e1.nuevos === 3 && e2.nuevos === 0 && hoja.v.length === 4 && e2.movimientos === 3, JSON.stringify(e1).slice(0, 160));
+ver('escribe Qué es en su fila', hoja.v[1][5] === 'Comisión' && hoja.v[3][5] === 'Sin explicar');
+ver('la Brújula lee el último cotejo', ctx.cotejoMercantilGuardado_().salidas.comisiones === 78);
+ver('sin token no entra', ctx.recibirMovsMercantil_({ movsMercantil: [] }).error === 'no autorizado');
+
+console.log('\n' + bien + ' de ' + n + ' bien');
+process.exit(bien === n ? 0 : 1);

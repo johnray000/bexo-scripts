@@ -12,7 +12,7 @@
 var ESTADO_HOJA = 'Estado_Bot';
 var ESTADO_PREFIJOS = ['IK_', 'CTA_ELEGIDA_', 'REPARTO_', 'ORDENES_ULTIMA_', 'MOVS_UY_ULTIMA_', 'ESTADO_ULTIM',
                        'ESTADO_SIN_WA_CANT', 'TRADERS_HASTA', 'INTAKE_ULTIMA_BCV', 'BYBIT_ANUNCIOS', 'P2P_ULTIMA',
-                       'P2P_DESCARTADOS', 'P2P_MEMORIA', 'LECTURA_AGENDADA'];
+                       'P2P_DESCARTADOS', 'P2P_MEMORIA', 'LECTURA_AGENDADA', 'COTEJO_MERCANTIL'];
 
 function esClaveDeEstado_(k) {
   k = String(k || '');

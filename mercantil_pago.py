@@ -148,10 +148,11 @@ def ya_pagado(mov, archivo=None):
         return False
 
 
-def marcar_pagado(mov, ref, archivo=None):
+def marcar_pagado(mov, ref, archivo=None, monto=0):
     if mov:
         with open(archivo or PAGADOS, 'a') as f:
-            f.write('%s %s %s\n' % (mov, ref or '-', time.strftime('%d/%m %H:%M')))
+            # el monto (21/12) lo usa el cotejo: la lista de movimientos de la app no muestra la referencia
+            f.write('%s %s %s%s\n' % (mov, ref or '-', time.strftime('%d/%m %H:%M'), ' %.2f' % monto if monto else ''))
 
 
 # ---------- ayudas ----------
@@ -601,7 +602,7 @@ def pagar(telefono, cedula, banco, monto, tel=None, mov='', fin='', partes=0):
         T.avisar('Mercantil: no vi el "¡Listo!"', 'Pasaron %d s. Revisá en la app si salió; si salió, tocá FIN.'
                  % ESPERA_LISTO_S, 4, botones(mov, fin))
         return 'sin listo'
-    marcar_pagado(mov, ref)
+    marcar_pagado(mov, ref, monto=monto)
     faltan = faltan_partes(mov, partes)
     cual = ' (pago %s de %s)' % (mov.split('#')[1], partes) if partes and '#' in mov else ''
     # en un reparto, FIN recién cuando están todos: si no, pasaría a CONTADO con un pago pendiente

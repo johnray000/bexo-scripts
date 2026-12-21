@@ -387,6 +387,33 @@ def pedir_al_telefono():
     return True
 
 
+COTEJO = {'pedido': 0}
+
+
+def pedir_cotejo_mercantil():
+    """Botón "Cotejar Mercantil": le pide al teléfono (ntfy, tema-cmd) que lea los movimientos de Mercantil y los
+    coteje (mercantil_movimientos.py). Como mucho uno por minuto. Devuelve {ok} o {error} para la página."""
+    if not NTFY_TEMA:
+        return {'error': 'Falta DASH_NTFY_TEMA en /etc/dashboard-p2p.env'}
+    if time.time() - COTEJO['pedido'] < 60:
+        return {'error': 'Ya se lo pedí hace un momento: poné tu huella en Mercantil'}
+    try:
+        req = urllib.request.Request(f'https://ntfy.sh/{NTFY_TEMA}-cmd', data=b'cotejar-mercantil')
+        urllib.request.urlopen(req, timeout=10).read()
+    except Exception as e:  # noqa: BLE001
+        log(f'No pude pedirle el cotejo al teléfono: {e}')
+        return {'error': 'No pude avisarle al teléfono'}
+    COTEJO['pedido'] = int(time.time())
+    log('Le pedí al teléfono el cotejo de Mercantil')
+
+    def despues():   # huella + lectura + planilla: varios minutos. bucle() igual actualiza cada 10.
+        for espera in (240, 360):
+            time.sleep(espera)
+            actualizar()
+    threading.Thread(target=despues, daemon=True).start()
+    return {'ok': True}
+
+
 def pedir_anuncios_bybit():
     """Le pide al teléfono (ntfy) el estado de tus anuncios de Bybit. Bybit no responde a la IP del VPS, así que
     lo lee el teléfono y lo manda a la planilla. True si mandó el pedido (después hay que esperar unos 40 s)."""
@@ -446,6 +473,8 @@ class Pagina(BaseHTTPRequestHandler):
                 ULTIMO_PEDIDO = time.time()
                 actualizar(okx=True)   # OKX lo trae el Apps Script desde su API, en el momento
             archivo, tipo = 'data.json', 'application/json; charset=utf-8'
+        elif ruta == '/cotejar-mercantil':   # botón "Cotejar Mercantil" (27_CotejoMercantil.gs)
+            return self._mandar(200, json.dumps(pedir_cotejo_mercantil()).encode(), 'application/json; charset=utf-8')
         else:
             return self._mandar(404, b'', 'text/plain')
         try:
