@@ -238,6 +238,7 @@ table.mg tr.mer b{color:var(--warn)}
 .col .p{font-size:11px;color:var(--mut);margin-bottom:3px;font-variant-numeric:tabular-nums}.col.mx .p,.col.alto .p{color:var(--tx)}
 .col .l{font-size:11px;color:var(--mut);margin-top:5px;white-space:nowrap}.col.mx .l{color:var(--ok);font-weight:700}
 .cot-pie{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:12px}
+.cot-suma{display:flex;justify-content:space-between;font-size:13.5px;padding:4px 0}.cot-suma b{font-variant-numeric:tabular-nums}.cot-suma.tot{border-top:1px solid var(--bd,#222a35);margin-top:2px;padding-top:7px;font-size:15px}
 .cot-sin{margin-top:10px}.cot-sin summary{cursor:pointer;font-size:13px}
 .cot-fila{display:grid;grid-template-columns:auto auto minmax(0,1fr);gap:4px 12px;font-size:12.5px;padding:5px 0;border-bottom:1px solid var(--bd,#222a35)}
 .cot-fila .m{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}.cot-fila .d{color:var(--mut);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -449,6 +450,7 @@ table.mg tr.mer b{color:var(--warn)}
 
   <div class="card" id="cotCard" style="margin-bottom:14px">
     <h2>Mercantil: ¿cuadra con las remesas? <span id="cotCuando"></span></h2>
+    <div id="cotHoy"></div>
     <div class="cli-kpis" id="cotKpis"></div>
     <div id="cotSalidas" class="note"></div>
     <div id="cotSin"></div>
@@ -892,11 +894,21 @@ table.mg tr.mer b{color:var(--warn)}
   function renderCotejo(r) {
     if (!r) {
       $('cotCuando').textContent = 'todavía no se corrió';
-      $('cotKpis').innerHTML = ''; $('cotSalidas').innerHTML = ''; $('cotSin').innerHTML = '';
+      $('cotKpis').innerHTML = ''; $('cotHoy').innerHTML = ''; $('cotSalidas').innerHTML = ''; $('cotSin').innerHTML = '';
       return;
     }
     var s = r.salidas || {}, e = r.entradas || {}, rem = (s.remesas || 0) + (s.remesasProbables || 0);
     $('cotCuando').textContent = 'del ' + r.desde + ' al ' + r.hasta + ' · leído ' + r.hora;
+    var h = r.hoy, fila = function (t, v, c) { return '<div class="cot-suma' + (c || '') + '"><span>' + t + '</span><b>' + v + '</b></div>'; };
+    var raro = h ? h.salio - h.remesas - h.compras - h.comisiones : 0;
+    $('cotHoy').innerHTML = h ? '<h3>El día ' + r.hora.slice(0, 5) + '</h3>' + fila('Arrancaste con', n(h.inicio)) + fila('Entró', '+' + n(h.entro)) +
+      fila('Salió en remesas', '−' + n(h.remesas)) + (h.compras ? fila('Salió en compras P2P', '−' + n(h.compras)) : '') +
+      fila('Comisiones', '−' + n(h.comisiones)) + (raro > 1 ? fila('Salió sin explicar', '−' + n(raro), ' warn') : '') +
+      fila('Te quedan', n(h.ahora), ' tot') + (h.lista.length ? '<details class="cot-sin"><summary>Uno por uno (' + h.lista.length + ')</summary>' +
+      h.lista.map(function (m) {
+        return '<div class="cot-fila cot-cta"><span>' + esc(m.hora || '—') + '</span><span class="m ' + (m.monto < 0 ? 'bad' : 'ok') + '">' + n(m.monto) +
+          '</span><span class="d">' + esc(m.que) + ' · ' + esc(m.detalle) + '</span></div>';
+      }).join('') + '</details>' : '') + '<h3 style="margin-top:14px">Del ' + r.desde + ' al ' + r.hasta + '</h3>' : '';
     $('cotKpis').innerHTML = '<div><b>' + n(r.entro) + '</b><span>Bs que entraron</span></div>' +
       '<div><b>' + n(rem) + '</b><span>Bs en remesas (' + r.nRemesas + ')</span></div>' +
       '<div><b>' + n(s.comprasP2P) + '</b><span>Bs en compras P2P</span></div>' +
@@ -906,7 +918,7 @@ table.mg tr.mer b{color:var(--warn)}
                   'Salió ' + n(r.salio) + ': remesas ' + n(rem) + (s.remesasProbables ? ' (' + n(s.remesasProbables) + ' por monto aproximado)' : '') +
                   ', compras P2P ' + n(s.comprasP2P) + (s.comisiones ? ', comisiones ' + n(s.comisiones) : '') + '.'];
     if (s.propias) partes.push('Aparte, ' + n(s.propias) + ' pasaron entre tus cuentas (recargas para transferir): no cuentan como entrada ni salida.');
-    if (r.antes != null) partes.push('Tenías ' + n(r.antes) + ' y ahora tenés ' + n(r.ahora) + '.');
+    if (e.devoluciones) partes.push('El banco te devolvió ' + n(e.devoluciones) + '.');
     var porCta = r.cuentas || {}, ctas = Object.keys(porCta).length ? Object.keys(porCta) : Object.keys(r.saldos || {});
     var filas = ctas.map(function (k) {
       var c = porCta[k] || {}, sal = (r.saldos || {})[k];
