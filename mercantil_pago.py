@@ -109,9 +109,11 @@ class Telefono:
         return base
 
     def avisar(self, titulo, texto, prioridad=3, acciones=()):
-        self.b.avisar(titulo, texto, prioridad, ntfy=False)       # notificación de Termux
+        # 21/12: con ntfy, solo ntfy y todo el recorrido en UNA notificación (bexo_ntfy.SECUENCIA, la pone pagar /
+        # transferir con el id del comprobante). Sin ntfy, la de Termux.
         import bexo_ntfy
-        bexo_ntfy.publicar(titulo, texto, prioridad, acciones=acciones)
+        if not bexo_ntfy.publicar(titulo, texto, prioridad, acciones=acciones):
+            self.b.avisar(titulo, texto, prioridad, ntfy=False)
 
     def esperar(self, s):
         time.sleep(s)
@@ -566,6 +568,8 @@ def faltan_partes(mov, partes, archivo=None):
 def pagar(telefono, cedula, banco, monto, tel=None, mov='', fin='', partes=0):
     global T
     T = tel or Telefono()
+    import bexo_ntfy
+    bexo_ntfy.SECUENCIA = bexo_ntfy.secuencia(mov)
     # 18/12: la cédula va sin ceros adelante ("V01234567" es 1234567)
     telefono, cedula, banco = digitos(telefono), digitos(cedula).lstrip('0'), digitos(banco)[:4]
     if len(telefono) != 11 or not telefono.startswith('04') or not cedula or len(banco) != 4 or monto <= 0:

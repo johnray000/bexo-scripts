@@ -4,9 +4,11 @@
 El tema está en ~/.bexo-ntfy (no en el repo: el repo es público y ntfy.sh también; el nombre es la única protección).
   tema()          → 'bexo-…' o '' si no está configurado
   publicar(...)   → manda un aviso al tema; no frena al que lo llama si ntfy no responde
+  secuencia(mov)  → el id de UN recorrido: todos sus avisos (Apps Script y teléfono) reemplazan al anterior
 """
 import json
 import os
+import re
 import threading
 import urllib.request
 
@@ -22,6 +24,18 @@ def tema():
         return ''
 
 
+# 21/12 (john: "demasiadas notificaciones"): cada recorrido es UNA sola notificación en ntfy. Todos sus avisos llevan
+# el mismo sequence_id y ntfy reemplaza la anterior: arranca, avanza y termina (✅ o ⚠️ con los botones) en el mismo
+# lugar. El Apps Script arma el mismo id (secuenciaRecorrido_, 21_Ntfy.gs). Lo pone cada script al empezar.
+SECUENCIA = ''
+
+
+def secuencia(mov):
+    """'rec-<id del comprobante>' ("#2" de un reparto → "-2"); sin id, uno nuevo para este proceso."""
+    base = str(mov or '').replace('#', '-') or 'local-%d' % os.getpid()
+    return re.sub(r'[^A-Za-z0-9_-]', '', 'rec-' + base)[:64]
+
+
 def _enviar(cuerpo):
     try:
         req = urllib.request.Request(NTFY_URL, data=json.dumps(cuerpo).encode(),
@@ -31,16 +45,20 @@ def _enviar(cuerpo):
         pass                               # un aviso que no llega no puede frenar el recorrido
 
 
-def publicar(titulo, texto, prioridad=3, tags=(), esperar=False, acciones=(), click=''):
+def publicar(titulo, texto, prioridad=3, tags=(), esperar=False, acciones=(), click='', secuencia=None):
     """Publica en el tema de ~/.bexo-ntfy. En un hilo aparte (no demora el recorrido); Python espera a que termine
     antes de salir, así el último aviso llega igual. esperar=True: lo manda antes de volver.
-    acciones: botones de ntfy (máximo 3), ver botones_orden(). click: link que abre tocar la notificación."""
+    acciones: botones de ntfy (máximo 3), ver botones_orden(). click: link que abre tocar la notificación.
+    secuencia: reemplaza al aviso anterior con el mismo id (por defecto SECUENCIA, la del recorrido en curso)."""
     t = tema()
     if not t:
         return False
     cuerpo = {'topic': t, 'title': titulo, 'message': texto, 'priority': prioridad, 'tags': list(tags)}
     if click:
         cuerpo['click'] = click
+    sec = SECUENCIA if secuencia is None else secuencia
+    if sec:
+        cuerpo['sequence_id'] = re.sub(r'[^A-Za-z0-9_-]', '', sec)[:64]
     if acciones:
         cuerpo['actions'] = list(acciones)[:3]
     if esperar:

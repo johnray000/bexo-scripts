@@ -135,7 +135,11 @@ function armar(moneda, texto, id, nombre) {
   const r = armar('ARS', 'algo\n' + L + '\n🔁 Reservas: RonalditoP2P 1.069');
   const FIN = 'https://script.google.com/macros/s/X/exec?p2p=fin&id=MOV-77&k=clave123';
   ver('Armar: manda el link al teléfono, con el id y el botón FIN', r.resultado === 'ok' && r.cmd.length === 1 &&
-      r.cmd[0].message === L + '&mov=MOV-77&fin=' + encodeURIComponent(FIN), r.cmd[0] && r.cmd[0].message);
+      r.cmd[0].message === L + '&mov=MOV-77&fin=' + encodeURIComponent(FIN) + '&seq=rec-MOV-77', r.cmd[0] && r.cmd[0].message);
+  // 21/12: el aviso "Armando" y los del teléfono comparten id: ntfy deja UNA notificación por recorrido
+  ver('Armar: el aviso va con el id del recorrido (una sola notificación)', r.avisos[0] && r.avisos[0].sequence_id === 'rec-MOV-77',
+      r.avisos[0] && r.avisos[0].sequence_id);
+  ver('id del recorrido igual al del teléfono (reparto: "#2" → "-2")', r.ctx.secuenciaRecorrido_('MOV-77', 2) === 'rec-MOV-77-2');
   ver('todo pasa por el relay del VPS', r.porRelay);
   ver('Armar: avisa qué eligió', r.avisos.length === 1 && r.avisos[0].title === 'Armando · CARI7 · 59000 Bs' &&
       /RonalditoP2P/.test(r.avisos[0].message), r.avisos[0] && r.avisos[0].title);

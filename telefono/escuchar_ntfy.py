@@ -27,7 +27,7 @@ import time
 import urllib.request
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))   # bexo_ntfy, mercantil_pago
-from bexo_ntfy import NTFY_URL, publicar, tema  # noqa: E402
+from bexo_ntfy import NTFY_URL, publicar, secuencia, tema  # noqa: E402
 
 RAIZ = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 LOG = os.path.expanduser('~/binance_orden.log')
@@ -135,12 +135,12 @@ def correr_mercantil(mov, pedir=pedir_datos_pm, correr=subprocess.run):
     if mercantil_pago.ya_pagado(mov):
         print('%s %s ya está pagado: no lo pago de nuevo' % (hora(), mov), flush=True)
         publicar('Mercantil: ese ya lo pagaste', 'El comprobante %s ya tiene un pago hecho desde acá. '
-                 'No armo otro.' % mov, 4)
+                 'No armo otro.' % mov, 4, secuencia=secuencia(mov))
         return 'ya pagado'
     try:
         d = pedir(mov)
     except ValueError as e:
-        publicar('Mercantil: no pude leer los datos', str(e)[:200], 4)
+        publicar('Mercantil: no pude leer los datos', str(e)[:200], 4, secuencia=secuencia(mov))
         return 'sin datos'
     transf = d.get('tipo') == 'TRANSF'          # 15/12: "🏦 Transf Mercantil" → mercantil_transferencia.py
     print('%s %s de %s Bs (%s)' % (hora(), 'transferencia' if transf else 'pago móvil', d['monto'], mov), flush=True)
@@ -221,7 +221,7 @@ def escuchar():
     candado = quedarme_solo()  # noqa: F841  (se suelta solo cuando el proceso termina)
     ultimo, espera = None, 2
     print('%s escuchando %s-cmd (Ctrl+C para parar)' % (hora(), t[:9] + '…'), flush=True)
-    publicar('Teléfono listo', 'Escuchando los botones de ntfy.', 2, ('ear',))
+    publicar('Teléfono listo', 'Escuchando los botones de ntfy.', 2, ('ear',), secuencia='telefono')   # se reemplaza a sí misma
     while True:
         url = '%s/%s-cmd/json' % (NTFY_URL, t) + ('?since=%s' % ultimo if ultimo else '')
         try:

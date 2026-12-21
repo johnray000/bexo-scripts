@@ -68,6 +68,12 @@ b.detalle_anuncio = lambda ad: DET[ad]
 b.paso = lambda t: None
 cands, met, princ = b.armar_candidatos('1', ['2'], 5000, 'PagoMovil')
 ver('pre-orden "solo titulares": queda solo la reserva', [c['apodo'] for c in cands] == ['Reserva'], cands)
+# 21/12 (john): si es de confianza (conf= del Apps Script) se usa igual
+LINK = 'https://c2c.binance.com/es-LA/adv?code=1&monto=5000&pago=PagoMovil&alt=2&conf=1&mov=MOV-9&seq=rec-MOV-9'
+ver('el link dice cuáles son de confianza', b.de_confianza(LINK) == {'1'}, b.de_confianza(LINK))
+cands, met, princ = b.armar_candidatos('1', ['2'], 5000, 'PagoMovil', b.de_confianza(LINK))
+ver('de confianza con "solo titulares": se usa igual', [c['apodo'] for c in cands] == ['Titulares', 'Reserva'] and
+    cands[0]['confianza'] and not cands[1]['confianza'], cands)
 b.detalle_anuncio = _orig
 
 # en la pantalla de la orden: si la app muestra "solo titulares", se frena sin tocar nada
@@ -82,6 +88,36 @@ try:
 except b.Frenado as e:
     r = str(e)
 ver('orden con "solo titulares": se frena antes de tocar', 'no la armé' in r, r)
+try:
+    b.completar_orden(orden, 'PEDOSPRO', {'id': 'PagoMovil', 'nombre': 'Pago Movil'}, 11400, confianza=True)
+    r = 'no frenó'
+except b.Frenado as e:
+    r = str(e)
+ver('orden de confianza con "solo titulares": no se frena por eso', 'no la armé' not in r, r)
+
+# 21/12: una sola notificación por recorrido (mismo sequence_id en ntfy, nada de Termux si ntfy anda)
+import bexo_ntfy  # noqa: E402
+ver('id del recorrido: el seq= del link', b.secuencia_de(LINK) == 'rec-MOV-9', b.secuencia_de(LINK))
+ver('sin seq=, sale del mov=', b.secuencia_de(LINK.replace('&seq=rec-MOV-9', '')) == 'rec-MOV-9')
+ver('Mercantil de un reparto: "#2" → igual que el Apps Script', bexo_ntfy.secuencia('MOV-9#2') == 'rec-MOV-9-2')
+enviados, termux = [], []
+_tema, _enviar, _run = bexo_ntfy.tema, bexo_ntfy._enviar, b.subprocess.run
+bexo_ntfy.tema = lambda: 'bexo-prueba'
+bexo_ntfy.publicar.__globals__['_enviar'] = lambda c: enviados.append(c)
+b.subprocess.run = lambda cmd, **k: termux.append(cmd)
+bexo_ntfy.SECUENCIA = 'rec-MOV-9'
+b.avisar('Binance: armando la orden…', 'x', 2)
+b.avisar('Binance: ORDEN LISTA ✅', 'y', 4)
+import time as _t  # noqa: E402
+_t.sleep(0.2)
+ver('los avisos del recorrido llevan el mismo id (ntfy reemplaza el anterior)',
+    len(enviados) == 2 and all(c.get('sequence_id') == 'rec-MOV-9' for c in enviados), enviados)
+ver('con ntfy no se suma la notificación de Termux', termux == [], termux)
+bexo_ntfy.tema = lambda: ''
+b.avisar('Binance: me frené', 'z', 4)
+ver('sin ntfy, sí la de Termux', len(termux) == 1 and 'termux-notification' in termux[0][0], termux)
+bexo_ntfy.tema, b.subprocess.run = _tema, _run
+bexo_ntfy.publicar.__globals__['_enviar'] = _enviar
 
 print('%d de %d bien' % (bien, n))
 sys.exit(0 if bien == n else 1)
