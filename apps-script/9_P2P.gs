@@ -272,6 +272,32 @@ function bsAEnviar_(ars, tasa) {
 }
 
 /** Tasa neta de la última fila de la hoja Tasas. */
+/**
+ * 21/12 (un cliente: la tarjeta dijo 68.400 Bs con 0,570 y la página, más tarde, 67.800 con 0,565): cada comprobante usa la
+ * tasa neta del momento en que llegó (la primera vez que se calcula: la tarjeta), no la de cuando abrís la página o
+ * armás la orden. Tarjeta, página, link de Binance, Mercantil y reparto dan el mismo monto. Se guarda 4 días.
+ * actual: la tasa neta ya leída (si no, se lee).
+ */
+var DIAS_TASA_COMPROBANTE = 4;
+function tasaComprobante_(id, actual) {
+  if (!id) return actual || tasaNetaActual_();
+  var lock = LockService.getScriptLock();
+  var conLock = lock.tryLock(5000);
+  try {
+    var props = propsBot_(), m = {};
+    try { m = JSON.parse(props.getProperty('TASAS_COMP') || '{}'); } catch (e) { m = {}; }
+    if (m[id] && m[id][0] > 0) return m[id][0];
+    var v = actual || tasaNetaActual_();
+    var limite = Date.now() - DIAS_TASA_COMPROBANTE * 86400000;
+    Object.keys(m).forEach(function (k) { if (!(m[k][1] > limite)) delete m[k]; });
+    m[id] = [v, Date.now()];
+    props.setProperty('TASAS_COMP', JSON.stringify(m));
+    return v;
+  } finally {
+    if (conLock) lock.releaseLock();
+  }
+}
+
 function tasaNetaActual_() {
   var sh = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(HOJA_TASAS);
   var v = sh ? Number(sh.getRange(2, ENCABEZADOS_TASAS.indexOf('Tasa neta') + 1).getValue()) : 0;
@@ -679,15 +705,16 @@ function leerDescripcion_(adNo) {
  * Arma el mensaje para una remesa de montoArs pesos. Devuelve el texto (no lo envía).
  * Guarda la orden como "última" para que NEXT la pueda rehacer.
  */
-function prepararOrdenP2P_(montoArs, nombre, saltados, forzar, metodos) {
+function prepararOrdenP2P_(montoArs, nombre, saltados, forzar, metodos, tasaFija) {
   saltados = saltados || [];
-  var tasa = tasaNetaActual_();
+  var tasa = tasaFija || tasaNetaActual_();   // tasaFija: la del comprobante (tasaComprobante_)
   var montoVes = bsAEnviar_(montoArs, tasa);
   var r = elegirAnuncioVes_(montoVes, leerTradersVes_(), leerFrasesAlerta_(), saltados, forzar, metodos);
   var a = r.anuncio;
   propsBot_().setProperty('P2P_DESCARTADOS', JSON.stringify(r.descartados).slice(0, 8500));
   propsBot_().setProperty('P2P_ULTIMA', JSON.stringify({
     montoArs: montoArs, nombre: nombre || '', saltados: saltados, metodos: metodos || null, apodo: a ? a.apodo : '',
+    tasa: tasa,   // NEXT rehace con la misma tasa
     precio: a ? a.precio : 0   // lo usa la pre-orden para mostrar la diferencia al saltar un trader
   }));
   var nuevos = r.descartados.filter(function (d) { return !d.recordado; });
@@ -795,7 +822,7 @@ function manejarNextP2P_(texto, accion) {
       saltados = saltados.concat(u.apodo ? [u.apodo] : []);
       aviso = (frase ? '🚫 Bloqueada: ' + frase + '\n' : '') + '⏭️ Salteado ' + (u.apodo || '') + '\n\n';
     }
-    sendWhatsAppMessage_(MI_TELEFONO, aviso + prepararOrdenP2P_(u.montoArs, u.nombre, saltados, forzar, u.metodos));
+    sendWhatsAppMessage_(MI_TELEFONO, aviso + prepararOrdenP2P_(u.montoArs, u.nombre, saltados, forzar, u.metodos, u.tasa));
   } catch (e) {
     logError_('manejarNextP2P_', e.message || e);
     sendWhatsAppMessage_(MI_TELEFONO, '⚠️ NEXT falló: ' + (e.message || e));

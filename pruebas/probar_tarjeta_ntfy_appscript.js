@@ -123,7 +123,8 @@ function armar(moneda, texto, id, nombre) {
   const r = cargar();
   r.ctx.hojaMovimientos_ = () => ({});
   r.ctx.filaPorId_ = (sh, i) => i === 'MOV-77' ? { fila: 5, datos: fila(moneda, nombre) } : null;
-  r.ctx.textoAnuncio_ = (monto, nom, cuenta) => { r.cuentaUsada = cuenta; r.props.P2P_ULTIMA = JSON.stringify({ apodo: 'CARI7', precio: 1069 }); return texto; };
+  r.ctx.tasaNetaActual_ = () => 0.59;
+  r.ctx.textoAnuncio_ = (monto, nom, cuenta, enc, salt, tasa) => { r.tasaUsada = tasa; r.cuentaUsada = cuenta; r.props.P2P_ULTIMA = JSON.stringify({ apodo: 'CARI7', precio: 1069 }); return texto; };
   r.resultado = r.ctx.armarDesdeNtfy_(id || 'MOV-77');
   const cuerpos = r.pedidos.map(p => JSON.parse(p.o.payload));
   r.cmd = cuerpos.filter(c => /-cmd$/.test(c.topic));
@@ -304,10 +305,27 @@ function armar(moneda, texto, id, nombre) {
   ctx.filaPorId_ = () => ({ fila: 2, datos: Object.assign([], { [ctx.C.NOMBRE - 1]: 'BEXO Ana', [ctx.C.MONTO - 1]: 100000, [ctx.C.MONEDA - 1]: 'ARS' }) });
   ctx.hojaMovimientos_ = () => ({});
   ctx.repartoDe_ = () => null;
+  ctx.tasaNetaActual_ = () => 0.59;
   ctx.textoAnuncio_ = (...a) => { args = a; return 'sin anuncio'; };
   props['SALTADOS_MOV-55'] = JSON.stringify(['Pepe']);
   ctx.armarDesdeNtfy_('MOV-55');
   ver('arma sin el que saltaste en la página', args && JSON.stringify(args[4]) === '["Pepe"]', JSON.stringify(args && args[4]));
+}
+{ // 21/12: cada comprobante usa la tasa de cuando llegó, aunque la tasa neta cambie después
+  const r = cargar();
+  let actual = 0.570;
+  r.ctx.tasaNetaActual_ = () => actual;
+  const t1 = r.ctx.tasaComprobante_('MOV-90');
+  actual = 0.565;
+  ver('tasa del comprobante: la de cuando llegó, aunque la neta cambie', t1 === 0.570 && r.ctx.tasaComprobante_('MOV-90') === 0.570 &&
+      r.ctx.tasaComprobante_('MOV-91') === 0.565, r.props.TASAS_COMP);
+  ver('Mercantil paga con esa misma tasa', r.ctx.montoBsPm_(120000, 'MOV-90') === 68400, r.ctx.montoBsPm_(120000, 'MOV-90'));
+  const viejo = JSON.parse(r.props.TASAS_COMP); viejo['MOV-1'] = [0.5, Date.now() - 5 * 86400000];
+  r.props.TASAS_COMP = JSON.stringify(viejo);
+  r.ctx.tasaComprobante_('MOV-92');
+  ver('las de más de 4 días se borran', !JSON.parse(r.props.TASAS_COMP)['MOV-1'], r.props.TASAS_COMP);
+  const a = armar('ARS', 'algo\nhttps://c2c.binance.com/es-LA/adv?code=1295&monto=59000&pago=PagoMovil');
+  ver('✅ Binance arma con la tasa del comprobante', a.tasaUsada === 0.59, a.tasaUsada);
 }
 console.log(bien + ' de ' + n + ' bien');
 process.exit(bien === n ? 0 : 1);
