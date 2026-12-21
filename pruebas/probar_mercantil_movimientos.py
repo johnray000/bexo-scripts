@@ -97,6 +97,9 @@ B = [(0, 'Comision por transferencia de fondos', -284.4), (0, CCE, -94800.0), (0
 mp.entrar = lambda: mp.T.pantalla()
 
 
+mm.MARCA = os.path.join(tempfile.mkdtemp(), 'marca.json')
+
+
 def leer(cuentas, dias=7, **k):
     mp.T = Falso(cuentas, **k)
     return mm.recorrer(dias)
@@ -107,19 +110,40 @@ def plano(filas, c):
 
 
 for tope in (500, 430, 300, 560):
-    filas, saldos, desde, avisos = leer({'*1111': (76473.75, A), '*2222': (2582.5, B)}, tope=tope)
+    filas, saldos, desde, avisos, _ = leer({'*1111': (76473.75, A), '*2222': (2582.5, B)}, tope=tope)
     ver('las dos cuentas completas, con repetidos (corre %d)' % tope, plano(filas, '*1111') == A[:15] and plano(filas, '*2222') == B,
         '%d y %d' % (len(plano(filas, '*1111')), len(plano(filas, '*2222'))))
 ver('solo toca las dos cuentas', len(mp.T.toques) == 2, mp.T.toques)
 ver('saldos', saldos == {'*1111': 76473.75, '*2222': 2582.5}, saldos)
 ver('avisa que en la segunda la lista no llega a 7 días', len(avisos) == 1 and '*2222' in avisos[0], avisos)
-filas, _, _, avisos = leer({'*1111': (1.0, [])})
+filas, _, _, avisos, _ = leer({'*1111': (1.0, [])})
 ver('cuenta sin movimientos', filas == [] and 'no muestra' in avisos[0], avisos)
 try:
     leer({'*1111': (1.0, A)}, saltea=700)
     ver('si se saltea movimientos se frena', False)
 except mp.Frenado as e:
     ver('si se saltea movimientos se frena', True, e)
+# La marca: la segunda vez lee solo hasta el día del último movimiento anotado de cada cuenta
+dia = lambda n: HOY - timedelta(days=n)  # noqa: E731
+V = [m for m in A if m[0] >= 2]                                        # la primera lectura fue hace 2 días
+filas, _, desde, _, cortadas = leer({'*1111': (1.0, V), '*2222': (1.0, [])}, None)
+ver('primera vez: 7 días', plano(filas, '*1111') == [m for m in V if m[0] <= 7] and desde == dia(7) and not cortadas)
+mm.guardar_marca(filas)
+ver('queda marcado el último de cada cuenta', mm.leer_marca() == {'*1111': dia(2)}, mm.leer_marca())
+filas, _, desde, _, _ = leer({'*1111': (1.0, A), '*2222': (1.0, B)}, None)
+ver('segunda vez: hasta el día marcado, y 7 días en la cuenta sin marca', plano(filas, '*1111') == [m for m in A if m[0] <= 2]
+    and plano(filas, '*2222') == B and desde == dia(7), len(filas))
+mm.guardar_marca(filas, ['*1111'])
+ver('una lectura cortada no mueve la marca', mm.leer_marca() == {'*1111': dia(2), '*2222': dia(0)}, mm.leer_marca())
+mm.guardar_marca([])
+ver('sin movimientos nuevos, la marca queda', mm.leer_marca() == {'*1111': dia(2), '*2222': dia(0)})
+ver('--dias relee aunque haya marca', len(plano(leer({'*1111': (1.0, A)}, 7)[0], '*1111')) == 15)
+mm.guardar_marca([{'cuenta': '*3333', 'f': dia(9)}])
+filas, _, desde, _, _ = leer({'*3333': (1.0, A)}, None)
+ver('si pasaron más de 7 días, lee y resume desde la marca (sin huecos)', plano(filas, '*3333') == A and desde == dia(9))
+with open(mm.MARCA, 'w') as fh:
+    fh.write('roto')
+ver('marca rota: arranca de nuevo', mm.leer_marca() == {})
 ver('montos', mm.monto_de('-1.500,50') == -1500.5 and mm.monto_de('69.900,00') == 69900 and mm.monto_de('21/12/2026') is None)
 
 with tempfile.TemporaryDirectory() as d:
