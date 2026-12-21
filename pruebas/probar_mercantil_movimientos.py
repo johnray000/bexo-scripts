@@ -160,16 +160,16 @@ with tempfile.TemporaryDirectory() as d:
     ver('en enero, lo de diciembre es del año pasado', [x for x in p if x['mov'] == 'MOV-1'][0]['f'].startswith('18/12/2026'))
 ver('sin archivo de pagados', mm.leer_pagados('/no/existe') == [])
 
-r = {'desde': '18/12', 'hasta': '20/12', 'movimientos': 7, 'entro': 62400, 'salio': 56635,
-     'entradas': {'ventasP2P': 52000, 'otras': 10400},
-     'salidas': {'remesas': 10000, 'remesasProbables': 6100, 'comprasP2P': 25500, 'comisiones': 35, 'propias': 0, 'sinExplicar': 15000},
-     'nSinExplicar': 2}
+r = {'desde': '16/12', 'nSinExplicar': 0, 'huecos': [],
+     'hoy': {'inicio': 4844, 'entro': 62400, 'nVentas': 2, 'ventas': 62400, 'salio': 16135, 'remesas': 16100, 'compras': 0, 'comisiones': 35,
+             'ahora': 51109, 'sinExplicar': 0}}
 t = mm.resumen_txt(r)
-ver('aviso: entró y salió', 'Entró Bs 62.400' in t and 'Salió Bs 56.635' in t, t.replace('\n', ' | '))
-ver('aviso: remesas juntas y cuántas por monto', 'remesas 16.100 (6.100 por monto' in t)
-ver('aviso: sin explicar', 'Sin explicar: 2 (salieron Bs 15.000, entraron Bs 10.400)' in t)
-r['nSinExplicar'] = 0
-ver('aviso: todo explicado', 'Todo explicado' in mm.resumen_txt(r))
+ver('aviso de hoy', 'arrancaste con Bs 4.844' in t and 'entró Bs 62.400 (2 ventas' in t and 'te quedan Bs 51.109' in t and '✅' in t, t.replace('\n', ' | '))
+r['hoy']['sinExplicar'], r['nSinExplicar'], r['huecos'] = 1, 3, ['*1111']
+t = mm.resumen_txt(r)
+ver('aviso: sin explicar y huecos', 'Hoy hay 1 sin explicar' in t and '2 sin explicar' in t and 'en la *1111 puede faltar' in t, t.replace('\n', ' | '))
+r['hoy'] = None
+ver('aviso sin saldos no se rompe', '3 sin explicar' in mm.resumen_txt(r))
 
 # El comando de ntfy
 import escuchar_ntfy as e  # noqa: E402

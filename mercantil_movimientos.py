@@ -15,11 +15,11 @@ Qué hace:
   2. Abre cada cuenta ("Detalle de tu cuenta", grabación del 21/12) y va bajando por sus movimientos: descripción,
      fecha y monto (+ entra, − sale), hasta donde llegó la última vez. La lista no trae hora ni referencia (están en el
      detalle de cada uno, que no se abre: serían varios segundos por movimiento).
-  3. Manda todo a la planilla (doPost {movsMercantil}, 27_CotejoMercantil.gs) junto con ~/.mercantil_pagados (los
+  3. Sube las órdenes de Binance y Bybit y manda todo a la planilla (doPost {movsMercantil}, 27_CotejoMercantil.gs) junto con ~/.mercantil_pagados (los
      pagos hechos desde el teléfono: comprobante, día y monto). La planilla explica cada movimiento y devuelve el resumen.
      Lee las dos cuentas: lo que pasa de una a la otra (recargar la de las transferencias) se empareja y no cuenta
      como entrada ni salida.
-  4. Avisa en ntfy, en una sola notificación: entró, salió en remesas, en compras P2P y lo que no se explica.
+  4. Avisa en ntfy, en una sola notificación: con cuánto arrancaste hoy, qué entró, qué salió y cuánto te queda.
 Hasta dónde lee: la primera vez, 7 días. Después, hasta el día del último movimiento anotado de cada cuenta, que queda
 marcado en ~/.mercantil_ultimo.json. Ese día se relee entero porque el banco puede sumarle movimientos; la planilla no
 duplica. La marca avanza recién cuando la planilla confirmó que los guardó.
@@ -31,6 +31,7 @@ import csv
 import json
 import os
 import re
+import subprocess
 import sys
 import time
 import urllib.request
@@ -39,6 +40,7 @@ from datetime import datetime, timedelta
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import mercantil_pago as mp  # noqa: E402
 
+RAIZ = os.path.dirname(os.path.abspath(__file__))
 DESCARGAS = os.path.expanduser('~/storage/downloads')
 CSV = os.path.join(DESCARGAS, 'mercantil_movimientos.csv')
 ENV = os.path.expanduser('~/.subir-ordenes.env')
@@ -142,27 +144,24 @@ def leer_pagados(ruta=mp.PAGADOS, ahora=None):
 
 
 def resumen_txt(r):
-    """El texto del aviso de ntfy a partir de lo que devuelve la planilla."""
+    """El aviso de ntfy: las cuentas de HOY, que es lo que se controla de memoria (21/12, john: "no entiendo bien la
+    notificación"). La semana y el detalle, en la Brújula. ntfy.sh es público: sin nombres de clientes."""
     def bs(v):
         return '{:,.0f}'.format(v or 0).replace(',', '.')
-    s = r.get('salidas') or {}
-    lineas = ['Del %s al %s · %d movimientos (%d nuevos)' % (r.get('desde', '?'), r.get('hasta', '?'), r.get('movimientos', 0),
-                                                            r.get('nuevos', 0)),
-              'Entró Bs %s (ventas P2P %s, otras %s)' % (bs(r.get('entro')), bs((r.get('entradas') or {}).get('ventasP2P')),
-                                                       bs((r.get('entradas') or {}).get('otras'))),
-              'Salió Bs %s:' % bs(r.get('salio')),
-              '  remesas %s%s' % (bs(s.get('remesas', 0) + s.get('remesasProbables', 0)),
-                                  ' (%s por monto aproximado)' % bs(s['remesasProbables']) if s.get('remesasProbables') else ''),
-              '  compras P2P %s' % bs(s.get('comprasP2P'))]
-    if s.get('comisiones'):
-        lineas.append('  comisiones %s' % bs(s['comisiones']))
-    if s.get('propias'):
-        lineas.append('Entre tus cuentas (no suma): %s' % bs(s['propias']))
-    if r.get('antes') is not None:
-        lineas.append('Tenías Bs %s y ahora tenés Bs %s' % (bs(r['antes']), bs(r.get('ahora'))))
-    n = r.get('nSinExplicar') or 0
-    lineas.append('Sin explicar: %d (salieron Bs %s, entraron Bs %s). Detalle en la Brújula y en la hoja "Movs Mercantil".'
-                  % (n, bs(s.get('sinExplicar')), bs((r.get('entradas') or {}).get('otras'))) if n else 'Todo explicado ✅')
+    h, lineas = r.get('hoy') or {}, []
+    if h:
+        lineas = ['Hoy arrancaste con Bs %s' % bs(h['inicio']),
+                  '+ entró Bs %s (%d venta%s P2P: %s)' % (bs(h['entro']), h['nVentas'], '' if h['nVentas'] == 1 else 's', bs(h['ventas'])),
+                  '− salió Bs %s (remesas %s, compras P2P %s, comisiones %s)' % (bs(h['salio']), bs(h['remesas']), bs(h['compras']),
+                                                                              bs(h['comisiones'])),
+                  '= te quedan Bs %s' % bs(h['ahora'])]
+        n = h['sinExplicar']
+        lineas.append('Hoy hay %d sin explicar: miralo%s en la Brújula.' % (n, '' if n == 1 else 's') if n else 'Todo lo de hoy está explicado ✅')
+    n = (r.get('nSinExplicar') or 0) - h.get('sinExplicar', 0)
+    if n > 0:
+        lineas.append('De días anteriores (desde el %s): %d sin explicar, en la Brújula.' % (r.get('desde', '?'), n))
+    for c in r.get('huecos') or []:
+        lineas.append('Ojo: en la %s puede faltar algo entre la vez anterior y esta (la app muestra solo los últimos ~30).' % c)
     return '\n'.join(lineas)
 
 
@@ -264,7 +263,7 @@ def recorrer(dias=None):
             _, ns = mp.leer_saldos(volver_al_resumen())
         filas, estado = leer_cuenta(abrir_cuenta(ns, c), c, desdes[c])
         todas += filas
-        if estado == 'fin':
+        if estado == 'fin' and (c not in marca or not filas or filas[-1]['f'] > marca[c]):
             avisos.append('En la %s la app %s.' % (c, 'muestra movimientos recién desde el ' + filas[-1]['f'].strftime('%d/%m')
                                                   if filas else 'no muestra movimientos en esos días'))
         elif estado == 'corte':
@@ -312,6 +311,17 @@ def mandar(filas, saldos, pagados, desde):
     return res
 
 
+def subir_ordenes():
+    """Antes de cotejar, las órdenes de Binance y Bybit al día: si no, una venta recién hecha sale "sin explicar"
+    (21/12: una de Bybit seguía "En curso" en la planilla). Si falla, se coteja igual con lo que haya."""
+    scripts = ['subir_ordenes.py'] + (['bybit_ordenes.py'] if leer_env().get('BYBIT_KEY') else [])
+    for s in scripts:
+        try:
+            subprocess.run([sys.executable, os.path.join(RAIZ, s)], timeout=180, check=False)
+        except (OSError, subprocess.TimeoutExpired) as e:
+            print('No pude subir las órdenes (%s): %s' % (s, e), flush=True)
+
+
 def boton_de_nuevo():
     import bexo_ntfy
     t = bexo_ntfy.tema()
@@ -339,10 +349,11 @@ def main():
             mp.T.avisar('Mercantil: prueba de lectura lista', texto, 3)
             print(texto)
             return
+        subir_ordenes()
         r = mandar(filas, saldos, leer_pagados(), desde)
         guardar_marca(filas, cortadas)
         texto = '\n'.join([resumen_txt(r)] + avisos)
-        mp.T.avisar('Mercantil: cotejo listo ' + ('✅' if not r.get('nSinExplicar') else '🔎'), texto, 4, boton_de_nuevo())
+        mp.T.avisar('Mercantil: cotejo listo ' + ('✅' if not (r.get('hoy') or {}).get('sinExplicar') else '🔎'), texto, 4, boton_de_nuevo())
         print(texto)
     except Exception as e:  # noqa: BLE001  (sin red, ADB cortado…: que el aviso no quede en "leyendo")
         print('Frenado:', repr(e))

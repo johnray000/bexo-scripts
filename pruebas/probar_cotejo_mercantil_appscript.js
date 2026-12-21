@@ -101,9 +101,30 @@ ver('venta del sábado anotada el lunes', q3[3] === 'Venta P2P', q3[3]);
 ver('compra P2P sin hora', q3[4] === 'Compra P2P', q3[4]);
 ver('recarga sin hora', q3[5] === 'Entre tus cuentas' && q3[6] === 'Entre tus cuentas');
 ver('a otro banco nunca es entre tus cuentas (mismo monto que una entrada)', q3[7] === 'Remesa (probable)' && /Sol/.test(real[7].detalle), real[7].detalle);
-ver('tenías = saldo − lo que se movió', r3.ahora === 1500 && r3.antes === Math.round(1500 - real.reduce((s, m) => s + m.monto, 0)), r3.antes);
-const iguales = [sh(21, -39, COM), sh(21, -39, COM), sh(21, -39, COM)];
-ver('repetidos: si hay 2 en la hoja y la app muestra 3, falta 1', ctx.cotejoNuevos_(iguales, iguales.slice(0, 2)).length === 1 && ctx.cotejoNuevos_(iguales, iguales).length === 0);
+const num = (l, ini) => l.map((m, i) => Object.assign({ fila: ini + i, leido: 1 }, m));
+const c39 = () => sh(21, -39, COM), otro = sh(21, -500, PM);
+let nv = ctx.cotejoNuevos_([c39(), c39(), c39(), otro], num([c39(), c39(), otro], 2));
+ver('repetidos: si la app muestra uno más, falta 1', nv.nuevos.length === 1 && !nv.huecos.length);
+// La app muestra los últimos ~30: entró uno igual y se cayó uno igual de abajo. Contando parecería que no hay nada nuevo
+nv = ctx.cotejoNuevos_([c39(), otro, c39(), c39()], num([otro, c39(), c39(), c39()], 2));
+ver('uno igual nuevo aunque se caiga otro igual de la lista', nv.nuevos.length === 1);
+nv = ctx.cotejoNuevos_([sh(21, -1, PM), sh(21, -2, PM)], num([otro], 2));
+ver('nada en común con lo anotado: avisa que puede faltar', nv.nuevos.length === 2 && nv.huecos[0] === '*4321');
+
+// "Hoy" un lunes: el banco fecha el 21 todo lo del fin de semana. Mismo orden que la app (lo más nuevo arriba)
+const TER = 'Pago a terceros via internet';
+const lunes = num([sh(21, 3000, CCE), sh(21, -9000, INT), sh(21, 10000, CCE), sh(21, -30, COM), sh(21, -10000, PM), sh(21, 700, INT), sh(21, 8000, CCE)], 2)
+  .concat(num([sh(21, -27, COM, '*1238'), sh(21, -8550, CCE, '*1238'), sh(21, 9000, INT, '*1238'), sh(21, -700, INT, '*1238'), sh(21, -5700, TER, '*1238'),
+               sh(17, 10500, 'Devolucion credito inmediato', '*1238'), sh(17, -8, 'Uso del canal sms', '*1238'), sh(17, 11000, INT, '*1238')], 9));
+const o4 = (f, tipo, monto, estado) => ({ ex: 'Bybit', f, tipo, cripto: 'USDT', cant: 9, mon: 'VES', monto, estado: estado || 'Completada' });
+const r4 = ctx.cotejarMercantil_(lunes, [{ mov: 'A', f: '21/12/2026 13:00', monto: 8550 }, { mov: 'B', f: '20/12/2026 13:00', monto: 5700 }], { '*4321': 4000, '*1238': 1000 },
+  { ordenes: [o4(d(21, 18), 'Venta', 3000, 'En curso'), o4(d(21, 11), 'Venta', 10000), o4(d(20, 16), 'Compra', 10000), o4(d(19, 15), 'Venta', 8000)],
+    tasas, clientes: [], sinEscribir: true, ahora: d(21, 20) });
+const h = r4.hoy;
+ver('hoy: entró, salió y comisión solo de hoy', h.entro === 13000 && h.nVentas === 2 && h.remesas === 8550 && h.compras === 0 && h.comisiones === 27, JSON.stringify(h).slice(0, 170));
+ver('hoy: arrancó con saldo − lo de hoy (los pases entre cuentas se anulan)', h.ahora === 5000 && h.inicio === 5000 - 13000 + 8550 + 27, h.inicio);
+ver('una venta "En curso" con la plata adentro está explicada', lunes[0].que === 'Venta P2P');
+ver('devolución, sms y pase sin la otra punta no quedan sin explicar', r4.nSinExplicar === 0 && r4.entradas.devoluciones === 10500, lunes.map(m => m.que).join(', '));
 
 // Un movimiento como llega del teléfono
 const m = ctx.cotejoMov_({ f: '19/12/2026 08:05', monto: '-1500.5', desc: 'x', ref: '99', cuenta: '*2222' });
