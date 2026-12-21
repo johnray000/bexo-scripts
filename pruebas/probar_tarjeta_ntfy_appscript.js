@@ -294,5 +294,16 @@ function armar(moneda, texto, id, nombre) {
   const s = pedidos.map(p => JSON.parse(p.o.payload).sequence_id);
   ver('reenviada: misma secuencia (ntfy la reemplaza); otro comprobante, otra', s[0] === 'comp-MOV-90' && s[1] === s[0] && s[2] === 'comp-MOV-91', s.join());
 }
+{ // 21/12: "✅ Binance" después de "Saltar" en la página: no vuelve al que saltaste
+  const { ctx, props } = cargar();
+  let args = null;
+  ctx.filaPorId_ = () => ({ fila: 2, datos: Object.assign([], { [ctx.C.NOMBRE - 1]: 'BEXO Ana', [ctx.C.MONTO - 1]: 100000, [ctx.C.MONEDA - 1]: 'ARS' }) });
+  ctx.hojaMovimientos_ = () => ({});
+  ctx.repartoDe_ = () => null;
+  ctx.textoAnuncio_ = (...a) => { args = a; return 'sin anuncio'; };
+  props['SALTADOS_MOV-55'] = JSON.stringify(['Pepe']);
+  ctx.armarDesdeNtfy_('MOV-55');
+  ver('arma sin el que saltaste en la página', args && JSON.stringify(args[4]) === '["Pepe"]', JSON.stringify(args && args[4]));
+}
 console.log(bien + ' de ' + n + ' bien');
 process.exit(bien === n ? 0 : 1);

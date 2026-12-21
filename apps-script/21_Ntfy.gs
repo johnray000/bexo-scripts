@@ -396,7 +396,9 @@ function armarDesdeNtfy_(id, parte) {
       sug = { cuenta: pa.cuenta, motivo: 'reparto' };
       monto = pa.ars;
     }
-    var texto = textoAnuncio_(monto, nombre, sug.cuenta, false);
+    var saltados = [];   // 21/12: los que salteaste en la página de este comprobante (11_PreOrden.gs)
+    try { saltados = JSON.parse(propsBot_().getProperty('SALTADOS_' + id) || '[]'); } catch (e) { saltados = []; }
+    var texto = textoAnuncio_(monto, nombre, sug.cuenta, false, saltados);
     var link = linkAnuncioDe_(texto);
     if (!link) {
       avisarNtfy_('Sin anuncio · ' + nombreTarjeta_(nombre), String(texto).slice(0, 300), { prioridad: 4, tags: ['warning'] });

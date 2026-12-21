@@ -441,6 +441,7 @@ function paginaPreOrden_(p) {
     '.av{background:#fff7e6;color:#8a5a00;border-radius:8px;padding:6px 10px;font-size:13px;margin:8px 0 0}' +
     '.an{font-size:14px;line-height:1.4;white-space:normal;word-break:break-word}.an a{color:#2563eb}.an a.bin{color:#1d2433}' +
     '.bin{display:block;text-align:center;font-size:17px;font-weight:700;color:#fff;background:#f0b90b;border-radius:12px;padding:12px;margin-top:8px;text-decoration:none}' +
+    '.web{display:block;text-align:center;font-size:14px;color:#6b7280;margin-top:8px}.nota{font-size:13px;color:#374151;margin-top:4px;text-align:center}' +
     '.in{background:#f8fafc;box-shadow:none;border:1px solid #e5e7eb}.in .t{color:#9ca3af}' +
     '.ars{font-size:17px;font-weight:600;color:#6b7280;margin:2px 0 0}' +
     '.cta{font-size:12px;font-weight:600;color:#6b7280;background:#e5e7eb;border-radius:6px;padding:1px 7px;margin-left:6px;vertical-align:middle}' +
@@ -631,12 +632,16 @@ function rebuscarAnuncioWeb(k, id, monto, clave, texto, saltados) {
   var r = filaPorId_(sh, id);
   if (!r) throw new Error('No encontré ese comprobante');
   var nombre = String(r.datos[C.NOMBRE - 1] || r.datos[C.TELEFONO - 1]);
+  // 21/12: los que salteaste quedan anotados para este comprobante: "✅ Binance" (armarDesdeNtfy_, 21_Ntfy.gs) arma
+  // en la app con el mismo criterio y no vuelve al que saltaste
+  propsBot_().setProperty('SALTADOS_' + id, JSON.stringify(saltados || []));
   var t = textoAnuncio_(monto, nombre, cuentaParaBuscar_(r, sh, clave, texto), false, saltados || []);
   var link = (t.match(new RegExp(LINK_ANUNCIO.replace(/[.?]/g, '\\$&') + '\\S+')) || [])[0];
   var u = link ? JSON.parse(propsBot_().getProperty('P2P_ULTIMA') || '{}') : {};
   return {
     html: escHtml_(t).replace(/\*/g, '').replace(/(https?:\/\/[^\s<]+)/g, '<a target="_blank" href="$1">$1</a>')
-      .replace(/\n/g, '<br>') + (link ? '<a class="bin" target="_blank" href="' + escHtml_(link) + '">Abrir en Binance</a>' : ''),
+      .replace(/\n/g, '<br>') + (link ? '<a class="web" target="_blank" href="' + escHtml_(link) + '">Ver en la web de Binance' +
+      ' (a mano)</a><div class="nota">Para armarla en la app tocá ✅ Binance: usa este mismo anuncio.</div>' : ''),
     apodo: u.apodo || '', precio: Number(u.precio) || 0
   };
 }
@@ -685,6 +690,7 @@ function confirmarPreOrdenWeb(k, id, monto, clave, texto) {
     SpreadsheetApp.flush();
     var props = propsBot_();
     props.deleteProperty('CTA_ELEGIDA_' + id);   // ya quedó en Destino
+    props.deleteProperty('SALTADOS_' + id);
     borrarOp_(id);   // 24_Reparto.gs
     // 15/12: los comprobantes de la misma operación se confirman con este
     ((rep && rep.junto) || []).forEach(function (otro) {

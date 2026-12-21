@@ -145,6 +145,7 @@ def detalle_anuncio(ad):
         'max': float(buscar(datos, ['dynamicMaxSingleTransAmount', 'maxSingleTransAmount']) or 0),
         'metodos': [{'id': m.get('identifier') or '', 'nombre': m.get('tradeMethodName') or m.get('identifier') or ''}
                     for m in buscar(datos, ['tradeMethods']) or [] if isinstance(m, dict)],
+        'descripcion': str(buscar(datos, ['remarks']) or ''),
     }
 
 
@@ -164,6 +165,100 @@ def elegir_metodo(det, pago):
 def es_metodo(texto, metodo):
     t = compacto(texto)
     return bool(t) and t in (compacto(metodo['nombre']), compacto(metodo['id']))
+
+
+# ---------- Filtro de terceros (el mismo de apps-script/9_P2P.gs, reglasFijas_) ----------
+# 21/12: el VPS a veces recibe la descripción vacía y el Apps Script deja pasar anuncios "SOLO TITULARES" (PEDOSPRO).
+# El teléfono la vuelve a mirar: en el detalle del anuncio (antes de abrir la app) y en la pantalla de la orden.
+
+CONCEPTOS = {
+    'TERCERO': (('tercer', '3ro', '3er'), ('tercero', 'terceros', 'tercera', 'terceras')),
+    'TITULAR': (('titular',), ('titular', 'titulares', 'titularidad')),
+    'NEG': ((), ('no', 'ni', 'sin', 'nunca', 'prohibido', 'prohibidos', 'abstenerse', 'abstente', 'evitar', 'evite',
+                 'rechazo', 'rechazamos', 'jamas', 'cero')),
+    'SOLO': (('exclusiv',), ('solo', 'solamente', 'unicamente', 'unico', 'unica')),
+    'SI': (('acept', 'permit', 'bienvenid'), ('si', 'valido', 'validos', 'problema')),
+    'AUTH': (('autoriz',), ('chat', 'captura', 'permiso', 'verificar', 'verificacion')),
+}
+VENTANA = 5
+
+
+def distancia(a, b):
+    if abs(len(a) - len(b)) > 2:
+        return 9
+    prev = list(range(len(b) + 1))
+    for i in range(1, len(a) + 1):
+        cur = [i]
+        for j in range(1, len(b) + 1):
+            cur.append(min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (a[i - 1] != b[j - 1])))
+        prev = cur
+    return prev[len(b)]
+
+
+def parecida(texto, buscada):
+    if texto == buscada:
+        return True
+    if len(buscada) <= 3 or texto[:1] != buscada[:1]:
+        return False
+    return distancia(texto, buscada) <= (2 if len(buscada) >= 7 else 1)
+
+
+def es_concepto(palabra, nombre):
+    raices, palabras = CONCEPTOS[nombre]
+    return any(palabra.startswith(r) for r in raices) or any(parecida(palabra, p) for p in palabras)
+
+
+# Las frases BLOQUEAR de la hoja Filtro (21/12). Si agregás una allá, conviene sumarla acá también.
+FRASES_BLOQUEAR = ('No acepto terceros', 'No acepto cuentas de terceros', 'Solo tiltular', 'Solo a titulares',
+                   'No a terceros', 'Solo titulares', 'No se hacen tratos con terceros',
+                   'solo pago al titular de la cuenta', 'No hago pago a terceros', 'personas que manejen cta propia')
+
+
+def frase_en(pal, frase):
+    """Las palabras de la frase en orden en el texto (con tipeo y hasta 2 palabras extra entre medio), o None."""
+    f = norm(frase).split()
+    for ini in range(len(pal)):
+        if not f or not parecida(pal[ini], f[0]):
+            continue
+        pos, ok = ini, True
+        for w in f[1:]:
+            ok = False
+            for q in range(pos + 1, min(pos + 4, len(pal))):
+                if parecida(pal[q], w):
+                    pos, ok = q, True
+                    break
+            if not ok:
+                break
+        if ok:
+            return ' '.join(pal[ini:pos + 1])
+    return None
+
+
+def motivo_descarte(texto):
+    """None si el anuncio acepta pagar a terceros (o no dice nada); si no, el tramo que lo rechaza."""
+    pal = norm(texto).split()
+    permite = bloquea = None
+    for j, w in enumerate(pal):
+        if es_concepto(w, 'TERCERO'):
+            for i in range(max(0, j - VENTANA), min(len(pal) - 1, j + 3) + 1):
+                if i == j:
+                    continue
+                negado = (i > 0 and es_concepto(pal[i - 1], 'NEG')) or (i > 1 and es_concepto(pal[i - 2], 'NEG'))
+                si_no = pal[i] == 'si' and i + 1 < len(pal) and es_concepto(pal[i + 1], 'NEG')
+                if es_concepto(pal[i], 'SI') and not si_no and (pal[i] == 'problema' or not negado):
+                    permite = permite or ' '.join(pal[min(i, j):max(i, j) + 1])
+                if es_concepto(pal[i], 'AUTH') and i > j:
+                    permite = permite or ' '.join(pal[j:i + 1])
+                condicional = i > j and pal[i - 1] == 'si'
+                if es_concepto(pal[i], 'NEG') and not condicional and (i < j or i <= j + 2):
+                    bloquea = bloquea or ' '.join(pal[min(i, j):max(i, j) + 1])
+        if es_concepto(w, 'TITULAR'):
+            for k in range(max(0, j - VENTANA), j):
+                if es_concepto(pal[k], 'SOLO'):
+                    bloquea = bloquea or ' '.join(pal[k:j + 1])
+    if permite:
+        return None
+    return bloquea or next((t for t in (frase_en(pal, f) for f in FRASES_BLOQUEAR) if t), None)
 
 
 # ---------- 2. Leer la pantalla ----------
@@ -770,6 +865,13 @@ def completar_orden(ns, apodo, metodo, monto):
     toca (la lista de tus métodos no está grabada): si no es el tuyo, avisa. "Realizar Orden" queda para vos."""
     if not con(ns, apodo):
         paso('ojo: no veo a %s en la orden' % apodo)
+    # 21/12: última revisión, con lo que muestra la app abajo de "Info. del anunciante" (no se toca nada más)
+    info = [n for n in ns if norm(n.t).startswith('info del anunciante') or norm(n.t).startswith('requisitos del anunciante')]
+    texto = ' '.join(n.t for n in ns if info and n.y > info[0].y)
+    motivo = motivo_descarte(texto)
+    if motivo:
+        frenar('%s dice "%s" en su anuncio: no la armé. Volvé atrás (no toques Realizar Orden) y tocá Rearmar'
+               % (apodo, motivo), 'titulares', ns)
     campos = [n for n in ns if n.clase == 'EditText']
     if not campos:
         frenar('No encontré dónde escribir el monto', 'orden', ns)
@@ -846,6 +948,10 @@ def armar_candidatos(ad, alts, monto, pago):
             continue
         if i == 0:
             principal = {'apodo': d['apodo'], 'precio': d['precio']}
+        motivo = motivo_descarte(d.get('descripcion', ''))
+        if motivo:   # 21/12: "SOLO TITULARES" que el Apps Script no vio (descripción vacía en el VPS)
+            problemas.append('%s (%s): su anuncio dice "%s"' % (quien, d['apodo'], motivo))
+            continue
         try:
             m = elegir_metodo(d, pago)
         except Frenado as e:
