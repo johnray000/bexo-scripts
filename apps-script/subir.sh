@@ -9,6 +9,10 @@ CARPETA="$(cd "$(dirname "$0")" && pwd)"
 COPIA="$HOME/.bexo-appscript-ultimo"     # copia de lo último que subimos, para detectar cambios hechos a mano
 IMPL="$HOME/.bexo-implementacion"        # id de la implementación web (la URL que usan WAHA/GOWS, Termux, etc.)
 TMP="${TMPDIR:-/tmp}/bexo-appscript-$$"
+# 21/12: Google deja 200 versiones por proyecto y cada subida creaba una, aunque el Apps Script no hubiera cambiado
+# (las actualizaciones que eran solo del teléfono también). Ahora se anota la huella de lo publicado y, si es igual,
+# no se sube ni se crea versión.
+PUBLICADO="$HOME/.bexo-appscript-publicado"
 
 parar() { echo ""; echo "❌ $1"; rm -rf "$TMP"; exit 1; }
 
@@ -19,6 +23,13 @@ echo "1/4 Bajando lo último de GitHub…"
 cd "$CARPETA/.." || parar "No encuentro la carpeta del repo."
 git pull -q --ff-only || parar "No pude bajar de GitHub (git pull). No subí nada."
 cd "$CARPETA" || exit 1
+
+huella() { cat *.gs *.html appsscript.json 2>/dev/null | md5sum | cut -c1-32; }
+HUELLA=$(huella)
+if [ "$1" != "--pisar" ] && [ -s "$PUBLICADO" ] && [ "$(cat "$PUBLICADO")" = "$HUELLA" ]; then
+  echo "   El Apps Script no cambió desde la última publicación: no subo nada ni creo versión."
+  exit 0
+fi
 
 echo "2/4 Revisando que nadie haya cambiado el código en el editor de Google…"
 mkdir -p "$TMP" || parar "No pude crear una carpeta temporal."
@@ -82,7 +93,19 @@ if [ ! -s "$IMPL" ]; then
 fi
 ID=$(cat "$IMPL")
 VERSION_GIT=$(git -C "$CARPETA" log -1 --format='%h %s' | cut -c1-90)
-clasp deploy -i "$ID" -d "$VERSION_GIT" || parar "Código subido, pero falló la nueva versión de la implementación."
+if ! clasp deploy -i "$ID" -d "$VERSION_GIT"; then
+  echo ""
+  echo "❌ Código subido, pero falló la nueva versión de la implementación."
+  echo "   Si dice \"limit of 200 versions\": en el editor de Apps Script, Historial del proyecto (reloj) →"
+  echo "   Borrar versiones de forma masiva → marcá las más viejas → Borrar. Después corré esto de nuevo."
+  exit 1
+fi
+printf '%s\n' "$HUELLA" > "$PUBLICADO"
+# Cuántas quedan: aviso con tiempo, antes de llegar al tope
+CANT_V=$(clasp versions 2>/dev/null | grep -oiE '[0-9]+ versions?' | grep -oE '[0-9]+' | head -1)
+if [ -n "$CANT_V" ] && [ "$CANT_V" -ge 180 ]; then
+  echo "⚠️  Ya hay $CANT_V de 200 versiones. Cuando estés en la compu: Historial del proyecto → Borrar versiones de forma masiva."
+fi
 
 echo ""
 echo "✅ Listo. Código subido y nueva versión publicada ($VERSION_GIT)."
