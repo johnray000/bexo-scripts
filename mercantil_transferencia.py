@@ -486,6 +486,8 @@ def recargar(ns, recarga, desde, ensayo=False):
 
 def transferir(cuenta='', cedula='', nombre='', monto=0, tel=None, mov='', fin='', propias=False, ensayo=False, partes=0):
     T = mp.T = tel or mp.Telefono()
+    import bexo_ntfy
+    bexo_ntfy.SECUENCIA = bexo_ntfy.secuencia(mov)   # 21/12: todo el recorrido en una sola notificación
     if propias:
         if not monto or monto <= 0:
             raise Frenado('Monto inválido: %s' % monto)

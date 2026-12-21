@@ -446,12 +446,13 @@ function hojaFiltro_() {
   return sh;
 }
 
-function registrarFiltro_(a, motivo) {
+function registrarFiltro_(a, motivo, avisoConfianza) {
   try {
     var sh = hojaFiltro_();
     sh.getRange('F2:K2').insertCells(SpreadsheetApp.Dimension.ROWS);   // corre solo el registro, no tus frases
-    sh.getRange(2, 6, 1, 6).setValues([[new Date(), a.apodo, motivo ? '🚫 DESCARTADO' : '✅ PASÓ',
-      motivo || '', String(a.descripcion || '(sin descripción)').slice(0, 1000), String(a.adNo)]]);
+    var estado = motivo ? '🚫 DESCARTADO' : a.confianza ? '⭐ CONFIANZA (' + (a.ordenesConVos || 0) + ' órdenes)' : '✅ PASÓ';
+    sh.getRange(2, 6, 1, 6).setValues([[new Date(), a.apodo, estado,
+      motivo || avisoConfianza || '', String(a.descripcion || '(sin descripción)').slice(0, 1000), String(a.adNo)]]);
   } catch (e) {
     logError_('registrarFiltro_', e.message || e);
   }
@@ -473,7 +474,8 @@ function probarFiltroFrases() {
 /**
  * Entre los anuncios que aceptan exactamente montoVes, toma el de mejor precio;
  * si un trader conocido está a menos de TOLERANCIA_TRADER de ese precio, prefiere al de más órdenes con vos.
- * Cualquier trader (conocido o nuevo) se descarta si su descripción rechaza terceros; los saltados con NEXT, siempre.
+ * Los conocidos se usan aunque su descripción rechace terceros (confianza, 21/12); los nuevos se descartan si la rechaza.
+ * Los saltados con NEXT, siempre.
  * Devuelve { anuncio, descartados: [{apodo, motivo}] }.
  */
 function elegirAnuncioVes_(montoVes, traders, frases, saltados, forzar, metodos) {
@@ -505,6 +507,8 @@ function elegirAnuncioVesMetodo_(montoVes, metodo, traders, frases, saltados, fo
     if (f) {
       f.ordenesConVos = traders[f.apodo] || 0;
       f.descripcion = leerDescripcion_(f.adNo);
+      f.confianza = !!f.ordenesConVos;
+      f.avisoConfianza = f.confianza ? motivoDescarte_(f.descripcion, frases) || '' : '';
       return conAlternativas_({ anuncio: f, descartados: descartados }, ads, traders, frases);
     }
   }
@@ -514,29 +518,23 @@ function elegirAnuncioVesMetodo_(montoVes, metodo, traders, frases, saltados, fo
     return traders[a.apodo] && a.precio >= mejor.precio * (1 - TOLERANCIA_TRADER);
   }).sort(function (x, y) { return traders[y.apodo] - traders[x.apodo]; });
   var memoria = leerMemoriaDescartes_();
-  // Los conocidos también pasan por el filtro de descripción: un trader con órdenes con vos puede
-  // haber cambiado su anuncio a "solo titulares" y entonces no sirve.
-  for (var c = 0; c < conocidos.length; c++) {
-    var k = conocidos[c];
+  // 21/12 (john): a los traders con órdenes con vos se les sigue confiando aunque su anuncio diga "solo titulares":
+  // es prioridad. Se lee la descripción igual, para avisarte en la pre-orden que se usó por confianza (y no que el
+  // filtro falló). La búsqueda trae la descripción vacía (''), por eso se lee del detalle.
+  if (conocidos.length) {
+    var k = conocidos[0];
     k.ordenesConVos = traders[k.apodo];
-    if (memoria[k.adNo]) continue;
-    // 21/12: la búsqueda trae la descripción vacía ('', no undefined): antes los conocidos nunca se leían y pasaban
-    // "sin descripción" (PEDOSPRO: "SOLO TITULARES"). Se lee del detalle si no hay texto.
+    k.confianza = true;
     if (!k.descripcion) k.descripcion = leerDescripcion_(k.adNo);
-    var mk = motivoDescarte_(k.descripcion, frases);
-    registrarFiltro_(k, mk);
-    if (!mk) {
-      guardarMemoriaDescartes_(memoria);
-      return conAlternativas_({ anuncio: k, descartados: descartados }, ads, traders, frases);
-    }
-    memoria[k.adNo] = { apodo: k.apodo, motivo: String(mk).slice(0, 60), fecha: Date.now(), veces: 1 };
-    descartados.push({ apodo: k.apodo, motivo: mk, descripcion: String(k.descripcion).slice(0, 400) });
+    k.avisoConfianza = motivoDescarte_(k.descripcion, frases) || '';
+    registrarFiltro_(k, '', k.avisoConfianza);
+    if (memoria[k.adNo]) { delete memoria[k.adNo]; guardarMemoriaDescartes_(memoria); }
+    return conAlternativas_({ anuncio: k, descartados: descartados }, ads, traders, frases);
   }
   var revisados = 0;
   for (var i = 0; i < ads.length && revisados < MAX_DESCRIPCIONES; i++) {
     var a = ads[i];
     a.ordenesConVos = traders[a.apodo] || 0;
-    if (conocidos.indexOf(a) !== -1) continue;   // ya revisado arriba
     var m = memoria[a.adNo];
     if (m) {   // este mismo anuncio ya se descartó antes: se salta sin volver a leerlo
       m.veces++;
@@ -567,7 +565,7 @@ var MAX_DESCRIPCIONES_ALT = 4;   // descripciones extra que puede leer para enco
 
 /**
  * Agrega a r.alternativas hasta MAX_ALTERNATIVAS anuncios de reserva: los siguientes de la lista (orden de Binance)
- * de OTRO trader que pasan los mismos filtros que el elegido: descripción sin frases de alerta (también los conocidos).
+ * de OTRO trader: los conocidos van por confianza; los nuevos, si su descripción no tiene frases de alerta.
  * Los ya descartados (memoria) se saltan; las descripciones ya leídas en la búsqueda principal se reusan.
  */
 function conAlternativas_(r, ads, traders, frases) {
@@ -578,7 +576,14 @@ function conAlternativas_(r, ads, traders, frases) {
   for (var i = 0; i < ads.length && r.alternativas.length < MAX_ALTERNATIVAS; i++) {
     var a = ads[i];
     if (apodos.indexOf(a.apodo) !== -1) continue;
-    if (memoria[a.adNo]) continue;   // conocidos o nuevos: todos pasan por el filtro de descripción
+    if (traders[a.apodo]) {          // 21/12: un conocido de reserva también va por confianza
+      a.ordenesConVos = traders[a.apodo];
+      a.confianza = true;
+      apodos.push(a.apodo);
+      r.alternativas.push(a);
+      continue;
+    }
+    if (memoria[a.adNo]) continue;
     if (!a.descripcion) {                                   // 21/12: '' de la búsqueda = sin leer todavía
       if (leidas >= MAX_DESCRIPCIONES_ALT) continue;
       leidas++;
@@ -602,7 +607,19 @@ function conAlternativas_(r, ads, traders, frases) {
 
 /** Lo que va al final del link para el teléfono: "&alt=adNo,adNo" ('' si no hay reservas). */
 function linkAlternativas_(r) {
-  return (r.alternativas || []).length ? '&alt=' + r.alternativas.map(function (x) { return x.adNo; }).join(',') : '';
+  var alt = (r.alternativas || []).length ? '&alt=' + r.alternativas.map(function (x) { return x.adNo; }).join(',') : '';
+  // 21/12: los de confianza (órdenes con vos) van en conf=: el teléfono no los frena por su descripción
+  var conf = [r.anuncio].concat(r.alternativas || []).filter(function (x) { return x && x.confianza; })
+             .map(function (x) { return x.adNo; });
+  return alt + (conf.length ? '&conf=' + conf.join(',') : '');
+}
+
+/** "⭐ De confianza: 12 órdenes con vos" (+ lo que dice su anuncio si tiene una frase de alerta). '' si es nuevo. */
+function lineaConfianza_(a) {
+  if (!a || !a.confianza) return '';
+  var n = a.ordenesConVos || 0;
+  return '⭐ De confianza: ' + n + (n === 1 ? ' orden' : ' órdenes') + ' con vos' +
+         (a.avisoConfianza ? '. Su anuncio dice "' + a.avisoConfianza + '": lo elegí igual por confianza' : '');
 }
 
 /** Línea del mensaje con las reservas y cuánto peor es su precio. '' si no hay. */
@@ -689,14 +706,13 @@ function prepararOrdenP2P_(montoArs, nombre, saltados, forzar, metodos) {
     nombre ? '*' + nombre + '*' : '*Orden P2P*',
     fmtM_(montoArs, 0) + ' ARS × ' + fmtM_(tasa, 3) + ' = *' + fmtM_(montoVes, 0, true) + ' Bs*',
     'Vender *' + fmtM_(usdt, 2) + ' USDT* · precio ' + fmtW_(Math.round(a.precio), 0),
-    '👤 ' + [a.apodo,
-             a.ordenesConVos ? a.ordenesConVos + (a.ordenesConVos === 1 ? ' orden' : ' órdenes') + ' con vos' : 'nuevo',
-             a.pagos.join(', ')].join(' · '),
+    '👤 ' + [a.apodo, a.confianza ? '⭐ de confianza' : 'nuevo', a.pagos.join(', ')].join(' · '),
     // monto y pago van en el link para que el teléfono (binance_orden.py) arme la orden en la app; la web los ignora
     LINK_ANUNCIO + a.adNo + '&monto=' + Math.round(montoVes) + '&pago=' + encodeURIComponent(
       (metodos || metodosOrdenActivos_()).filter(function (m) { return a.pagos.indexOf(m) !== -1; })[0] || a.pagos[0] || '') +
       linkAlternativas_(r)
   ];
+  if (lineaConfianza_(a)) lineas.push(lineaConfianza_(a));
   if (lineaAlternativas_(r)) lineas.push(lineaAlternativas_(r));
   if (!a.ordenesConVos) {
     lineas.push('', '📝 ' + (String(a.descripcion || '').trim().slice(0, 500) || 'sin descripción'));

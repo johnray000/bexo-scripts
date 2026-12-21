@@ -100,10 +100,13 @@ LINK_EN_CURSO = None   # el link de la orden en curso (lo pone recorrido): boton
 def avisar(titulo, texto, prioridad=3, ntfy=True, botones=False):
     """Notificación de Termux y, si ~/.bexo-ntfy está, también a la app ntfy (ver bexo_ntfy.py).
     botones=True: con "🔁 Rearmar" y "✅ FIN" (bexo_ntfy.botones_orden) si hay una orden en curso."""
+    # 21/12: con ntfy configurado va SOLO a ntfy (una notificación por recorrido, ver bexo_ntfy.SECUENCIA);
+    # la de Termux queda para cuando no hay ntfy o para lo que no va a ntfy (grabación)
+    if ntfy and bexo_ntfy.publicar(titulo, texto, prioridad,
+                                   acciones=bexo_ntfy.botones_orden(LINK_EN_CURSO) if botones else ()):
+        return
     subprocess.run(['termux-notification', '--id', 'binance-orden', '--title', titulo, '--content', texto],
                    check=False)
-    if ntfy:
-        bexo_ntfy.publicar(titulo, texto, prioridad, acciones=bexo_ntfy.botones_orden(LINK_EN_CURSO) if botones else ())
 
 
 # ---------- 1. El anuncio ----------
@@ -115,6 +118,22 @@ def leer_link(link):
         raise Frenado('El link no trae el número de anuncio (code=...)')
     alts = [x for x in (q.get('alt') or [''])[0].split(',') if x.isdigit() and x != ad]   # reservas (Apps Script)
     return ad, float((q.get('monto') or ['0'])[0] or 0), (q.get('pago') or [''])[0], alts
+
+
+def de_confianza(link):
+    """21/12: los anuncios de traders con órdenes con vos (conf=adNo,… del Apps Script): no se frenan por su
+    descripción, john les sigue confiando."""
+    q = urllib.parse.parse_qs(urllib.parse.urlparse(link.strip()).query)
+    return {x for x in (q.get('conf') or [''])[0].split(',') if x.isdigit()}
+
+
+def secuencia_de(link):
+    """El id de la notificación de este recorrido: seq= del Apps Script, o mov=, o el anuncio."""
+    q = urllib.parse.parse_qs(urllib.parse.urlparse(link.strip()).query)
+    seq = (q.get('seq') or [''])[0]
+    if seq:
+        return seq
+    return bexo_ntfy.secuencia((q.get('mov') or [''])[0] or (q.get('code') or q.get('advNo') or [''])[0])
 
 
 def buscar(o, claves):
@@ -859,7 +878,7 @@ def llegar_a_la_orden(candidatos, metodo, monto):
 
 # ---------- 5. Completar la orden (sin colocarla) ----------
 
-def completar_orden(ns, apodo, metodo, monto):
+def completar_orden(ns, apodo, metodo, monto, confianza=False):
     """Pantalla "Vender USDT" (grabación 05): deja el monto en VES y revisa que el método sea el tuyo.
     Solo toca "En VES", el campo y, si monto y método están bien, la casilla de términos. La fila del método NO se
     toca (la lista de tus métodos no está grabada): si no es el tuyo, avisa. "Realizar Orden" queda para vos."""
@@ -868,7 +887,7 @@ def completar_orden(ns, apodo, metodo, monto):
     # 21/12: última revisión, con lo que muestra la app abajo de "Info. del anunciante" (no se toca nada más)
     info = [n for n in ns if norm(n.t).startswith('info del anunciante') or norm(n.t).startswith('requisitos del anunciante')]
     texto = ' '.join(n.t for n in ns if info and n.y > info[0].y)
-    motivo = motivo_descarte(texto)
+    motivo = '' if confianza else motivo_descarte(texto)   # de confianza: john le sigue confiando (21/12)
     if motivo:
         frenar('%s dice "%s" en su anuncio: no la armé. Volvé atrás (no toques Realizar Orden) y tocá Rearmar'
                % (apodo, motivo), 'titulares', ns)
@@ -929,10 +948,11 @@ def tildar_casilla(ns):
     return ok
 
 
-def armar_candidatos(ad, alts, monto, pago):
+def armar_candidatos(ad, alts, monto, pago, confianza=()):
     """El anuncio de la pre-orden y sus reservas, cada uno revisado contra Binance (desde el teléfono): solo quedan
     los que siguen existiendo, aceptan el monto y el método. Devuelve (candidatos, método, principal): principal es
-    el anuncio de la pre-orden tal como lo eligió el Apps Script (apodo y precio; precio None si ya no existe)."""
+    el anuncio de la pre-orden tal como lo eligió el Apps Script (apodo y precio; precio None si ya no existe).
+    confianza: los adNo de traders con órdenes con vos (de_confianza): esos no se descartan por su descripción."""
     candidatos, metodo, problemas = [], None, []
     principal = {'apodo': 'el anuncio %s' % ad, 'precio': None}
     for i, adno in enumerate([ad] + alts):
@@ -948,7 +968,7 @@ def armar_candidatos(ad, alts, monto, pago):
             continue
         if i == 0:
             principal = {'apodo': d['apodo'], 'precio': d['precio']}
-        motivo = motivo_descarte(d.get('descripcion', ''))
+        motivo = '' if adno in confianza else motivo_descarte(d.get('descripcion', ''))
         if motivo:   # 21/12: "SOLO TITULARES" que el Apps Script no vio (descripción vacía en el VPS)
             problemas.append('%s (%s): su anuncio dice "%s"' % (quien, d['apodo'], motivo))
             continue
@@ -962,7 +982,8 @@ def armar_candidatos(ad, alts, monto, pago):
                                                                      fmt_monto(d['min']), fmt_monto(d['max'])))
             continue
         metodo = metodo or m
-        candidatos.append({'adNo': adno, 'apodo': d['apodo'], 'precio': d['precio'], 'reserva': i > 0})
+        candidatos.append({'adNo': adno, 'apodo': d['apodo'], 'precio': d['precio'], 'reserva': i > 0,
+                           'confianza': adno in confianza})
         paso('%s %s: %s, precio %s, límites %s-%s, %s' % (quien, adno, d['apodo'], d['precio'], fmt_monto(d['min']),
                                                          fmt_monto(d['max']), m['nombre']))
     for p in problemas:
@@ -976,7 +997,8 @@ def resumen(principal, elegido, monto, metodo, faltan, base):
     """El mensaje final y si hay que avisar (⚠️): se usó una reserva con un precio más de AVISO_RESERVA peor que el
     anuncio de la pre-orden, o no se pudo saber su precio."""
     precio = elegido.get('precio_orden') or elegido['precio']   # el de la orden manda (puede haber cambiado)
-    texto = '%s · %s Bs · %s · precio %s.' % (elegido['apodo'], fmt_monto(monto), metodo['nombre'], precio)
+    texto = '%s%s · %s Bs · %s · precio %s.' % ('⭐ ' if elegido.get('confianza') else '', elegido['apodo'],
+                                               fmt_monto(monto), metodo['nombre'], precio)
     alerta = False
     if not elegido['reserva'] and principal['precio']:
         dif = (principal['precio'] - precio) / principal['precio']
@@ -1019,19 +1041,21 @@ def recorrido(link):
     global EN_ORDEN, ELEGIDO, LINK_EN_CURSO
     LINK_EN_CURSO = link
     EN_ORDEN, ELEGIDO = False, None
+    bexo_ntfy.SECUENCIA = secuencia_de(link)   # todos los avisos de este recorrido en UNA notificación
     ad, monto, pago, alts = leer_link(link)
     if not monto:
         raise Frenado('El link no trae el monto: subí el Apps Script nuevo y buscá el anuncio de nuevo')
-    candidatos, metodo, principal = armar_candidatos(ad, alts, monto, pago)
+    candidatos, metodo, principal = armar_candidatos(ad, alts, monto, pago, de_confianza(link))
     if not conectar():
         raise Frenado('No hay ADB. Tocá RECONECTAR en la notificación de ADB y probá de nuevo')
     if bloqueado():
         raise Frenado('El teléfono está bloqueado: desbloquealo y probá de nuevo')
     paquete_binance()
     avisar('Binance: armando la orden…', '%s · %s Bs · %s. No toques la pantalla' %
-           (' / '.join(c['apodo'] for c in candidatos), fmt_monto(monto), metodo['nombre']))
+           (' / '.join(('⭐ ' if c.get('confianza') else '') + c['apodo'] for c in candidatos), fmt_monto(monto),
+            metodo['nombre']), 2)
     ns = llegar_a_la_orden(candidatos, metodo, monto)
-    monto_ok, metodo_ok, casilla_ok = completar_orden(ns, ELEGIDO['apodo'], metodo, monto)
+    monto_ok, metodo_ok, casilla_ok = completar_orden(ns, ELEGIDO['apodo'], metodo, monto, ELEGIDO.get('confianza'))
     base = guardar('listo')
     faltan = [x for x, ok in (('el monto', monto_ok), ('el método', metodo_ok), ('la casilla', casilla_ok)) if not ok]
     texto, alerta = resumen(principal, ELEGIDO, monto, metodo, faltan, base)
