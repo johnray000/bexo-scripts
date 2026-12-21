@@ -1,0 +1,70 @@
+// Prueba sin Google el cruce de los movimientos de Mercantil con remesas y P2P (27_CotejoMercantil.gs), con datos
+// inventados.   node pruebas/probar_cotejo_mercantil_appscript.js   (desde la raíz del repo)
+const fs = require('fs'), vm = require('vm');
+let bien = 0, n = 0;
+function ver(nombre, ok, detalle) { n++; bien += ok ? 1 : 0; console.log((ok ? 'BIEN ' : 'MAL  ') + nombre + (detalle ? ' · ' + detalle : '')); }
+
+const ctx = { console, Logger: { log: () => {} }, Session: { getScriptTimeZone: () => 'America/Montevideo' },
+  Utilities: { formatDate: (f) => String(f.getDate()).padStart(2, '0') + '/' + String(f.getMonth() + 1).padStart(2, '0') + ' ' +
+                                   String(f.getHours()).padStart(2, '0') + ':' + String(f.getMinutes()).padStart(2, '0') },
+  logError_: (a, b) => console.log('logError_', a, b) };
+vm.createContext(ctx);
+for (const f of ['20_DashboardP2P', '24_RemesasBrujula', '21_Ntfy', '27_CotejoMercantil'])
+  vm.runInContext(fs.readFileSync('apps-script/' + f + '.gs', 'utf8'), ctx);
+const F = vm.runInContext('Date', ctx);
+const d = (dia, h, m) => new F(2026, 11, dia, h, m || 0);
+const mov = (f, monto, desc, ref, conHora) => ({ f, monto, desc: desc || '', ref: ref || '', cuenta: '*1111', conHora: conHora !== false });
+
+const ordenes = [
+  { ex: 'Binance', f: d(18, 10), tipo: 'Venta', cripto: 'USDT', cant: 100, mon: 'VES', monto: 52000, estado: 'Completada', contra: 'Pedro' },
+  { ex: 'Binance', f: d(18, 15), tipo: 'Compra', cripto: 'USDT', cant: 50, mon: 'VES', monto: 25500, estado: 'Completada', contra: 'Ana' },
+  { ex: 'Binance', f: d(19, 9), tipo: 'Venta', cripto: 'USDT', cant: 20, mon: 'VES', monto: 10400, estado: 'Cancelada' },
+  { ex: 'Binance', f: d(19, 11), tipo: 'Venta', cripto: 'USDT', cant: 30, mon: 'ARS', monto: 52000, estado: 'Completada' }
+];
+const tasas = [{ f: d(1, 0), neta: 0.5 }, { f: d(19, 0), neta: 0.6 }];
+const clientes = [
+  { id: 'MOV-1', f: d(18, 11), ars: 20000, nombre: 'Carla', fila: 5 },     // pagada desde el teléfono, ref 000123456
+  { id: 'MOV-2', f: d(19, 12), ars: 10000, nombre: 'Luis', fila: 6 },      // a mano: 10000 × 0,6 = 6000 Bs (6100 da +1,7%)
+  { id: 'MOV-3', f: d(19, 13), ars: 30000, nombre: 'Rita', fila: 7 }       // pagada por venta P2P: no pasa por Mercantil
+];
+const pagados = [{ mov: 'MOV-1', ref: '000123456' }];
+const movs = [
+  mov(d(18, 10, 20), 52000, 'Transferencia recibida'),                  // venta P2P
+  mov(d(18, 11, 30), -10000, 'Pago móvil', '123456'),                   // remesa Carla (ref recortada)
+  mov(d(18, 15, 10), -25500, 'Pago móvil'),                             // compra P2P
+  mov(d(19, 12), -6100, 'Pago móvil', '', false),                       // remesa Luis por monto (sin hora)
+  mov(d(19, 14), -35, 'Comisión pago móvil'),
+  mov(d(19, 16), -15000, 'Pago móvil'),                                 // nadie: sin explicar
+  mov(d(20, 9), 10400, 'Transferencia recibida')                        // la venta de 10400 está cancelada: sin explicar
+];
+
+const r = ctx.cotejarMercantil_(movs, pagados, { '*1111': 80000 }, { ordenes, tasas, clientes, sinEscribir: true });
+const que = movs.map(m => m.que);
+ver('venta P2P', que[0] === 'Venta P2P', movs[0].detalle);
+ver('remesa por referencia del teléfono (recortada)', que[1] === 'Remesa' && /Carla/.test(movs[1].detalle), movs[1].detalle);
+ver('compra P2P', que[2] === 'Compra P2P', movs[2].detalle);
+ver('remesa probable por monto, sin hora', que[3] === 'Remesa (probable)' && /Luis/.test(movs[3].detalle), movs[3].detalle);
+ver('comisión', que[4] === 'Comisión');
+ver('salida sin explicar', que[5] === 'Sin explicar');
+ver('una orden cancelada no explica nada', que[6] === 'Sin explicar');
+ver('entró', r.entro === 62400, r.entro);
+ver('salió', r.salio === 56635, r.salio);
+ver('remesas', r.salidas.remesas === 10000 && r.salidas.remesasProbables === 6100, JSON.stringify(r.salidas));
+ver('compras', r.salidas.comprasP2P === 25500);
+ver('sin explicar', r.nSinExplicar === 2 && r.salidas.sinExplicar === 15000 && r.sinExplicar[0].monto === 10400, JSON.stringify(r.sinExplicar));
+ver('entradas', r.entradas.ventasP2P === 52000 && r.entradas.otras === 10400, JSON.stringify(r.entradas));
+ver('período', r.desde === '18/12' || r.desde.indexOf('18/12') === 0, r.desde + ' a ' + r.hasta);
+
+// Una orden no se usa dos veces
+const dos = [mov(d(18, 10, 5), 52000, 'Transf'), mov(d(18, 10, 40), 52000, 'Transf')];
+ctx.cotejarMercantil_(dos, [], {}, { ordenes, tasas, clientes, sinEscribir: true });
+ver('la misma orden no explica dos movimientos', dos[0].que === 'Venta P2P' && dos[1].que === 'Sin explicar', dos.map(m => m.que).join(', '));
+
+// Un movimiento como llega del teléfono
+const m = ctx.cotejoMov_({ f: '19/12/2026 08:05', monto: '-1500.5', desc: 'x', ref: '99', cuenta: '*2222' });
+ver('lee la fecha con hora', m.f.getDate() === 19 && m.f.getHours() === 8 && m.conHora && m.monto === -1500.5);
+const s = ctx.cotejoMov_({ f: '19/12/2026', monto: 10 });
+ver('sin hora queda al mediodía y marcado', s.f.getHours() === 12 && !s.conHora);
+
+console.log('\n' + bien + ' de ' + n + ' bien');
+process.exit(bien === n ? 0 : 1);

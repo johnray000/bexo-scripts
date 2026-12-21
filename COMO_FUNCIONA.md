@@ -199,6 +199,17 @@ cartel, reintenta y si sigue se frena. Ante la duda se frena y guarda la pantall
 (`mercantil_transf_*.xml`). Desde la tarjeta: **🏦 Transf Mercantil** (en un reparto, 🏦 Transf N): el teléfono pide los datos a la planilla
 (cuenta, cédula, titular de la Agenda) y corre este recorrido. Simulación: `python3 pruebas/simular_mercantil_transferencia.py`.
 
+## 6a2. Cotejar Mercantil con las remesas
+
+Botón **"Cotejar Mercantil"** en la Brújula (o "🔁 Cotejar de nuevo" en su aviso de ntfy): el teléfono
+(`escuchar_ntfy.py` → `mercantil_movimientos.py`) entra a Mercantil con tu huella, lee los movimientos de los últimos
+7 días de cada cuenta y los manda a la planilla. `27_CotejoMercantil.gs` los anota en la hoja "Movs Mercantil" y
+explica cada uno: remesa (por la referencia de los pagos hechos desde el teléfono, o por monto = pesos × tasa neta),
+venta o compra P2P en VES (monto exacto), comisión o entre tus cuentas. Lo que queda "Sin explicar" es lo que hay que
+mirar a mano. El resumen aparece en la Brújula y en ntfy. A mano: `python ~/bexo-scripts/mercantil_movimientos.py --probar`
+(lee y muestra, sin mandar). Pruebas: `node pruebas/probar_cotejo_mercantil_appscript.js` y
+`python3 pruebas/probar_mercantil_movimientos.py`.
+
 ## 6b. Herramientas sueltas
 
 - `python ~/bexo-scripts/telefono/reenviar_tarjeta.py`: vuelve a mandar la tarjeta del último comprobante en ARS sin

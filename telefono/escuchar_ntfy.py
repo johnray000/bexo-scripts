@@ -4,13 +4,15 @@ de Termux (con termux-wake-lock para que Android no lo duerma):
 
   python ~/bexo-scripts/telefono/escuchar_ntfy.py
 
-Entiende tres comandos:
+Entiende estos comandos:
 - el link de un anuncio de Binance (lo manda el botón "Armar en Binance" de la pre-orden en ntfy, apps-script/21_Ntfy.gs)
   → binance_orden.py arma la orden en la app (nunca la coloca);
 - "mercantil <id>" (botones "📲 PM Mercantil" y "🏦 Transf Mercantil" de la tarjeta) → le pide al Apps Script los datos de ese
   comprobante (con WEBAPP_URL y ORDENES_TOKEN de ~/.subir-ordenes.env; por ntfy no viaja ningún dato del cliente) y
   corre mercantil_pago.py (Pago Móvil) o mercantil_transferencia.py (cuenta), que llegan hasta tu huella. Un comprobante ya pagado no se vuelve a pagar;
 - "subir-ordenes" (lo manda el botón "Actualizar ahora" de la Brújula P2P) → telefono/subir.sh sube ya las órdenes.
+- "cotejar-mercantil" (botón "Cotejar Mercantil" de la Brújula, o "🔁 Cotejar de nuevo" de su aviso) →
+  mercantil_movimientos.py lee los movimientos de Mercantil (con tu huella) y los coteja con remesas y P2P.
 - "anuncios-bybit" (lo manda el VPS cada 10 min) → bybit_ordenes.py --anuncios: el estado de tus anuncios de Bybit,
   para que "Qué anuncio mover ahora" no muestre uno que ya apagaste. Sin notificación.
 Comandos de hace más de MAX_EDAD_S se ignoran: una orden vieja ya no sirve. De a uno: mientras arma una orden, los
@@ -174,6 +176,25 @@ def correr_subir():
     print('%s subida terminada (código %d); detalle en ~/subir.log' % (hora(), r.returncode), flush=True)
 
 
+ULTIMO_COTEJO = [0]
+LOG_COTEJO = os.path.expanduser('~/mercantil_movimientos.log')
+
+
+def correr_cotejo(correr=subprocess.run):
+    """Lee los movimientos de Mercantil y los coteja (mercantil_movimientos.py). Como mucho uno cada 5 min."""
+    if time.time() - ULTIMO_COTEJO[0] < 300:
+        print('%s cotejar-mercantil: ya lo corrí hace menos de 5 min' % hora(), flush=True)
+        return 'repetido'
+    ULTIMO_COTEJO[0] = time.time()
+    print('%s cotejo Mercantil (leo los movimientos)' % hora(), flush=True)
+    with open(LOG_COTEJO, 'a') as log:
+        log.write(time.strftime('--- %d/%m %H:%M (ntfy)\n'))
+        log.flush()
+        r = correr([sys.executable, os.path.join(RAIZ, 'mercantil_movimientos.py')], stdout=log, stderr=subprocess.STDOUT)
+    print('%s cotejo terminado (código %d); detalle en %s' % (hora(), r.returncode, LOG_COTEJO), flush=True)
+    return 'cotejo'
+
+
 ULTIMOS_ANUNCIOS = [0]
 
 
@@ -206,6 +227,9 @@ def procesar(ev, ahora=None):
     if texto == 'anuncios-bybit':          # el VPS cada 10 min (vps/dashboard_p2p.py)
         correr_anuncios()
         return 'anuncios'
+    if texto == 'cotejar-mercantil':       # botón "Cotejar Mercantil" de la Brújula (vps/dashboard_p2p.py)
+        correr_cotejo()
+        return 'cotejo'
     if texto == 'subir-ordenes':           # botón "Actualizar ahora" de la Brújula P2P (vps/dashboard_p2p.py)
         correr_subir()
         return 'subir'

@@ -237,6 +237,10 @@ table.mg tr.mer b{color:var(--warn)}
 .col.alto i{background:var(--h3)}.col.mx i{background:#7ee29b}
 .col .p{font-size:11px;color:var(--mut);margin-bottom:3px;font-variant-numeric:tabular-nums}.col.mx .p,.col.alto .p{color:var(--tx)}
 .col .l{font-size:11px;color:var(--mut);margin-top:5px;white-space:nowrap}.col.mx .l{color:var(--ok);font-weight:700}
+.cot-pie{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:12px}
+.cot-sin{margin-top:10px}.cot-sin summary{cursor:pointer;font-size:13px}
+.cot-fila{display:grid;grid-template-columns:auto auto minmax(0,1fr);gap:4px 12px;font-size:12.5px;padding:5px 0;border-bottom:1px solid var(--bd,#222a35)}
+.cot-fila .m{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}.cot-fila .d{color:var(--mut);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .cli-kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin-bottom:12px}
 .cli-kpis div{background:#0f141b;border-radius:8px;padding:9px 11px}
 .cli-kpis b{display:block;font-size:19px;font-weight:650}.cli-kpis span{font-size:11.5px;color:var(--mut)}
@@ -440,6 +444,15 @@ table.mg tr.mer b{color:var(--warn)}
       <table><thead><tr><th>Cuenta</th><th class="n">Usado</th><th class="n">%</th></tr></thead><tbody id="cupo"></tbody></table>
       <div class="note" style="margin-top:8px" id="cupoNota"></div>
     </div>
+  </div>
+
+  <div class="card" id="cotCard" style="margin-bottom:14px">
+    <h2>Mercantil: ¿cuadra con las remesas? <span id="cotCuando"></span></h2>
+    <div class="cli-kpis" id="cotKpis"></div>
+    <div id="cotSalidas" class="note"></div>
+    <div id="cotSin"></div>
+    <div class="cot-pie"><button class="chip" id="btnCot" type="button">Cotejar Mercantil</button>
+      <span class="note" id="cotNota">El teléfono abre Mercantil, ponés tu huella y lee los movimientos de los últimos 7 días.</span></div>
   </div>
 
   <div class="card" id="cliCard" style="margin-bottom:14px">
@@ -874,6 +887,35 @@ table.mg tr.mer b{color:var(--warn)}
     b.onclick = function () { MAPA_K = b.getAttribute('data-k'); try { localStorage.setItem('brujulaMapa', MAPA_K); } catch (e) {} pintarMapa(); };
   });
 
+  // ---------- Mercantil vs remesas (27_CotejoMercantil.gs): lo último que leyó el teléfono ----------
+  function renderCotejo(r) {
+    if (!r) {
+      $('cotCuando').textContent = 'todavía no se corrió';
+      $('cotKpis').innerHTML = ''; $('cotSalidas').innerHTML = ''; $('cotSin').innerHTML = '';
+      return;
+    }
+    var s = r.salidas || {}, e = r.entradas || {}, rem = (s.remesas || 0) + (s.remesasProbables || 0);
+    $('cotCuando').textContent = 'del ' + r.desde + ' al ' + r.hasta + ' · leído ' + r.hora;
+    $('cotKpis').innerHTML = '<div><b>' + n(r.entro) + '</b><span>Bs que entraron</span></div>' +
+      '<div><b>' + n(rem) + '</b><span>Bs en remesas (' + r.nRemesas + ')</span></div>' +
+      '<div><b>' + n(s.comprasP2P) + '</b><span>Bs en compras P2P</span></div>' +
+      '<div><b class="' + (r.nSinExplicar ? 'warn' : 'ok') + '">' + (r.nSinExplicar ? n(s.sinExplicar) : '✓') + '</b><span>' +
+      (r.nSinExplicar ? 'Bs que salieron sin explicar' : 'todo explicado') + '</span></div>';
+    var partes = ['Entró: ventas P2P ' + n(e.ventasP2P) + (e.otras ? ', otras ' + n(e.otras) : '') + '.',
+                  'Salió ' + n(r.salio) + ': remesas ' + n(rem) + (s.remesasProbables ? ' (' + n(s.remesasProbables) + ' por monto, sin referencia)' : '') +
+                  ', compras P2P ' + n(s.comprasP2P) + (s.comisiones ? ', comisiones ' + n(s.comisiones) : '') +
+                  (s.propias ? ', entre tus cuentas ' + n(s.propias) : '') + '.'];
+    var saldos = Object.keys(r.saldos || {});
+    if (saldos.length) partes.push('Saldo al leer: ' + saldos.map(function (k) { return esc(k) + ' ' + n(r.saldos[k]); }).join(' · ') + '.');
+    $('cotSalidas').innerHTML = partes.join(' ');
+    $('cotSin').innerHTML = r.nSinExplicar ? '<details class="cot-sin"' + (r.nSinExplicar <= 5 ? ' open' : '') + '><summary><b>' + r.nSinExplicar +
+      ' movimientos sin explicar</b>' + (r.nSinExplicar > 15 ? ' (los 15 más nuevos; todos en la hoja "Movs Mercantil")' : '') + '</summary>' +
+      r.sinExplicar.map(function (m) {
+        return '<div class="cot-fila"><span>' + esc(m.f) + '</span><span class="m ' + (m.monto < 0 ? 'bad' : 'ok') + '">' + n(m.monto, 2) +
+          '</span><span class="d">' + esc(m.desc) + ' · ' + esc(m.cuenta) + '</span></div>';
+      }).join('') + '</details>' : '';
+  }
+
   function render(d) {
     var c = d.ciclo, p = d.punta || {};
     if (!c) {
@@ -886,6 +928,7 @@ table.mg tr.mer b{color:var(--warn)}
     renderOkxNeto(d.okxNeto);
     renderOkxCom(d.okxComerciante);
     pintarPuntas(d);
+    renderCotejo(d.cotejoMercantil);
     $('ganUSD').innerHTML = '$' + n(c.gananciaUSD) + '<small>USD</small>';
     $('ganNota').textContent = '≈ ' + n(c.gananciaUYU) + ' UYU · desde ' + c.desde + ' (' + c.dias + ' días)';
     $('porDia').textContent = c.diasTrabajados
@@ -1157,6 +1200,13 @@ table.mg tr.mer b{color:var(--warn)}
       .catch(function () { $('liveTxt').textContent = 'No pude leer los datos'; $('live').className = 'live err'; });
   }
   $('btnAct').onclick = function () { $('liveTxt').textContent = 'Actualizando…'; cargar('actualizar'); };
+  $('btnCot').onclick = function () {
+    $('cotNota').textContent = 'Avisando al teléfono…';
+    fetch('cotejar-mercantil', { cache: 'no-store' }).then(function (r) { return r.json(); }).then(function (x) {
+      $('cotNota').textContent = x.ok ? 'Listo: poné tu huella en Mercantil. Cuando termine te llega el resumen a ntfy y se ve acá.'
+        : (x.error || 'No pude avisarle al teléfono');
+    }).catch(function () { $('cotNota').textContent = 'No pude avisarle al teléfono'; });
+  };
   cargar();
   setInterval(cargar, 60000);
 })();
