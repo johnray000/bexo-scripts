@@ -3,8 +3,8 @@
 
 Solo LEE: no toca Tpago, Transferencias ni nada que mueva plata. Lo único que hacés vos es poner la huella.
 
-  python ~/bexo-scripts/mercantil_movimientos.py              # lee 7 días, manda a la planilla y avisa el resumen
-  python ~/bexo-scripts/mercantil_movimientos.py --dias 15
+  python ~/bexo-scripts/mercantil_movimientos.py              # lee lo nuevo, manda a la planilla y avisa
+  python ~/bexo-scripts/mercantil_movimientos.py --dias 15    # relee 15 días (no duplica)
   python ~/bexo-scripts/mercantil_movimientos.py --probar     # lee y muestra, sin mandar nada
 
 Normalmente no se corre a mano: lo lanza el botón "Cotejar Mercantil" de la Brújula (o "🔁 Cotejar de nuevo" de su
@@ -13,13 +13,17 @@ aviso en ntfy), que manda "cotejar-mercantil" al tema de comandos que escucha te
 Qué hace:
   1. Entra a Mercantil con tu huella (entrar() de mercantil_pago.py) y lee el saldo de cada Cuenta Corriente.
   2. Abre cada cuenta ("Detalle de tu cuenta", grabación del 21/12) y va bajando por sus movimientos: descripción,
-     fecha y monto (+ entra, − sale), hasta pasar los días pedidos. La lista no trae hora ni referencia (están en el
+     fecha y monto (+ entra, − sale), hasta donde llegó la última vez. La lista no trae hora ni referencia (están en el
      detalle de cada uno, que no se abre: serían varios segundos por movimiento).
   3. Manda todo a la planilla (doPost {movsMercantil}, 27_CotejoMercantil.gs) junto con ~/.mercantil_pagados (los
      pagos hechos desde el teléfono: comprobante, día y monto). La planilla explica cada movimiento y devuelve el resumen.
      Lee las dos cuentas: lo que pasa de una a la otra (recargar la de las transferencias) se empareja y no cuenta
      como entrada ni salida.
   4. Avisa en ntfy, en una sola notificación: entró, salió en remesas, en compras P2P y lo que no se explica.
+Hasta dónde lee: la primera vez, 7 días. Después, hasta el día del último movimiento anotado de cada cuenta, que queda
+marcado en ~/.mercantil_ultimo.json. Ese día se relee entero porque el banco puede sumarle movimientos; la planilla no
+duplica. La marca avanza recién cuando la planilla confirmó que los guardó.
+El resumen es siempre de los últimos 7 días (o desde lo más viejo que se leyó recién), con lo ya anotado.
 Siempre deja una copia en Descargas/mercantil_movimientos.csv (tiene tus montos: no va al repo).
 """
 import argparse
@@ -38,6 +42,8 @@ import mercantil_pago as mp  # noqa: E402
 DESCARGAS = os.path.expanduser('~/storage/downloads')
 CSV = os.path.join(DESCARGAS, 'mercantil_movimientos.csv')
 ENV = os.path.expanduser('~/.subir-ordenes.env')
+MARCA = os.path.expanduser('~/.mercantil_ultimo.json')
+DIAS = 7                    # la primera lectura y el período del resumen
 MAX_PANTALLAS = 150         # por cuenta: si después de bajar tanto no llegó a la fecha, corta y avisa
 FECHA = re.compile(r'^(\d{2})/(\d{2})/(\d{4})$')
 MONTO = re.compile(r'^(-)?\s*(\d{1,3}(?:\.\d{3})*,\d{2})$')
@@ -101,7 +107,8 @@ def enganchar(todas, nuevas):
             opciones.append((abs(corridas[0] - SALTO), p, corridas[0]))
     if not opciones:
         return None
-    _, p, corrida = min(opciones)
+    # La pantalla quedó igual (final de la lista): no se movió, aunque los repetidos también calcen corridos.
+    _, p, corrida = next((o for o in opciones if abs(o[2]) <= 5), None) or min(opciones)
     for f in todas:
         f['y'] -= corrida
     for i, f in enumerate(nuevas):
@@ -139,7 +146,8 @@ def resumen_txt(r):
     def bs(v):
         return '{:,.0f}'.format(v or 0).replace(',', '.')
     s = r.get('salidas') or {}
-    lineas = ['Del %s al %s · %d movimientos' % (r.get('desde', '?'), r.get('hasta', '?'), r.get('movimientos', 0)),
+    lineas = ['Del %s al %s · %d movimientos (%d nuevos)' % (r.get('desde', '?'), r.get('hasta', '?'), r.get('movimientos', 0),
+                                                            r.get('nuevos', 0)),
               'Entró Bs %s (ventas P2P %s, otras %s)' % (bs(r.get('entro')), bs((r.get('entradas') or {}).get('ventasP2P')),
                                                        bs((r.get('entradas') or {}).get('otras'))),
               'Salió Bs %s:' % bs(r.get('salio')),
@@ -156,6 +164,29 @@ def resumen_txt(r):
     lineas.append('Sin explicar: %d (salieron Bs %s, entraron Bs %s). Detalle en la Brújula y en la hoja "Movs Mercantil".'
                   % (n, bs(s.get('sinExplicar')), bs((r.get('entradas') or {}).get('otras'))) if n else 'Todo explicado ✅')
     return '\n'.join(lineas)
+
+
+# ---------- hasta dónde llegó la última vez ----------
+def leer_marca(ruta=None):
+    """{'*1111': fecha del último movimiento anotado}. Vacío si es la primera vez o el archivo está roto."""
+    try:
+        with open(ruta or MARCA) as fh:
+            return {c: datetime.strptime(f, '%d/%m/%Y') for c, f in json.load(fh).items()}
+    except (OSError, ValueError, AttributeError, TypeError):
+        return {}
+
+
+def guardar_marca(filas, cortadas=(), ruta=None):
+    """Después de que la planilla guardó. Una cuenta sin movimientos nuevos conserva su marca; una lectura cortada no
+    la mueve (quedaría un hueco sin leer)."""
+    marca = leer_marca(ruta)
+    for f in filas:
+        if f['cuenta'] not in cortadas:
+            marca[f['cuenta']] = max(f['f'], marca.get(f['cuenta'], f['f']))
+    tmp = (ruta or MARCA) + '.tmp'
+    with open(tmp, 'w') as fh:
+        json.dump({c: f.strftime('%d/%m/%Y') for c, f in marca.items()}, fh)
+    os.replace(tmp, ruta or MARCA)
 
 
 # ---------- el recorrido en el teléfono ----------
@@ -218,25 +249,28 @@ def volver_al_resumen():
     return ns
 
 
-def recorrer(dias):
-    """(movimientos, saldos, desde, avisos para el resumen)."""
-    desde = datetime.now().replace(hour=0, minute=0, second=0, microsecond=0) - timedelta(days=dias)
+def recorrer(dias=None):
+    """(movimientos, saldos, desde cuándo es el resumen, avisos, cuentas cortadas). Sin dias: hasta la marca."""
+    hoy = datetime.now().replace(hour=0, minute=0, second=0, microsecond=0)
+    marca = {} if dias else leer_marca()
+    inicio = hoy - timedelta(days=dias or DIAS)
     ns = mp.entrar()
-    mp.T.avisar('Mercantil: leyendo movimientos', 'Ya entré. No toques la pantalla: leo tus cuentas, los últimos %d días. '
-                'Puede tardar varios minutos.' % dias, 2)
+    mp.T.avisar('Mercantil: leyendo movimientos', 'Ya entré. No toques la pantalla: leo tus cuentas. Puede tardar varios minutos.', 2)
     saldos, ns = mp.leer_saldos(ns)
-    todas, avisos = [], []
+    todas, avisos, cortadas = [], [], []
+    desdes = {c: marca.get(c, inicio) for c in saldos}
     for i, c in enumerate(saldos):
         if i:
             _, ns = mp.leer_saldos(volver_al_resumen())
-        filas, estado = leer_cuenta(abrir_cuenta(ns, c), c, desde)
+        filas, estado = leer_cuenta(abrir_cuenta(ns, c), c, desdes[c])
         todas += filas
         if estado == 'fin':
             avisos.append('En la %s la app %s.' % (c, 'muestra movimientos recién desde el ' + filas[-1]['f'].strftime('%d/%m')
                                                   if filas else 'no muestra movimientos en esos días'))
         elif estado == 'corte':
+            cortadas.append(c)
             avisos.append('La %s tiene demasiados movimientos: leí hasta el %s.' % (c, filas[-1]['f'].strftime('%d/%m')))
-    return todas, saldos, desde, avisos
+    return todas, saldos, min([hoy - timedelta(days=DIAS)] + list(desdes.values())), avisos, cortadas
 
 
 def guardar_csv(filas):
@@ -289,14 +323,14 @@ def boton_de_nuevo():
 
 def main():
     p = argparse.ArgumentParser(description=__doc__.split('\n')[0])
-    p.add_argument('--dias', type=int, default=7, help='cuántos días para atrás (por defecto 7)')
+    p.add_argument('--dias', type=int, help='relee estos días (sin esto: hasta el último movimiento anotado)')
     p.add_argument('--probar', action='store_true', help='lee y muestra, sin mandar nada')
     a = p.parse_args()
     import bexo_ntfy
     bexo_ntfy.SECUENCIA = 'cotejo-mercantil'      # siempre la misma notificación
     mp.T = mp.Telefono()
     try:
-        filas, saldos, desde, avisos = recorrer(a.dias)
+        filas, saldos, desde, avisos, cortadas = recorrer(a.dias)
         guardar_csv(filas)
         for f in filas:
             print('%s %s %12.2f %s' % (f['f'].strftime('%d/%m'), f['cuenta'], f['monto'], f['desc'][:45]))
@@ -306,6 +340,7 @@ def main():
             print(texto)
             return
         r = mandar(filas, saldos, leer_pagados(), desde)
+        guardar_marca(filas, cortadas)
         texto = '\n'.join([resumen_txt(r)] + avisos)
         mp.T.avisar('Mercantil: cotejo listo ' + ('✅' if not r.get('nSinExplicar') else '🔎'), texto, 4, boton_de_nuevo())
         print(texto)
