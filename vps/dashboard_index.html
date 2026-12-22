@@ -251,6 +251,9 @@ table.mg tr.mer b{color:var(--warn)}
 .cot-l{display:flex;justify-content:space-between;gap:12px;font-size:13.5px;padding:7px 0;border-top:1px solid var(--line)}.cot-l b,.cot-l span:last-child{font-variant-numeric:tabular-nums;white-space:nowrap}
 .cot-dias{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:8px}.cot-dia{border:1px solid var(--line);border-radius:7px;background:transparent;color:var(--mut);font:inherit;font-size:12.5px;padding:4px 11px;cursor:pointer}
 .cot-dia.on{background:#1f2a3a;border-color:#3a4a62;color:var(--tx)}.cot-dia.raro{border-color:var(--warn)}
+.cot-barra{margin-bottom:14px}.cot-barra>.note b{color:var(--tx)}.cot-tira{display:flex;gap:2px;height:10px;border-radius:5px;overflow:hidden;margin:7px 0 8px}.cot-tira i{display:block;min-width:3px}
+.cot-ley{display:flex;flex-wrap:wrap;gap:4px 16px;font-size:12px;color:var(--mut)}.cot-ley span{white-space:nowrap}.cot-ley i{display:inline-block;width:8px;height:8px;border-radius:2px;margin-right:6px}.cot-ley b{color:var(--tx);font-weight:600;font-variant-numeric:tabular-nums}
+.cot-mas{margin-top:8px}
 .cot-t td,.cot-t th{white-space:nowrap;padding:7px 8px}.cot-t td.q{white-space:normal;width:99%}.cot-t tr:last-child td{border-bottom:0}
 .cot-tag{font-size:11.5px;border-radius:5px;padding:2px 7px;background:#1d2733;color:#a9c7ee}.cot-tag.rem{background:#33270c;color:#f3d48a}.cot-tag.com{background:#2a2140;color:#cdb8f5}.cot-tag.raro{background:#3a1613;color:#ffc9c4}.cot-tag.otro{background:#20262e;color:var(--mut)}
 .cot-dlg{width:min(440px,calc(100vw - 32px));border:2px solid #f0a23b;border-radius:14px;background:#1c232d;color:var(--tx);padding:22px;text-align:center;box-shadow:0 20px 60px #000}
@@ -1034,7 +1037,31 @@ table.mg tr.mer b{color:var(--warn)}
   // ---------- Mercantil vs remesas (27_CotejoMercantil.gs): lo último que leyó el teléfono ----------
   // 22/12, john: "no me dice nada esos totales". A la izquierda cuánto tenés y la cuenta del día; a la derecha cada
   // movimiento con quién fue y cuánto quedó. Los días se eligen arriba.
-  var COT = { r: null, dia: '' };
+  var COT = { r: null, dia: '', todos: false }, COT_FILAS = 10;
+  // La barra: de los Bs que hubo ese día, en qué se fueron y cuánto quedó. Con muchas remesas van las 4 más grandes (por
+  // cliente, y solo si se llegan a ver) y el resto junto.
+  function barraCotejo(h) {
+    var hubo = h.inicio == null ? h.salio : h.inicio + h.entro, partes = [], porCli = {};
+    if (!(hubo > 0) || !(h.salio > 0)) return '';
+    (h.lista || []).forEach(function (m) {
+      if (/^Remesa/.test(m.que) && m.quien) { var c = porCli[m.quien] = porCli[m.quien] || { t: m.quien, v: 0, n: 0 }; c.v -= m.monto; c.n++; }
+    });
+    var cli = Object.keys(porCli).map(function (k) { return porCli[k]; }).sort(function (a, b) { return b.v - a.v; });
+    var solos = cli.filter(function (c, i) { return i < 4 && c.v / hubo >= 0.04; });
+    if (cli.length - solos.length === 1) solos = cli;   // "otra remesa" sola no ahorra nada: va con su nombre
+    var AMB = ['#e3b341', '#c99a2e', '#a87f24', '#87661d', '#6d5318'];
+    solos.forEach(function (c, i) { partes.push({ t: c.t + (c.n > 1 ? ' (' + c.n + ')' : ''), v: c.v, c: AMB[i] }); });
+    var restoV = h.remesas - solos.reduce(function (s, c) { return s + c.v; }, 0), restoN = h.nRemesas - solos.reduce(function (s, c) { return s + c.n; }, 0);
+    if (restoN > 0 && restoV > 1) partes.push({ t: restoN + (solos.length ? ' remesas más' : restoN === 1 ? ' remesa' : ' remesas'), v: restoV, c: '#5c4a20' });
+    if (h.compras) partes.push({ t: 'Compras de USDT', v: h.compras, c: '#8957e5' });
+    if (h.comisiones) partes.push({ t: 'Comisiones', v: h.comisiones, c: '#6e7681' });
+    var raro = h.salio - h.remesas - h.compras - h.comisiones;
+    if (raro > 1) partes.push({ t: 'Sin reconocer', v: raro, c: '#f85149' });
+    if (h.inicio != null && h.fin > 0) partes.push({ t: 'Quedó', v: h.fin, c: '#3fb950' });
+    return '<div class="cot-barra"><div class="note">' + (h.inicio == null ? 'Salieron <b>' + n(hubo) + ' Bs</b>' : 'Tuviste <b>' + n(hubo) + ' Bs</b> para usar: ' + n(h.inicio) + ' del día anterior y ' + n(h.entro) + ' que entraron') + '</div>' +
+      '<div class="cot-tira" aria-hidden="true">' + partes.map(function (x) { return '<i style="flex:' + Math.max(1, Math.round(x.v)) + ' 0 0;background:' + x.c + '" title="' + esc(x.t) + ': ' + n(x.v) + '"></i>'; }).join('') + '</div>' +
+      '<div class="cot-ley">' + partes.map(function (x) { return '<span><i style="background:' + x.c + '"></i>' + esc(x.t) + ' <b>' + n(x.v) + '</b></span>'; }).join('') + '</div></div>';
+  }
   function renderCotejo(r) {
     COT.r = r;
     if (!r) {
@@ -1077,19 +1104,21 @@ table.mg tr.mer b{color:var(--warn)}
     var TAG = { 'Venta P2P': ['Venta', ''], 'Compra P2P': ['Compra', 'com'], 'Remesa': ['Remesa', 'rem'], 'Remesa (probable)': ['Remesa ≈', 'rem'], 'Cliente VES > ARS': ['VES > ARS', ''],
                 'Devolución': ['Devolución', 'otro'], 'Comisión': ['Comisión', 'otro'], 'Sin explicar': ['No reconozco', 'raro'] };
     var conSaldo = lista.some(function (m) { return m.quedo != null; });
+    var ver = COT.todos || lista.length <= COT_FILAS + 2 ? lista : lista.slice(0, COT_FILAS);
     var tabla = lista.length ? '<div class="tbl-wrap"><table class="cot-t"><thead><tr><th>Hora</th><th>Qué fue</th><th>Con quién</th><th class="n">Bs</th>' + (conSaldo ? '<th class="n sm">Te quedó</th>' : '') + '</tr></thead><tbody>' +
-      lista.map(function (m) {
+      ver.map(function (m) {
         var t = TAG[m.que] || [m.que, 'otro'];
         return '<tr><td class="note">' + (esc(m.hora) || '—') + '</td><td><span class="cot-tag ' + t[1] + '">' + esc(t[0]) + '</span></td><td class="q">' + esc(m.quien || m.detalle) + (m.extra ? ' <span class="note">· ' + esc(m.extra) + '</span>' : '') +
           '</td><td class="n ' + (m.monto < 0 ? 'bad' : 'ok') + '">' + signo(m.monto) + '</td>' + (conSaldo ? '<td class="n note sm">' + n(m.quedo) + '</td>' : '') + '</tr>';
-      }).join('') + '</tbody></table></div>' : '<div class="note">' + (h.lista ? 'Sin movimientos ese día.' : 'Volvé a leer Mercantil para ver los movimientos de este día uno por uno.') + '</div>';
+      }).join('') + '</tbody></table></div>' + (ver.length < lista.length ? '<button type="button" class="cot-b cot-mas" id="cotMas">Ver los ' + lista.length + ' movimientos</button>' : '') : '<div class="note">' + (h.lista ? 'Sin movimientos ese día.' : 'Volvé a leer Mercantil para ver los movimientos de este día uno por uno.') + '</div>';
     var falta = h.inicio == null ? '<div class="note" style="margin-top:8px">Este día no se leyó entero, por eso no hay saldo. Pedilo en <b>Otros días</b>.</div>' : '';
     $('cotCuerpo').innerHTML = '<div class="cot-2"><div>' + izq + '</div><div><div class="cot-dias">' + dias.map(function (x) {
       return '<button type="button" class="cot-dia' + (x === h ? ' on' : '') + (x.sinExplicar ? ' raro' : '') + '" aria-pressed="' + (x === h) + '" data-dia="' + esc(x.dia) + '">' + nombre(x.dia) + '</button>';
-    }).join('') + '</div>' + tabla + falta + '</div></div>';
+    }).join('') + '</div>' + barraCotejo(h) + tabla + falta + '</div></div>';
     $('cotCuerpo').querySelectorAll('.cot-dia').forEach(function (b) {
-      b.onclick = function () { COT.dia = b.getAttribute('data-dia') === dias[0].dia ? '' : b.getAttribute('data-dia'); renderCotejo(COT.r); };
+      b.onclick = function () { COT.dia = b.getAttribute('data-dia') === dias[0].dia ? '' : b.getAttribute('data-dia'); COT.todos = false; renderCotejo(COT.r); };
     });
+    if ($('cotMas')) $('cotMas').onclick = function () { COT.todos = true; renderCotejo(COT.r); };
     estadoCotejo();
   }
 
