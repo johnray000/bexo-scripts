@@ -15,7 +15,7 @@ Qué queda en el video, en orden (es lo que piden en las apelaciones):
 
 Solo mira y toca para navegar: no toca Transferir, Cargar ni nada que mueva plata.
 Deja el video en Descargas/prex_apelacion.mp4 (720 de ancho, liviano). Si hay ffmpeg, además deja
-Descargas/prex_apelacion_liviano.mp4 todavía más chico. Android corta cualquier grabación a los 3 minutos.
+Descargas/prex_apelacion_liviano.mp4 todavía más chico. Algunos Android cortan la grabación a los 3 minutos.
 """
 import argparse
 import os
@@ -42,18 +42,18 @@ def ver(segundos):
     time.sleep(segundos)
 
 
-def grabar(ancho, alto):
-    adb('shell', 'rm', '-f', VIDEO_TEL)
-    h = int(alto * 720 / ancho) // 16 * 16
-    args = ['adb', 'shell', 'screenrecord', '--bit-rate', '1200000', '--time-limit', '180']
-    proc = subprocess.Popen(args + ['--size', '720x%d' % h, VIDEO_TEL])
-    time.sleep(2)
-    if proc.poll() is not None:            # algunos teléfonos no aceptan el tamaño: tamaño original
-        proc = subprocess.Popen(args + [VIDEO_TEL])
+def grabar(ancho, alto, destino=VIDEO_TEL):
+    adb('shell', 'rm', '-f', destino)
+    tam = ['--size', '720x%d' % (int(alto * 720 / ancho) // 16 * 16)]
+    # Sin límite de tiempo si este Android lo acepta (0); si no, el máximo de siempre: 3 minutos.
+    # Y si no acepta el tamaño, tamaño original.
+    for limite, medida in (('0', tam), ('180', tam), ('0', []), ('180', [])):
+        proc = subprocess.Popen(['adb', 'shell', 'screenrecord', '--bit-rate', '1200000', '--time-limit', limite]
+                                + medida + [destino])
         time.sleep(2)
-    if proc.poll() is not None:
-        raise SystemExit('No pude empezar a grabar la pantalla')
-    return proc
+        if proc.poll() is None:
+            return proc
+    raise SystemExit('No pude empezar a grabar la pantalla')
 
 
 def cortar(proc):
@@ -63,6 +63,18 @@ def cortar(proc):
     except subprocess.TimeoutExpired:
         proc.kill()
     time.sleep(2)                          # que Android termine de escribir el archivo
+
+
+def achicar(video, liviano):
+    """Dice cuánto pesa el video y, si hay ffmpeg, deja otro más chico."""
+    if not os.path.exists(video):
+        return
+    print('Video: Descargas/%s (%.1f MB)' % (os.path.basename(video), os.path.getsize(video) / 1e6), flush=True)
+    if shutil.which('ffmpeg'):
+        subprocess.run(['ffmpeg', '-y', '-loglevel', 'error', '-i', video, '-r', '24', '-c:v', 'libx264',
+                        '-crf', '30', '-preset', 'veryfast', '-an', liviano], check=False)
+        if os.path.exists(liviano):
+            print('Más liviano: Descargas/%s (%.1f MB)' % (os.path.basename(liviano), os.path.getsize(liviano) / 1e6))
 
 
 def mostrar_cuenta(cuenta, ancho, alto):
@@ -174,13 +186,7 @@ def main():
         p.vibrar(300)
         time.sleep(0.6)
         p.vibrar(300)
-    if os.path.exists(VIDEO):
-        print('Video: Descargas/prex_apelacion.mp4 (%.1f MB)' % (os.path.getsize(VIDEO) / 1e6), flush=True)
-    if shutil.which('ffmpeg') and os.path.exists(VIDEO):
-        subprocess.run(['ffmpeg', '-y', '-loglevel', 'error', '-i', VIDEO, '-r', '24', '-c:v', 'libx264',
-                        '-crf', '30', '-preset', 'veryfast', '-an', LIVIANO], check=False)
-        if os.path.exists(LIVIANO):
-            print('Más liviano: Descargas/prex_apelacion_liviano.mp4 (%.1f MB)' % (os.path.getsize(LIVIANO) / 1e6))
+    achicar(VIDEO, LIVIANO)
     p.avisar('Video Prex ✅', 'Listo en Descargas: prex_apelacion.mp4')
 
 
