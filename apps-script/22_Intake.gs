@@ -36,7 +36,7 @@ function normIntake_(t) {
 // Reglas por intención. Se prueban todas: una tanda puede tener varias.
 var REGLAS_INTAKE = [
   ['saludo',        /\b(hola+|holi+|buen(as|os)|buen ?dias?|buen(a|o)s? (tardes?|noches?|dias?)|bns|que (tal|hay|mas)|como (estas|andas|vas|esta)|saludos|epale)\b/],
-  ['disponibilidad',/(habra|hay|tendra[s]?|tienes|tenes|tenias) (tiempo|chance|disponib\w*|cupo|para (enviar|mandar|pasar|cambiar|transferir))|estas (laburando|trabajando|activo|operando|enviando|mandando|disponible)|(puedo|podemos|podria|se puede|puedes) (mandar|enviar|hacer|cambiar|transferir)|hay posibilidad|hasta (que|q) hora|feriado|horita|por la hora|atendiendo|disponibilidad/],
+  ['disponibilidad',/(habra|hay|tendra[s]?|tienes|tenes|tenias) (tiempo|chance|disponib\w*|cupo|para (enviar|mandar|pasar|cambiar|transferir))|estas (laburando|trabajando|activo|operando|enviando|mandando|disponible)|(puedo|podemos|podria|se puede|puedes) (mandar|enviar|hacer|cambiar|transferir)|hacerme (una )?(transferencia|envio|pago movil)|para (hacer|una) (una )?transferencia|hay posibilidad|hasta (que|q) hora|feriado|horita|por la hora|atendiendo|disponibilidad/],
   ['tasa',          /\b(tasa|taza|tarifa|cambio de hoy|el cambio|cotizacion|remesa|a como (esta|tienes|tenes|la)|como (esta|tienes|tenes) (la|el) (tasa|cambio|dolar)|mismo valor)/],
   ['calculo',       /(cuant[oa]s?\b|(llegue|lleguen|llegar|llegaria|llegarian)\b|serian? \d|\bequivale|\bda \d|en (pesos|bolivares|bs|dolares)\?|tasa bcv|(a )?base de euro|tasa euro)/],
   ['monto',         /(\d+\s*(mil|k|lucas?)\b|\d[\d.,]{2,}\s*(pesos|bs|bsf|bolivares|\$|usd|dolares|ars|€)|\$\s*\d|\d\s*(\$|usd|dolares|dolar|dolres|€|euros?)|(mandar|enviar|pasar|transferir(te)?|depositar(te)?|cambiar|pasarte) \d|^\d{4,6}$)/],
@@ -141,6 +141,10 @@ function pedidoDeCalculo_(texto) {
   };
   // "¿cuánto es en pesos?" / "¿cuántos pesos?": el monto que dio son bolívares
   var enBs = /(cuanto|cuantos) (es |son |seria |serian |sería )?en pesos|cuantos pesos|cuanto (te )?(tengo|debo) (que |q )?(enviar|transferir|pasar|depositar)/.test(t);
+  // "una transferencia por 100.000 a mi cuenta de Banesco": sin moneda, si va a un banco venezolano son Bs
+  // (salvo que el cliente diga que te lo manda a vos: "te paso 50.000 para mi Banesco" son pesos)
+  var aBancoVe = /banesco|banco (de )?venezuela|\bbdv\b|\bbnc\b|mercantil|provincial|banplus|bancamiga|venezolano de credito|pago movil/.test(t) &&
+    !/\bte (mando|paso|transfiero|envio|deposito)\b|(mandar|pasar|transferir|enviar|depositar)te\b/.test(t);
   // "para que llegue(n) (allá) 15": número chico sin moneda = dólares (así lo usan tus clientes)
   if ((m = t.match(/(llegue|lleguen|llegar|llegaran|lleguen alla|llegue alla)\s+(alla\s+)?(\d{1,3})(?![\d.,]|\s*(mil|k|luca|bs|bolivares|pesos|ars))/))) {
     var ini = m.index + m[0].length - m[3].length;
@@ -169,7 +173,7 @@ function pedidoDeCalculo_(texto) {
         val *= 1000;                                               // "tengo q mandar 60" = 60 mil
       }
       if (val < 1000) continue;
-      p = { de: (enBs && !x[3]) ? 'VES' : 'ARS', monto: val };
+      p = { de: ((enBs || aBancoVe) && !x[3]) ? 'VES' : 'ARS', monto: val };
       break;
     }
   }
