@@ -303,10 +303,10 @@ function dashClientesBexo_(ahora, zona) {
 }
 
 /**
- * Ganancia estimada por día (en USDT) de las últimas 6 semanas, separada en arbitraje UYU, remesas y otros arbitrajes.
+ * Ganancia estimada por día (en USDT) de las últimas 6 semanas (o de todo el ciclo, si es más largo), separada en arbitraje UYU, remesas y otros arbitrajes.
  *   Arbitraje (cualquier moneda): cada VENTA deja cant × (precio de venta / precio de recompra − 1). El precio de
  *     recompra es el promedio de tus compras en esa moneda desde 7 días antes hasta 2 días después de la venta
- *     (si no hubo, el de las 6 semanas). La compra en sí no suma: su costo ya está en la venta.
+ *     (si no hubo, el de todo el período). La compra en sí no suma: su costo ya está en la venta.
  *   Remesa: sale de cada comprobante CONTADO en pesos de Movimientos. Deja pesos ÷ tu precio de compra ARS − pesos ×
  *     tasa neta ÷ tu precio de venta VES (tus órdenes de ±1 día; si no hay, el mercado de la hoja Tasas).
  * Es una estimación: la recompra real puede ser otro día y a otro precio.
@@ -316,6 +316,9 @@ function dashGanancias_(ok, ahora, zona, desde, esRemesa, tasas, vesCli, arsCli)
   var hoy = dia0(ahora);
   var lunes = new Date(hoy.getTime() - ((hoy.getDay() + 6) % 7) * 864e5);
   var inicio = new Date(lunes.getTime() - 5 * 7 * 864e5);   // 6 semanas, de lunes a domingo
+  // 21/12: el ciclo (03/11) ya era más largo que las 6 semanas y cada lunes se le caía una semana a la ganancia, que
+  // bajaba sola aunque no hubiera ventas nuevas. Si el ciclo empezó antes, se cuenta desde ahí.
+  if (dia0(desde) < inicio) inicio = dia0(desde);
   // Solo USDT/USDC (valen lo mismo): una orden en BTC o ETH tiene otro precio y arruinaría la cuenta; se lista aparte.
   var estable = function (o) { return !o.cripto || o.cripto === 'USDT' || o.cripto === 'USDC'; };
   var ords = ok.filter(function (o) { return o.f >= new Date(inicio.getTime() - 7 * 864e5) && o.mon && o.cant > 0 && o.monto > 0 && estable(o); });
