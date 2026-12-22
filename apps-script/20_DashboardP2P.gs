@@ -780,7 +780,7 @@ function dashBitget_(zona, ords, ahora) {
  * "mercado" = tasa bruta de la última lectura de la hoja Tasas (primer anuncio de Binance), para comparar.
  */
 function dashRemesas_(pArs, pVes, vesSemana, ganancia7) {
-  var neta = 0, mercado = 0;
+  var neta = 0, mercado = 0, vesHoy = 0, vesHace7 = 0;
   try {
     var sh = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(typeof HOJA_TASAS === 'string' ? HOJA_TASAS : 'Tasas');
     if (sh && sh.getLastRow() >= 2) {
@@ -788,12 +788,23 @@ function dashRemesas_(pArs, pVes, vesSemana, ganancia7) {
       var fila = sh.getRange(2, 1, 1, sh.getLastColumn()).getValues()[0];
       neta = +fila[enc.indexOf('Tasa neta')] || 0;
       mercado = +fila[enc.indexOf('Tasa')] || 0;
+      // Cuánto se movió el USDT en Bs en 7 días (lo que cuesta tener Bs quietos). La hoja va de la más nueva a la más vieja.
+      var iV = enc.indexOf('USDT VES'), iF = enc.indexOf('Fecha');
+      if (iV >= 0 && iF >= 0) {
+        var filas = sh.getRange(2, 1, Math.min(60, sh.getLastRow() - 1), sh.getLastColumn()).getValues();
+        vesHoy = +filas[0][iV] || 0;
+        var corte = new Date().getTime() - 7 * 864e5;
+        for (var i = 0; i < filas.length; i++) {
+          var f = dashFecha_(filas[i][iF]);
+          if (f && f.getTime() <= corte) { vesHace7 = +filas[i][iV] || 0; break; }
+        }
+      }
     }
   } catch (e) { logError_('dashRemesas_', e.message || e); }
   var real = pArs && pVes ? pVes / pArs : 0;
   if (!(neta > 0 && neta < 5)) neta = 0;
   return {
-    real: dashR_(real, 4), neta: neta, mercado: dashR_(mercado, 4),
+    real: dashR_(real, 4), neta: neta, mercado: dashR_(mercado, 4), vesHoy: vesHoy, vesHace7: vesHace7,
     margen: real && neta ? dashR_((real / neta - 1) * 100, 1) : null,
     margenMercado: mercado && neta ? dashR_((mercado / neta - 1) * 100, 1) : null,
     // Por cada 100.000 ARS del cliente: USDT que comprás con esos pesos menos USDT que vendés para darle sus Bs.

@@ -187,9 +187,9 @@ caso('Las órdenes canceladas no cuentan en lo que debés', () => {
   igual(correr(filas, {}).ciclo.pendiente, correr(base, {}).ciclo.pendiente, 'pendiente');
 });
 
-caso('Página: se apaga solo lo comprobado (Binance no listado o Bybit pausado; OKX nunca, 25/11 y 27/11)', () => {
+caso('Página: se apaga solo lo comprobado (Binance no listado o Bybit pausado; OKX nunca); Bitget sin verlo en el listado, apagado (john, 22/12)', () => {
   const m = HTML.match(/var apagado = function \(a\) \{ return ([^;]+); \};/);
-  igual(m && m[1].trim(), "(a.ex === 'Binance' && a.accion === 'No sé') || a.estado === 'pausado'", 'condición de apagado');
+  igual(m && m[1].trim(), "(a.ex === 'Binance' && a.accion === 'No sé') || a.estado === 'pausado' || (a.ex === 'Bitget' && a.estado !== 'activo')", 'condición de apagado');
 });
 
 const adsBybit = (hace, lista) => ({ BYBIT_ANUNCIOS: JSON.stringify({ cuando: AHORA.getTime() - hace * 36e5, lista }) });
@@ -487,6 +487,14 @@ caso('22/12: Zelle → ARS pagado con pesos de remesas: la ganancia sale de la c
   igual([z.nombre, z.pesos, z.ventas, z.gan], ['Mirielina', 520000, 0, Math.round((336.53 - 520000 / 1754) * 10) / 10], 'con pesos');
   const r = correr(filas, {}, {}, mov(0));
   igual([r.ganancias.revisar.zelle[0].gan, r.ganancias.ultimos[13].rem], [null, 0], 'sin pesos no inventa ganancia');
+});
+
+caso('22/12: rangos de ganancias (hoy, 7 días, mes, ciclo) salen de los mismos días', () => {
+  const r = correr(base);
+  const g = r.ganancias;
+  igual(g.rangos.map((x) => x.nombre), ['Hoy', '7 días', 'Mes', 'Ciclo'], 'nombres');
+  igual(Math.round(g.rangos[0].total), Math.round(g.hoy), 'hoy');
+  igual(Math.round(g.rangos[3].total), Math.round(g.ciclo), 'ciclo');
 });
 
 let bien = 0;

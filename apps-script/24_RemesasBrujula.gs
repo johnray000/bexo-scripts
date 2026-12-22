@@ -516,7 +516,20 @@ function dashGanancias_(ok, ahora, zona, desde, esRemesa, tasas, vesCli, arsCli)
   var suma14 = ultimos.reduce(function (a, x) { return a + x.total; }, 0);
   var trab14 = ultimos.filter(function (x) { return x.trabajado; }).length;
   var rem7 = ultimos.slice(7).reduce(function (a, x) { return a + x.rem; }, 0);
+  // Para la barrita de "Cómo van tus cuentas" (22/12): cuánto ganaste hoy, en 7 días, en el mes y en el ciclo.
+  var rango = function (nombre, desdeR) {
+    var s = { uyu: 0, rem: 0, otros: 0 };
+    Object.keys(dias).forEach(function (k) {
+      if (+k < +dia0(desdeR)) return;
+      s.uyu += dias[k].uyu; s.rem += dias[k].rem; s.otros += dias[k].otros;
+    });
+    return { nombre: nombre, desde: Utilities.formatDate(desdeR, zona, 'dd/MM'), total: dashR_(s.uyu + s.rem + s.otros, 1),
+             uyu: dashR_(s.uyu, 1), rem: dashR_(s.rem, 1), otros: dashR_(s.otros, 1) };
+  };
+  var rangos = [rango('Hoy', hoy), rango('7 días', new Date(hoy.getTime() - 6 * 864e5)),
+                rango('Mes', new Date(hoy.getFullYear(), hoy.getMonth(), 1)), rango('Ciclo', desde)];
   return {
+    rangos: rangos,
     hoy: ultimos[13].total, ultimos: ultimos, semanas: semanas, ciclo: dashR_(ciclo, 0),
     cicloPartes: { uyu: dashR_(partes.uyu, 1), rem: dashR_(partes.rem, 1), otros: dashR_(partes.otros, 1) }, cicloDiasTrabajados: nCiclo,
     ritmo: { porDia: dashR_(suma14 / 14, 1), porDiaTrabajado: trab14 ? dashR_(suma14 / trab14, 1) : null, mes: Math.round(suma14 / 14 * 30) },
