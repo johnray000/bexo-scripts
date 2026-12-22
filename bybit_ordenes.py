@@ -89,6 +89,9 @@ def ordenes(cfg, dias):
         'precio': float(o.get('price') or 0),
         'cantidad': float(o.get('notifyTokenQuantity') or 0),
         'contraparte': o.get('targetNickName') or '',
+        # Nombre verificado (KYC) de la contraparte y su ID: para "Quién te paga en Bybit" de la Brújula.
+        'nombre': ((o.get('buyerRealName') if str(o.get('side')) == '1' else o.get('sellerRealName')) or '').strip(),
+        'uid': str(o.get('targetUserId') or ''),
         'estado': ESTADOS.get(int(o.get('status') or 0), 'EN_CURSO'),
         'hora': int(o.get('createDate') or 0),
         'comision': float(o.get('fee') or 0),
@@ -148,6 +151,40 @@ def pendientes(cfg):
     return lista
 
 
+MEMORIA_CONTRAPARTES = os.path.expanduser('~/.bybit_contrapartes.json')   # la de bybit_contraparte.py
+MARCA_PAGADORES = os.path.expanduser('~/.bybit_pagadores_ok')   # existe = ya se subieron 60 días con nombres
+
+
+def completar_pagadores(cfg, lista, pedir_detalle=None):
+    """A tus ventas en VES les suma el link al perfil del comprador (targetUserMaskId) y, si la alarma ya le hizo
+    la ficha, sus negativos y los días de su cuenta. El link no viene en la lista: sale de la memoria de
+    bybit_contraparte.py o, si no está, del detalle de una de sus órdenes (una vez por comprador)."""
+    try:
+        with open(MEMORIA_CONTRAPARTES) as f:
+            mem = json.load(f)
+    except (OSError, ValueError):
+        mem = {}
+    pedir_detalle = pedir_detalle or (lambda n: pedir(cfg, '/v5/p2p/order/info', {'orderId': n}))
+    mascaras = {}
+    for o in lista:
+        if o.get('tipo') != 'SELL' or o.get('fiat') != 'VES' or not o.get('uid'):
+            continue
+        conocido = mem.get(o['uid']) or {}
+        if conocido.get('negativos') is not None:
+            o['negativos'] = conocido.get('negativos')
+            o['dias_cuenta'] = conocido.get('dias_cuenta')
+        if o['uid'] not in mascaras:
+            mascaras[o['uid']] = conocido.get('mascara') or ''
+            if not mascaras[o['uid']]:
+                try:
+                    mascaras[o['uid']] = pedir_detalle(o['numero']).get('targetUserMaskId') or ''
+                except SystemExit:
+                    pass
+                time.sleep(0.2)
+        o['perfil'] = mascaras[o['uid']]
+    return lista
+
+
 # Estado de tus anuncios en Bybit (status de /v5/p2p/item/personal/list): 10 en línea, 20 fuera de línea, 30 terminado.
 ESTADO_ANUNCIO = {10: 'activo', 20: 'pausado', 30: 'terminado'}
 
@@ -201,7 +238,11 @@ if __name__ == '__main__':
         with urllib.request.urlopen(req, timeout=60) as r:
             print(time.strftime('%Y-%m-%d %H:%M'), 'Bybit: %d anuncios ->' % len(anuncios), r.read().decode('utf-8', 'replace')[:120], flush=True)
         raise SystemExit(0)
-    lista = ordenes(cfg, 120 if args.probar else args.dias)
+    # La primera vez con nombres sube 60 días, así "Quién te paga en Bybit" arranca con historia.
+    primera = not os.path.exists(MARCA_PAGADORES)
+    lista = ordenes(cfg, 120 if args.probar else max(args.dias, 60 if primera else 0))
+    if not args.probar:
+        completar_pagadores(cfg, lista)
     if args.probar:
         print('Bybit, últimos 120 días: %d órdenes (compras %d, ventas %d, completadas %d)' % (
             len(lista), sum(o['tipo'] == 'BUY' for o in lista), sum(o['tipo'] == 'SELL' for o in lista),
@@ -215,5 +256,8 @@ if __name__ == '__main__':
             print('  ', a['tipo'], a['cripto'], a['fiat'], a['precio'], a['estado'], 'queda', a['queda'])
     else:
         anuncios = mis_anuncios(cfg)
+        respuesta = subir(cfg, lista, anuncios)
         print(time.strftime('%Y-%m-%d %H:%M'), 'Bybit:', len(lista), 'órdenes,',
-              'anuncios ?' if anuncios is None else '%d anuncios' % len(anuncios), '->', subir(cfg, lista, anuncios)[:300], flush=True)
+              'anuncios ?' if anuncios is None else '%d anuncios' % len(anuncios), '->', respuesta[:300], flush=True)
+        if primera and '"ok":true' in respuesta.replace(' ', ''):
+            open(MARCA_PAGADORES, 'w').close()
