@@ -52,7 +52,7 @@ def leer_lista(lista):
         tipo = t[i + 1] if i + 1 < len(t) else ''
         hora = t[i + 2] if i + 2 < len(t) and HORA.match(t[i + 2]) else ''
         filas.append({'fecha': fecha, 'hora': hora, 'nombre': ' '.join(t[i - 1].split()), 'tipo': tipo,
-                      'monto': monto * (-1 if m.group(1) == '-' else 1)})
+                      'monto': monto * (-1 if m.group(1) == '-' else 1), 'x': lista[i][1], 'y': lista[i][2]})
     return filas
 
 
@@ -101,6 +101,11 @@ def abrir_movimientos():
             adb('shell', 'input', 'keyevent', 'KEYCODE_BACK')
             esperar(afuera, 15)
         time.sleep(2)
+    ir_a_la_lista()
+
+
+def ir_a_la_lista():
+    """Del inicio de Mercado Pago a "Movimientos de tu dinero" (también lo usa telefono/video_mercadopago.py)."""
     # De acá a la lista: MP no siempre muestra lo mismo ni en el mismo orden (publicidad, "Tu dinero", la lista que
     # tarda en cargar o que abre directo al tocar el saldo). Se mira la pantalla cada 3 s y se hace lo que toque.
     fin, ultimo = time.time() + 90, {}
