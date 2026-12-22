@@ -208,7 +208,11 @@ cada cuenta y los manda a la planilla. La primera vez lee 7 días; después, has
 muestra las cuentas del día y, plegado, el histórico de los últimos 30 días. `27_CotejoMercantil.gs` los anota en la hoja "Movs Mercantil" y
 explica cada uno: remesa (mismo monto y día que un pago hecho desde el teléfono, o monto aproximado = pesos × tasa neta),
 venta o compra P2P en VES (monto exacto), comisión o entre tus cuentas. Lo que queda "Sin explicar" es lo que hay que
-mirar a mano. El resumen aparece en la Brújula y en ntfy. A mano: `python ~/bexo-scripts/mercantil_movimientos.py --probar`
+mirar a mano. El resumen aparece en la Brújula y en ntfy. La app muestra solo los últimos ~30 movimientos de cada cuenta: si no
+alcanzan para llegar a lo último anotado, el recorrido busca lo que falta con la lupa, un día por vez y por separado
+ingresos y egresos. En la Brújula, **"Revisar otros días"** busca además los días que elijas (hasta 7 por vez, unos 3
+minutos por día). De cada entrada nueva abre el detalle y anota en la hoja referencia, hora de Uruguay y, si el banco lo
+dice, quién la mandó (Ordenante, Cédula, Banco y Cuenta origen). A mano: `python ~/bexo-scripts/mercantil_movimientos.py --probar`
 (lee y muestra, sin mandar). Pruebas: `node pruebas/probar_cotejo_mercantil_appscript.js` y
 `python3 pruebas/probar_mercantil_movimientos.py`.
 

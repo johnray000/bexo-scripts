@@ -4,7 +4,11 @@
  * El teléfono (mercantil_movimientos.py) lee los movimientos de las cuentas de Mercantil y los manda por doPost:
  *   {movsMercantil: [{f: 'dd/MM/yyyy', monto: ±Bs, desc, cuenta: '*1234'}], desde: 'dd/MM/yyyy', saldos: {'*1234': Bs},
  *    pagados: [{mov, ref, f: 'dd/MM/yyyy HH:mm', monto}], token}
- * pagados = ~/.mercantil_pagados (los pagos hechos desde el teléfono). La lista de la app no trae hora ni referencia.
+ * pagados = ~/.mercantil_pagados (los pagos hechos desde el teléfono). La lista de la app no trae hora ni referencia; de las
+ * entradas el teléfono abre el detalle y suma {ref, horaReal, ordenante, cedula, banco, cuentaOrigen, detalleBanco} (columnas
+ * "Hora real" en adelante, las usa 28_PagadoresBybit.gs). El banco fecha el lunes lo del fin de semana también ahí: si la
+ * venta P2P muestra que fue antes, se corrige el día.
+ * completos: [{cuenta, de, a}] = días buscados enteros con la lupa; faltan: [{cuenta, f}] = días que no se pudieron ver.
  *
  * Los anota en la hoja "Movs Mercantil" sin duplicar y explica cada uno, en este orden:
  *   texto de comisión → Comisión · "Devolucion…" → Devolución
@@ -21,7 +25,9 @@
  * El resumen queda en Estado_Bot (COTEJO_MERCANTIL), lo muestra la Brújula y vuelve al teléfono para el aviso de ntfy.
  */
 var HOJA_MOVS_MERCANTIL = 'Movs Mercantil';
-var ENC_MOVS_MERCANTIL = ['Fecha', 'Cuenta', 'Monto Bs', 'Descripción', 'Referencia', 'Qué es', 'Detalle', 'Leído'];
+var ENC_MOVS_MERCANTIL = ['Fecha', 'Cuenta', 'Monto Bs', 'Descripción', 'Referencia', 'Qué es', 'Detalle', 'Leído',
+                           'Hora real', 'Ordenante', 'Cédula', 'Banco origen', 'Cuenta origen', 'Texto detalle'];
+var COTEJO_COL_REF = 5, COTEJO_COL_HORA = 9;
 var COTEJO_TOLERANCIA_BS = 1;          // P2P: el depósito es exacto al monto de la orden
 var COTEJO_TOLERANCIA_REMESA = 0.03;   // remesa sin referencia: pesos × tasa neta, redondeado
 var COTEJO_P2P_ANTES_MS = 3 * 36e5, COTEJO_P2P_DESPUES_MS = 24 * 36e5;
@@ -43,15 +49,21 @@ function recibirMovsMercantil_(data) {
   try {
     lock.waitLock(30000);
     var movs = (data.movsMercantil || []).map(cotejoMov_).filter(function (m) { return m.f && m.monto; });
-    var g = cotejoGuardar_(movs);
+    var completos = (data.completos || []).map(function (c) { return { cuenta: c.cuenta, de: dashFecha_(c.de).getTime(), a: dashFecha_(c.a).getTime() }; });
+    var g = cotejoGuardar_(movs, completos);
+    (data.faltan || []).forEach(function (x) { var d = dashFecha_(x.f).getTime(); g.tramos.push({ cuenta: x.cuenta, de: d, a: d }); });
     var hoy = new Date(), desde = new Date(hoy.getFullYear(), hoy.getMonth(), hoy.getDate() - COTEJO_DIAS);
     var periodo = cotejoLeerHoja_().filter(function (m) { return m.f >= desde; });
     // Los huecos (días que la app ya no mostraba) se recuerdan: esos días no tienen un total confiable.
     var antes = cotejoMercantilGuardado_() || {};
-    var tramos = (antes.tramos || []).filter(function (t) { return new Date(t.a) >= desde; }).concat(g.tramos);
-    var r = cotejarMercantil_(periodo, data.pagados || [], data.saldos || {}, { tramos: tramos });
+    var tramos = (antes.tramos || []).filter(function (t) { return new Date(t.a) >= desde && !cotejoCubierto_(t, completos); }).concat(g.tramos);
+    // Desde qué día del banco se vio entera cada cuenta con la lupa: sin esto, el día más viejo anotado queda como incompleto.
+    var enteras = antes.enteras || {};
+    completos.forEach(function (c) { enteras[c.cuenta] = Math.min(c.de, enteras[c.cuenta] || Infinity); });
+    var r = cotejarMercantil_(periodo, data.pagados || [], data.saldos || {}, { tramos: tramos, enteras: enteras });
+    r.enteras = enteras;
     r.nuevos = g.nuevos;
-    r.huecos = g.tramos.map(function (t) { return t.cuenta; });
+    r.huecos = data.faltan && data.faltan.length ? [] : g.tramos.map(function (t) { return t.cuenta; });   // el teléfono ya dice qué días faltan
     r.tramos = tramos;
     propsBot_().setProperty('COTEJO_MERCANTIL', JSON.stringify(r));
     r.ok = true;
@@ -62,6 +74,12 @@ function recibirMovsMercantil_(data) {
   } finally {
     lock.releaseLock();
   }
+}
+
+/** ¿Los días del hueco ya se buscaron enteros con la lupa? */
+function cotejoCubierto_(t, completos) {
+  var cero = function (ms) { var f = new Date(Number(ms)); return new Date(f.getFullYear(), f.getMonth(), f.getDate()).getTime(); };
+  return completos.some(function (c) { return c.cuenta === t.cuenta && c.de <= cero(t.de) && c.a >= cero(t.a); });
 }
 
 /** Lo que muestra la Brújula: el último cotejo (o null si nunca se corrió). */
@@ -79,11 +97,20 @@ function cotejoMov_(m) {
   var s = String(m.f || ''), x = s.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})(?:\s+(\d{1,2}):(\d{2}))?/);
   var f = x ? new Date(+x[3], +x[2] - 1, +x[1], +(x[4] || 12), +(x[5] || 0)) : (m.f instanceof Date ? m.f : null);
   return { f: f, conHora: !!(x && x[4]) || m.conHora === true, monto: Number(m.monto) || 0, desc: String(m.desc || ''),
-           ref: String(m.ref || '').replace(/^'/, ''), cuenta: String(m.cuenta || '') };
+           ref: String(m.ref || '').replace(/^'/, ''), cuenta: String(m.cuenta || ''), horaReal: dashFecha_(m.horaReal),
+           ordenante: String(m.ordenante || ''), cedula: String(m.cedula || ''), banco: String(m.banco || ''),
+           cuentaOrigen: String(m.cuentaOrigen || ''), detalleBanco: String(m.detalleBanco || '') };
 }
 
+/** Las columnas del detalle, desde "Hora real". */
+function cotejoColsDetalle_(m) {
+  var texto = function (t) { return t ? "'" + t : ''; };
+  return [m.horaReal || '', texto(m.ordenante), texto(m.cedula), texto(m.banco), texto(m.cuentaOrigen), texto(m.detalleBanco)];
+}
+
+/** Sin la referencia: una fila anotada antes de leer su detalle no la tiene. */
 function cotejoClave_(m) {
-  return [m.cuenta, m.ref || (m.f ? Utilities.formatDate(m.f, Session.getScriptTimeZone(), 'yyyyMMdd') + ' ' + m.desc : ''), Math.round(m.monto * 100)].join('|');
+  return [m.cuenta, (m.f ? Utilities.formatDate(m.f, Session.getScriptTimeZone(), 'yyyyMMdd') + ' ' + m.desc : ''), Math.round(m.monto * 100)].join('|');
 }
 
 function hojaMovsMercantil_() {
@@ -97,20 +124,30 @@ function hojaMovsMercantil_() {
     sh.getRange('C:C').setNumberFormat('#,##0.00');
     sh.getRange('E:E').setNumberFormat('@');
     sh.getRange('H:H').setNumberFormat('dd/MM HH:mm');
+    sh.getRange('I:I').setNumberFormat('dd/MM/yyyy HH:mm');
+  } else if (String(sh.getRange(1, COTEJO_COL_HORA).getValue()) !== ENC_MOVS_MERCANTIL[COTEJO_COL_HORA - 1]) {   // la hoja de antes del detalle
+    sh.getRange(1, 1, 1, ENC_MOVS_MERCANTIL.length).setValues([ENC_MOVS_MERCANTIL]).setFontWeight('bold');
+    sh.getRange('I:I').setNumberFormat('dd/MM/yyyy HH:mm');
   }
   return sh;
 }
 
-/** De lo más nuevo a lo más viejo, como la app: cada lectura se agrega abajo, y adentro viene en el orden de la app. */
-function cotejoOrden_(a, b) { return (b.leido || 0) - (a.leido || 0) || (a.fila || 0) - (b.fila || 0); }
+/** De lo más nuevo a lo más viejo, como la app: por día del banco (los días viejos se pueden buscar después) y, en el mismo
+ *  día, cada lectura se agrega abajo y adentro viene en el orden de la app. */
+function cotejoOrden_(a, b) {
+  var dia = function (m) { return new Date(m.f.getFullYear(), m.f.getMonth(), m.f.getDate()).getTime(); };
+  return dia(b) - dia(a) || (b.leido || 0) - (a.leido || 0) || (a.fila || 0) - (b.fila || 0);
+}
 
 /**
  * Los que faltan anotar: {nuevos, tramos}. Puede haber iguales el mismo día (dos comisiones del mismo monto) y la app
  * muestra solo los últimos ~30 de cada cuenta: se busca dónde la lista nueva engancha con lo ya anotado y lo de arriba es
  * lo nuevo. Si no engancha (el banco reordenó), se comparan cantidades. Si ninguno estaba, puede faltar algo en el
- * medio: va en tramos, {cuenta, de, a} = desde lo último anotado hasta lo más viejo de ahora.
+ * medio: va en tramos, {cuenta, de, a} = desde lo último anotado hasta lo más viejo de ahora. Con la lupa (completos) no
+ * falta nada en los días buscados; si se buscaron días viejos sueltos, el hueco es hasta lo primero que ya estaba.
  */
-function cotejoNuevos_(movs, enHoja) {
+function cotejoNuevos_(movs, enHoja, completos) {
+  completos = completos || [];
   var nuevos = [], tramos = [], cuentas = {};
   movs.forEach(function (m) { (cuentas[m.cuenta] = cuentas[m.cuenta] || []).push(m); });
   Object.keys(cuentas).forEach(function (cta) {
@@ -120,20 +157,52 @@ function cotejoNuevos_(movs, enHoja) {
     for (var p = 0; p < k1.length; p++) {
       if (k1.slice(p).every(function (k, i) { return i >= k2.length || k === k2[i]; })) break;
     }
-    if (p < k1.length) { nuevos = nuevos.concat(lista.slice(0, p)); return; }
+    if (p < k1.length) { nuevos = nuevos.concat(lista.slice(0, p), lista.slice(p + k2.length)); return; }
     var hay = {};
     k2.forEach(function (k) { hay[k] = (hay[k] || 0) + 1; });
     var faltan = lista.filter(function (m, i) { if (hay[k1[i]] > 0) { hay[k1[i]]--; return false; } return true; });
-    if (faltan.length === lista.length) tramos.push({ cuenta: cta, de: ya[0].f.getTime(), a: lista[lista.length - 1].f.getTime() });
+    if (faltan.length === lista.length && !completos.some(function (c) { return c.cuenta === cta; })) tramos.push({ cuenta: cta, de: ya[0].f.getTime(), a: lista[lista.length - 1].f.getTime() });
     nuevos = nuevos.concat(faltan);
+  });
+  completos.forEach(function (c) {
+    var fechas = enHoja.filter(function (m) { return m.cuenta === c.cuenta; }).map(function (m) { return m.f.getTime(); });
+    var primera = fechas.length ? Math.min.apply(null, fechas) : 0;
+    if (primera > c.a + 2 * 864e5) tramos.push({ cuenta: c.cuenta, de: c.a, a: primera });
   });
   return { nuevos: nuevos, tramos: tramos };
 }
 
-function cotejoGuardar_(movs) {
-  var sh = hojaMovsMercantil_(), ahora = new Date(), r = cotejoNuevos_(movs, cotejoLeerHoja_());
+/**
+ * El detalle leído va a las filas nuevas y a las ya anotadas que no lo tenían. Entre iguales (mismo día, texto y monto) da lo
+ * mismo cuál es cuál, pero cada referencia va una sola vez. Devuelve [{fila, m}] = las ya anotadas para completar.
+ */
+function cotejoRepartirDetalle_(movs, nuevos, enHoja) {
+  var completar = [], grupos = {};
+  movs.forEach(function (m) { if (m.ref) (grupos[cotejoClave_(m)] = grupos[cotejoClave_(m)] || []).push(m); });
+  var pasar = function (de, a) {
+    ['ref', 'horaReal', 'ordenante', 'cedula', 'banco', 'cuentaOrigen', 'detalleBanco'].forEach(function (k) { a[k] = de ? de[k] : ''; });
+  };
+  Object.keys(grupos).forEach(function (k) {
+    var es = function (m) { return cotejoClave_(m) === k; };
+    var viejas = enHoja.filter(es).sort(cotejoOrden_), refs = viejas.map(function (m) { return m.ref; });
+    var libres = grupos[k].filter(function (m) { return refs.indexOf(m.ref) < 0; }).map(function (m) { var c = {}; pasar(m, c); return c; });
+    nuevos.filter(es).forEach(function (m) { pasar(libres.shift(), m); });
+    viejas.forEach(function (m) {
+      if (m.ref || !libres.length) return;
+      completar.push({ fila: m.fila, m: libres.shift() });
+    });
+  });
+  return completar;
+}
+
+function cotejoGuardar_(movs, completos) {
+  var sh = hojaMovsMercantil_(), ahora = new Date(), enHoja = cotejoLeerHoja_(), r = cotejoNuevos_(movs, enHoja, completos);
+  cotejoRepartirDetalle_(movs, r.nuevos, enHoja).forEach(function (x) {
+    sh.getRange(x.fila, COTEJO_COL_REF).setValue("'" + x.m.ref);
+    sh.getRange(x.fila, COTEJO_COL_HORA, 1, 6).setValues([cotejoColsDetalle_(x.m)]);
+  });
   var filas = r.nuevos.map(function (m) {
-    return [m.f, m.cuenta, m.monto, m.desc, m.ref ? "'" + m.ref : '', '', '', ahora];
+    return [m.f, m.cuenta, m.monto, m.desc, m.ref ? "'" + m.ref : '', '', '', ahora].concat(cotejoColsDetalle_(m));
   });
   if (filas.length) sh.getRange(sh.getLastRow() + 1, 1, filas.length, ENC_MOVS_MERCANTIL.length).setValues(filas);
   return { nuevos: filas.length, tramos: r.tramos };
@@ -146,7 +215,7 @@ function cotejoLeerHoja_() {
     var f = r[0] instanceof Date ? r[0] : dashFecha_(r[0]);
     return { f: f, conHora: !!(f && (f.getHours() !== 12 || f.getMinutes() !== 0)), cuenta: String(r[1] || ''),
              monto: dashNum_(r[2]), desc: String(r[3] || ''), ref: String(r[4] || '').replace(/^'/, ''), fila: i + 2,
-             leido: r[7] instanceof Date ? r[7].getTime() : 0 };
+             leido: r[7] instanceof Date ? r[7].getTime() : 0, horaReal: dashFecha_(r[COTEJO_COL_HORA - 1]) };
   }).filter(function (m) { return m.f && m.monto; });
 }
 
@@ -168,6 +237,18 @@ function cotejoEnVentana_(mov, base, antes, despues) {
     return dias >= 0 && dias <= COTEJO_DIAS_BANCO;
   }
   return d >= -antes && d <= despues;
+}
+
+/** Cuánto hay entre el movimiento y la orden. Con la hora del detalle sirve para elegir entre órdenes del mismo monto; el día puede
+ *  ser hasta COTEJO_DIAS_BANCO anterior al que dice el banco (fin de semana). {ms, dias = cuántos días antes fue}. */
+function cotejoDistancia_(m, f) {
+  if (!m.horaReal) return { ms: Math.abs(m.f - f), dias: 0 };
+  var mejor = null;
+  for (var d = 0; d <= COTEJO_DIAS_BANCO; d++) {
+    var ms = Math.abs(m.horaReal.getTime() - d * 864e5 - f);
+    if (!mejor || ms < mejor.ms) mejor = { ms: ms, dias: d };
+  }
+  return mejor.ms <= COTEJO_P2P_ANTES_MS ? mejor : { ms: mejor.ms, dias: 0 };
 }
 
 /**
@@ -245,9 +326,11 @@ function cotejarMercantil_(movs, pagados, saldos, fuentes) {
       o._i = i;
       return !usadas[i] && o.tipo === tipo && Math.abs(o.monto - bs) <= COTEJO_TOLERANCIA_BS &&
              cotejoEnVentana_(m, o.f, COTEJO_P2P_ANTES_MS, COTEJO_P2P_DESPUES_MS);
-    }).sort(function (a, b) { return Math.abs(m.f - a.f) - Math.abs(m.f - b.f); });
+    }).sort(function (a, b) { return cotejoDistancia_(m, a.f).ms - cotejoDistancia_(m, b.f).ms; });
     if (!cand.length) return;
-    var o = cand[0];
+    var o = cand[0], dist = cotejoDistancia_(m, o.f);
+    if (dist.dias) m.horaNueva = new Date(m.horaReal.getFullYear(), m.horaReal.getMonth(), m.horaReal.getDate() - dist.dias,
+                                          m.horaReal.getHours(), m.horaReal.getMinutes());
     usadas[o._i] = 1;
     m.que = tipo + ' P2P';
     m.real = o.f;
@@ -304,7 +387,7 @@ function cotejarMercantil_(movs, pagados, saldos, fuentes) {
     cuentas: cotejoPorCuenta_(lista)
   };
   r.neto = Math.round(r.entro - r.salio);
-  var pd = cotejoPorDia_(lista, r.saldos, fuentes.tramos || [], fuentes.ahora || new Date(), hora);
+  var pd = cotejoPorDia_(lista, r.saldos, fuentes.tramos || [], fuentes.ahora || new Date(), hora, fuentes.enteras || {});
   r.hoy = pd && pd.hoy;
   r.dias = pd ? pd.dias : [];
   return r;
@@ -349,9 +432,9 @@ function cotejoDias_(lista) {
 /**
  * {hoy, dias}, o null si no hay saldos. dias: del más nuevo al más viejo, {dia, inicio, fin, entro, ventas, nVentas, remesas,
  * nRemesas, compras, comisiones, propias, sinExplicar, completo}. fin = saldo de ahora menos lo que se movió después.
- * completo = false si de alguna cuenta no se vio el día entero (la app muestra los últimos ~30): ahí inicio y fin van en null.
+ * completo = false si de alguna cuenta no se vio el día entero (la app muestra los últimos ~30 y no se buscó con la lupa): ahí inicio y fin van en null.
  */
-function cotejoPorDia_(lista, saldos, tramos, ahora, hora) {
+function cotejoPorDia_(lista, saldos, tramos, ahora, hora, enteras) {
   var ctas = Object.keys(saldos || {});
   if (!ctas.length) return null;
   var porCta = cotejoDias_(lista), hoy0 = new Date(ahora.getFullYear(), ahora.getMonth(), ahora.getDate()).getTime();
@@ -359,7 +442,9 @@ function cotejoPorDia_(lista, saldos, tramos, ahora, hora) {
   var entero = 0;
   ctas.forEach(function (k) {
     var l = porCta[k] || [];
-    if (l.length) entero = Math.max(entero, l[l.length - 1].dia + 1);
+    if (!l.length) return;
+    var vieja = l[l.length - 1];
+    entero = Math.max(entero, enteras[k] <= vieja.banco ? enteras[k] : vieja.dia + 1);
   });
   (tramos || []).forEach(function (t) { entero = Math.max(entero, Number(t.a) + 1); });
   var porDia = {};
@@ -413,6 +498,7 @@ function cotejoEscribir_(lista) {
   var rango = sh.getRange(2, 6, sh.getLastRow() - 1, 2), v = rango.getValues();   // de una vez: fila por fila tarda
   lista.forEach(function (m) { if (m.fila) v[m.fila - 2] = [m.que, m.detalle || '']; });
   rango.setValues(v);
+  lista.forEach(function (m) { if (m.fila && m.horaNueva) sh.getRange(m.fila, COTEJO_COL_HORA).setValue(m.horaNueva); });
 }
 
 /** CONTADO en ARS desde 2 días antes del primer movimiento: [{id, f, ars, nombre, fila}]. */

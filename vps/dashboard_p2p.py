@@ -24,6 +24,7 @@ import time
 import urllib.parse
 import urllib.error
 import urllib.request
+from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import zelle_confianza   # apartado "Zelle de confianza" (mismo directorio)
@@ -390,17 +391,30 @@ def pedir_al_telefono():
 
 
 COTEJO = {'pedido': 0}
+COTEJO_MAX_DIAS = 7
 
 
-def pedir_cotejo_mercantil():
+def pedir_cotejo_mercantil(desde='', hasta=''):
     """Botón "Leer Mercantil": le pide al teléfono (ntfy, tema-cmd) que lea los movimientos de Mercantil y los
-    coteje (mercantil_movimientos.py). Como mucho uno por minuto. Devuelve {ok} o {error} para la página."""
+    coteje (mercantil_movimientos.py). Con desde y hasta (aaaa-mm-dd, "Revisar otros días") busca además esos días. Como mucho
+    uno por minuto. Devuelve {ok} o {error} para la página."""
+    orden = 'cotejar-mercantil'
+    if desde or hasta:   # el botón de la página ya valida; esto es por las dudas
+        try:
+            d, h = (datetime.strptime(x, '%Y-%m-%d') for x in (desde, hasta or desde))
+        except ValueError:
+            return {'error': 'Elegí las dos fechas'}
+        if h < d:
+            return {'error': 'La primera fecha tiene que ser anterior a la segunda'}
+        if (h - d).days >= COTEJO_MAX_DIAS:
+            return {'error': f'Hasta {COTEJO_MAX_DIAS} días por vez: tarda unos 3 minutos por día'}
+        orden += d.strftime(' %d/%m/%Y') + h.strftime(' %d/%m/%Y')
     if not NTFY_TEMA:
         return {'error': 'Falta DASH_NTFY_TEMA en /etc/dashboard-p2p.env'}
     if time.time() - COTEJO['pedido'] < 60:
         return {'error': 'Ya se lo pedí hace un momento: poné tu huella en Mercantil'}
     try:
-        req = urllib.request.Request(f'https://ntfy.sh/{NTFY_TEMA}-cmd', data=b'cotejar-mercantil')
+        req = urllib.request.Request(f'https://ntfy.sh/{NTFY_TEMA}-cmd', data=orden.encode())
         urllib.request.urlopen(req, timeout=10).read()
     except Exception as e:  # noqa: BLE001
         log(f'No pude pedirle el cotejo al teléfono: {e}')
@@ -476,7 +490,9 @@ class Pagina(BaseHTTPRequestHandler):
                 actualizar(okx=True)   # OKX lo trae el Apps Script desde su API, en el momento
             archivo, tipo = 'data.json', 'application/json; charset=utf-8'
         elif ruta == '/cotejar-mercantil':   # botón "Leer Mercantil" (27_CotejoMercantil.gs)
-            return self._mandar(200, json.dumps(pedir_cotejo_mercantil()).encode(), 'application/json; charset=utf-8')
+            q = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
+            res = pedir_cotejo_mercantil(q.get('desde', [''])[0], q.get('hasta', [''])[0])
+            return self._mandar(200, json.dumps(res).encode(), 'application/json; charset=utf-8')
         elif ruta == '/zelle':   # apartado "Zelle de confianza": busca solo cuando lo pedís
             q = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
             res = zelle_confianza.buscar(q.get('monto', [''])[0], q.get('lado', [''])[0], URL, leer_yo())
