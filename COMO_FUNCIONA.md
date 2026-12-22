@@ -201,10 +201,11 @@ cartel, reintenta y si sigue se frena. Ante la duda se frena y guarda la pantall
 
 ## 6a2. Cotejar Mercantil con las remesas
 
-Botón **"Cotejar Mercantil"** en la Brújula (o "🔁 Cotejar de nuevo" en su aviso de ntfy): el teléfono
+Botón **"Leer Mercantil"** en la Brújula (pide confirmación en el mismo botón) (o "🔁 Cotejar de nuevo" en su aviso de ntfy): el teléfono
 (`escuchar_ntfy.py` → `mercantil_movimientos.py`) entra a Mercantil con tu huella, lee los movimientos nuevos de
 cada cuenta y los manda a la planilla. La primera vez lee 7 días; después, hasta el día del último movimiento anotado
-(marcado en `~/.mercantil_ultimo.json`; con `--dias N` relee). El resumen es siempre de los últimos 7 días. `27_CotejoMercantil.gs` los anota en la hoja "Movs Mercantil" y
+(marcado en `~/.mercantil_ultimo.json`; con `--dias N` relee). La Brújula
+muestra las cuentas del día y, plegado, el histórico de los últimos 30 días. `27_CotejoMercantil.gs` los anota en la hoja "Movs Mercantil" y
 explica cada uno: remesa (mismo monto y día que un pago hecho desde el teléfono, o monto aproximado = pesos × tasa neta),
 venta o compra P2P en VES (monto exacto), comisión o entre tus cuentas. Lo que queda "Sin explicar" es lo que hay que
 mirar a mano. El resumen aparece en la Brújula y en ntfy. A mano: `python ~/bexo-scripts/mercantil_movimientos.py --probar`
