@@ -4,7 +4,7 @@ const fs = require('fs'), vm = require('vm');
 let bien = 0, n = 0;
 function ver(nombre, ok, detalle) { n++; bien += ok ? 1 : 0; console.log((ok ? 'BIEN ' : 'MAL  ') + nombre + (detalle ? ' · ' + detalle : '')); }
 
-const ctx = { console, Logger: { log: () => {} }, Session: { getScriptTimeZone: () => 'America/Montevideo' },
+const ctx = { console, SpreadsheetApp: { getActiveSpreadsheet: () => ({ getSheetByName: () => null }) }, Logger: { log: () => {} }, Session: { getScriptTimeZone: () => 'America/Montevideo' },
   Utilities: { formatDate: (f) => String(f.getDate()).padStart(2, '0') + '/' + String(f.getMonth() + 1).padStart(2, '0') + ' ' +
                                    String(f.getHours()).padStart(2, '0') + ':' + String(f.getMinutes()).padStart(2, '0') },
   logError_: (a, b) => console.log('logError_', a, b) };
@@ -126,6 +126,15 @@ ver('hoy: arrancó con saldo − lo de hoy (los pases entre cuentas se anulan)',
 const dd = r4.dias;
 ver('por día: ayer y anteayer por su día real, no el del banco', dd[0].dia === '20/12' && dd[0].remesas === 5700 && dd[0].compras === 10000 && dd[0].comisiones === 30 &&
     dd[1].dia === '19/12' && dd[1].entro === 8000, JSON.stringify(dd.map(x => [x.dia, x.entro, x.remesas, x.compras, x.fin, x.completo])));
+ver('la lista del día: la comisión en su pago y el saldo después de cada uno', h.lista.length === 3 && h.lista.some(x => x.com === -27 && x.monto === -8550) &&
+    h.lista[0].quedo === 5000 && Math.round(h.lista[2].quedo - h.lista[2].monto - (h.lista[2].com || 0)) === h.inicio, JSON.stringify(h.lista));
+ver('cada día anterior trae su lista', dd[0].lista.length === 2 && dd[1].lista.length === 1 && dd[1].lista[0].quedo === undefined, JSON.stringify(dd[0].lista));
+const r4b = ctx.cotejarMercantil_(lunes.map(m => ({ f: m.f, conHora: false, monto: m.monto, desc: m.desc, ref: '', cuenta: m.cuenta, fila: m.fila, leido: 1 })), [], { '*4321': 4000, '*1238': 1000 },
+  { ordenes: [], tasas, clientes: [], cruzadas: [], sinEscribir: true, ahora: d(21, 20), enteras: { '*4321': +d(21, 0) } });
+ver('buscado entero el lunes, el fin de semana queda completo', r4b.dias.concat(r4b.hoy).filter(x => x.dia >= '19/12').every(x => x.completo));
+const ves = [sh(21, 11000, CCE), sh(21, 11000, CCE)];
+const r4c = ctx.cotejarMercantil_(ves, [], { '*4321': 1 }, { ordenes: [], tasas, clientes: [], cruzadas: [{ f: d(20, 9), ars: 11000, nombre: 'Bexo Mia', fila: 3 }], sinEscribir: true, ahora: d(21, 20) });
+ver('cliente VES > ARS explica una sola entrada', ves.filter(m => m.que === 'Cliente VES > ARS').length === 1 && r4c.nSinExplicar === 1 && r4c.entradas.clientes === 11000, ves.map(m => m.detalle).join(' | '));
 ver('cada día termina con lo que empieza el siguiente', h.inicio === dd[0].fin && dd[0].fin === 577 && dd[0].inicio === 577 + 5700 + 10000 + 30);
 ver('un día que no se vio entero no tiene saldo', dd[0].completo && !dd[1].completo && dd[1].fin === null);
 const r5 = ctx.cotejarMercantil_(lunes.map(m => ({ f: m.f, conHora: false, monto: m.monto, desc: m.desc, ref: '', cuenta: m.cuenta, fila: m.fila, leido: 1 })), [], { '*4321': 4000, '*1238': 1000 },

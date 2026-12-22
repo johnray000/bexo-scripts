@@ -17,6 +17,7 @@
  *     (solo se puede transferir a otros bancos desde una, y se recarga desde la otra). "Transferencia de fondos via
  *     internet" es siempre entre tus cuentas, aunque no se vea la otra punta: a otra persona es "Pago a terceros".
  *   mismo monto (±1 Bs) que una venta (entrada) o compra (salida) P2P en VES de esos días → Venta P2P / Compra P2P
+ *   entrada = Bs de un CONTADO en VES (±1 Bs) → Cliente VES > ARS: te mandó Bs a tu cuenta y le diste pesos
  *   salida ≈ pesos de un CONTADO × tasa neta (±3%) → Remesa (probable)
  *   el resto → Sin explicar (lo que hay que mirar a mano)
  * El banco anota lo del fin de semana el día hábil siguiente: por eso se acepta hasta COTEJO_DIAS_BANCO después.
@@ -33,6 +34,7 @@ var COTEJO_TOLERANCIA_REMESA = 0.03;   // remesa sin referencia: pesos × tasa n
 var COTEJO_P2P_ANTES_MS = 3 * 36e5, COTEJO_P2P_DESPUES_MS = 24 * 36e5;
 var COTEJO_DIAS = 30;                  // el histórico de la Brújula
 var COTEJO_DIAS_BANCO = 4;
+var COTEJO_MAX_LISTA = 200;            // movimientos con detalle que guarda para la Brújula
 var COTEJO_PROPIAS_MS = 30 * 6e4;
 var COTEJO_REM_ANTES_MS = 2 * 36e5, COTEJO_REM_DESPUES_MS = 48 * 36e5;
 var COTEJO_COMISION = /comisi|impuesto|\bigtf\b|\bitf\b|mantenimiento|canal sms|\biva\b/i;
@@ -296,6 +298,8 @@ function cotejarMercantil_(movs, pagados, saldos, fuentes) {
     if (c) usadosCli[c.id] = 1;
     m.que = 'Remesa';
     m.real = f;
+    m.quien = c ? cotejoNombre_(c.nombre) : id;
+    m.extra = c ? fmtEntero_(c.ars) + ' ARS' : '';
     m.detalle = (c ? c.nombre + ' · ' + fmtEntero_(c.ars) + ' ARS' : id) + ' (pagada desde el teléfono)';
   });
   // 3) entre tus cuentas: una salida y una entrada del mismo monto en cuentas distintas, juntas en el tiempo
@@ -334,9 +338,28 @@ function cotejarMercantil_(movs, pagados, saldos, fuentes) {
     usadas[o._i] = 1;
     m.que = tipo + ' P2P';
     m.real = o.f;
+    m.quien = (o.contra ? o.contra + ' en ' : '') + o.ex;
+    m.extra = String(dashR_(o.cant)).replace('.', ',') + ' ' + o.cripto;
     m.detalle = o.ex + ' ' + hora(o.f) + ' · ' + dashR_(o.cant) + ' ' + o.cripto + (o.contra ? ' · ' + o.contra : '');
   });
-  // 5) remesas pagadas a mano: pesos del CONTADO × tasa neta. Se asignan primero las que más se parecen.
+  // 5) clientes VES > ARS: te mandaron Bs. El comprobante trae el monto exacto y suele llegar después que la plata.
+  var cruzadas = fuentes.cruzadas || dashLeerClientesRemesa_(desde, new Date(), 'VES') || [], usadasVes = {};
+  lista.forEach(function (m) {
+    if (m.que || m.monto <= 0) return;
+    var c = cruzadas.filter(function (c) {
+      return !usadasVes[c.fila] && Math.abs(c.ars - m.monto) <= COTEJO_TOLERANCIA_BS && [0, 1].some(function (d) {
+        return cotejoEnVentana_(m, new Date(c.f.getTime() - d * 864e5), COTEJO_P2P_DESPUES_MS, COTEJO_P2P_DESPUES_MS);
+      });
+    }).sort(function (a, b) { return Math.abs(m.f - a.f) - Math.abs(m.f - b.f); })[0];
+    if (!c) return;
+    usadasVes[c.fila] = 1;
+    m.que = 'Cliente VES > ARS';
+    m.real = c.f;
+    m.quien = cotejoNombre_(c.nombre);
+    m.extra = 'te mandó Bs para recibir pesos';
+    m.detalle = c.nombre + ' · ' + m.extra;
+  });
+  // 6) remesas pagadas a mano: pesos del CONTADO × tasa neta. Se asignan primero las que más se parecen.
   var pares = [];
   lista.forEach(function (m) {
     if (m.que || m.monto >= 0) return;
@@ -352,6 +375,8 @@ function cotejarMercantil_(movs, pagados, saldos, fuentes) {
     usadosCli[c.id || c.fila] = 1;
     m.que = 'Remesa (probable)';
     m.real = c.f;
+    m.quien = cotejoNombre_(c.nombre);
+    m.extra = fmtEntero_(c.ars) + ' ARS, por monto parecido';
     m.detalle = c.nombre + ' · ' + fmtEntero_(c.ars) + ' ARS del ' + hora(c.f) + ' (por monto aproximado)';
   });
   lista.forEach(function (m) {
@@ -373,6 +398,7 @@ function cotejarMercantil_(movs, pagados, saldos, fuentes) {
     salio: Math.round(-suma(function (m) { return m.monto < 0 && m.que !== 'Entre tus cuentas'; })),
     entradas: { ventasP2P: Math.round(suma(de('Venta P2P'))),
                 otras: Math.round(suma(function (m) { return m.monto > 0 && m.que === 'Sin explicar'; })),
+                clientes: Math.round(suma(de('Cliente VES > ARS'))),
                 devoluciones: Math.round(suma(de('Devolución'))) },
     salidas: { remesas: Math.round(-suma(de('Remesa'))), remesasProbables: Math.round(-suma(de('Remesa (probable)'))),
                comprasP2P: Math.round(-suma(de('Compra P2P'))), comisiones: Math.round(-suma(de('Comisión'))),
@@ -392,6 +418,8 @@ function cotejarMercantil_(movs, pagados, saldos, fuentes) {
   r.dias = pd ? pd.dias : [];
   return r;
 }
+
+function cotejoNombre_(t) { return String(t || '').replace(/^Bexo\s+/i, ''); }
 
 /**
  * El día real de cada movimiento (m.dia, ms de las 0:00). El de la orden o el pago si se conoce, nunca después de la
@@ -417,7 +445,7 @@ function cotejoDias_(lista) {
       l.forEach(function (m, i) {
         if (m.dia !== undefined) return;
         var arriba = vecino(l, i, -1), abajo = vecino(l, i, 1);
-        if (m.que === 'Comisión' && l[i + 1]) { m.dia = l[i + 1].dia; return; }
+        if (m.que === 'Comisión' && l[i + 1]) { m.dia = l[i + 1].dia; m.pago = l[i + 1]; return; }
         if (abajo !== undefined && abajo === m.banco) m.dia = m.banco;                       // no puede ser antes
         else if (abajo !== undefined && arriba === abajo) m.dia = abajo;
         else if (m.par && m.par.dia !== undefined) m.dia = m.par.dia;
@@ -431,7 +459,8 @@ function cotejoDias_(lista) {
 
 /**
  * {hoy, dias}, o null si no hay saldos. dias: del más nuevo al más viejo, {dia, inicio, fin, entro, ventas, nVentas, remesas,
- * nRemesas, compras, comisiones, propias, sinExplicar, completo}. fin = saldo de ahora menos lo que se movió después.
+ * nRemesas, compras, clientes, devoluciones, comisiones, propias, sinExplicar, completo, lista}. lista = sus movimientos, del más
+ * nuevo al más viejo: {hora, que, quien, extra, monto, com (comisión de ese pago), quedo (saldo después)}. fin = saldo de ahora menos lo que se movió después.
  * completo = false si de alguna cuenta no se vio el día entero (la app muestra los últimos ~30 y no se buscó con la lupa): ahí inicio y fin van en null.
  */
 function cotejoPorDia_(lista, saldos, tramos, ahora, hora, enteras) {
@@ -444,7 +473,9 @@ function cotejoPorDia_(lista, saldos, tramos, ahora, hora, enteras) {
     var l = porCta[k] || [];
     if (!l.length) return;
     var vieja = l[l.length - 1];
-    entero = Math.max(entero, enteras[k] <= vieja.banco ? enteras[k] : vieja.dia + 1);
+    var e = new Date(enteras[k]);   // buscado entero desde un lunes: ese día el banco anota también el sábado y el domingo
+    var desdeE = e.getDay() === 1 ? new Date(e.getFullYear(), e.getMonth(), e.getDate() - 2).getTime() : enteras[k];
+    entero = Math.max(entero, enteras[k] <= vieja.banco ? desdeE : vieja.dia + 1);
   });
   (tramos || []).forEach(function (t) { entero = Math.max(entero, Number(t.a) + 1); });
   var porDia = {};
@@ -458,24 +489,57 @@ function cotejoPorDia_(lista, saldos, tramos, ahora, hora, enteras) {
     var remesa = function (m) { return /^Remesa/.test(m.que); }, afuera = function (m) { return m.que !== 'Entre tus cuentas'; };
     bs -= l.reduce(function (s, m) { return s + (ctas.indexOf(m.cuenta) >= 0 ? m.monto : 0); }, 0);
     var completo = dia >= entero;
-    return {
+    var r = {
       dia: hora(new Date(dia + 12 * 36e5)).slice(0, 5), completo: completo,
       inicio: completo ? Math.round(bs) : null, fin: completo || dia === hoy0 ? Math.round(fin) : null,
       entro: suma(function (m) { return m.monto > 0 && afuera(m); }),
       ventas: suma(es('Venta P2P')), nVentas: l.filter(es('Venta P2P')).length,
       salio: suma(function (m) { return m.monto < 0 && afuera(m); }),
-      remesas: suma(remesa), nRemesas: l.filter(remesa).length, compras: suma(es('Compra P2P')), comisiones: suma(es('Comisión')),
+      remesas: suma(remesa), nRemesas: l.filter(remesa).length, compras: suma(es('Compra P2P')),
+      clientes: suma(es('Cliente VES > ARS')), devoluciones: suma(es('Devolución')), comisiones: suma(es('Comisión')),
       propias: suma(function (m) { return m.monto < 0 && !afuera(m); }),
       sinExplicar: l.filter(es('Sin explicar')).length
     };
+    r.lista = cotejoListaDia_(l, r, hora);
+    return r;
   };
   var dias = Object.keys(porDia).map(Number).sort(function (a, b) { return b - a; }).map(resumen);
+  // Todo va en una celda de Estado_Bot (hasta 50.000 letras): con muchos movimientos, los días más viejos van sin lista.
+  var quedan = COTEJO_MAX_LISTA;
+  dias.forEach(function (d) {
+    quedan -= d.lista.length;
+    if (quedan < 0) d.lista = [];
+  });
   var hoy = dias[0];
-  hoy.lista = porDia[hoy0].filter(function (m) { return m.que !== 'Entre tus cuentas' && m.que !== 'Comisión'; })
-    .sort(function (a, b) { return (b.real || 0) - (a.real || 0); }).slice(0, 40).map(function (m) {
-      return { monto: dashR_(m.monto, 2), que: m.que, detalle: m.detalle || m.desc, hora: m.real ? hora(m.real).slice(6) : '' };
-    });
   return { hoy: hoy, dias: dias.slice(1) };
+}
+
+/** Los movimientos de un día para mostrar. Los pases entre tus cuentas y las comisiones no van sueltos (la comisión, en su pago). */
+function cotejoListaDia_(l, dia, hora) {
+  var filas = l.filter(function (m) { return m.que !== 'Entre tus cuentas' && !(m.que === 'Comisión' && m.pago && l.indexOf(m.pago) >= 0 && m.pago.que !== 'Entre tus cuentas'); });
+  var cuando = function (m) { return m.real || m.horaReal; };
+  // En cada cuenta manda el orden del banco (una compra se paga minutos después de la hora de su orden); las dos cuentas se
+  // intercalan por hora.
+  var porCta = {}, orden = [];
+  filas.sort(cotejoOrden_).forEach(function (m) { (porCta[m.cuenta] = porCta[m.cuenta] || []).push(m); });
+  while (orden.length < filas.length) {
+    var lado = Object.keys(porCta).filter(function (k) { return porCta[k].length; }).sort(function (a, b) {
+      return (cuando(porCta[b][0]) || Infinity) - (cuando(porCta[a][0]) || Infinity) || 0;
+    })[0];
+    orden.push(porCta[lado].shift());
+  }
+  filas = orden;
+  var salida = filas.map(function (m) {
+    var com = m.que === 'Comisión' ? 0 : l.reduce(function (s, x) { return s + (x.que === 'Comisión' && x.pago === m ? x.monto : 0); }, 0);
+    var x = { monto: dashR_(m.monto, 2), que: m.que, quien: m.quien || m.desc.slice(0, 60), extra: m.extra || (m.que === 'Sin explicar' ? 'cuenta ' + m.cuenta : ''), hora: cuando(m) ? hora(cuando(m)).slice(6) : '' };
+    if (com) x.com = dashR_(com, 2);
+    return x;
+  });
+  if (dia.inicio === null) return salida;
+  var bs = dia.fin;
+  salida.forEach(function (x) { x.quedo = Math.round(bs); bs -= x.monto + (x.com || 0); });
+  if (Math.abs(bs - dia.inicio) > 5) salida.forEach(function (x) { delete x.quedo; });   // un pase con la otra punta en otro día: no cierra
+  return salida;
 }
 
 /** Por cuenta: {'*1238': {entro, salio, propiasEntro, propiasSalio, n}} (entró/salió sin contar lo de entre tus cuentas). */

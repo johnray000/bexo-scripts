@@ -711,7 +711,7 @@ def recorrer(dias=None, rango=None):
             faltan += resto
             lupa['faltan'] += [{'cuenta': c, 'f': d} for d in faltan]
             if faltan:
-                avisos.append('En la %s no pude ver entero el %s. Pedilo desde la Brújula, en "Revisar otros días".'
+                avisos.append('En la %s no pude ver entero el %s. Pedilo desde la Brújula, en "Otros días".'
                               % (c, ', '.join(d.strftime('%d/%m') for d in sorted(faltan))))
             for d in buscar:
                 if d in faltan:
