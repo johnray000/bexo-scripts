@@ -251,8 +251,10 @@ table.mg tr.mer b{color:var(--warn)}
 .cot-l{display:flex;justify-content:space-between;gap:12px;font-size:13.5px;padding:7px 0;border-top:1px solid var(--line)}.cot-l b,.cot-l span:last-child{font-variant-numeric:tabular-nums;white-space:nowrap}
 .cot-dias{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:8px}.cot-dia{border:1px solid var(--line);border-radius:7px;background:transparent;color:var(--mut);font:inherit;font-size:12.5px;padding:4px 11px;cursor:pointer}
 .cot-dia.on{background:#1f2a3a;border-color:#3a4a62;color:var(--tx)}.cot-dia.raro{border-color:var(--warn)}
-.cot-barra{margin-bottom:14px}.cot-barra>.note b{color:var(--tx)}.cot-tira{display:flex;gap:2px;height:10px;border-radius:5px;overflow:hidden;margin:7px 0 8px}.cot-tira i{display:block;min-width:3px}
-.cot-ley{display:flex;flex-wrap:wrap;gap:4px 16px;font-size:12px;color:var(--mut)}.cot-ley span{white-space:nowrap}.cot-ley i{display:inline-block;width:8px;height:8px;border-radius:2px;margin-right:6px}.cot-ley b{color:var(--tx);font-weight:600;font-variant-numeric:tabular-nums}
+.cot-barra{margin-bottom:14px}.cot-barra>.note b{color:var(--tx)}.cot-tira{position:relative;margin-top:7px;border-radius:7px;overflow:hidden}
+.cot-tira i{position:absolute;box-sizing:border-box;display:flex;flex-direction:column;justify-content:center;padding:0 4px;overflow:hidden;white-space:nowrap;font-style:normal;line-height:1.2;border-radius:3px;color:#fff}.cot-tira i.l{flex-direction:row;justify-content:flex-start;align-items:center;gap:4px}
+.cot-tira b{font-weight:600}.cot-tira span{opacity:.82;font-variant-numeric:tabular-nums}
+.cot-tira .rem{background:#7a5a12}.cot-tira .com{background:#553a94}.cot-tira .que{background:#1f6f34}.cot-tira .rar{background:#9e2f2a}
 .cot-mas{margin-top:8px}
 .cot-t td,.cot-t th{white-space:nowrap;padding:7px 8px}.cot-t td.q{white-space:normal;width:99%}.cot-t tr:last-child td{border-bottom:0}
 .cot-tag{font-size:11.5px;border-radius:5px;padding:2px 7px;background:#1d2733;color:#a9c7ee}.cot-tag.rem{background:#33270c;color:#f3d48a}.cot-tag.com{background:#2a2140;color:#cdb8f5}.cot-tag.raro{background:#3a1613;color:#ffc9c4}.cot-tag.otro{background:#20262e;color:var(--mut)}
@@ -1038,29 +1040,129 @@ table.mg tr.mer b{color:var(--warn)}
   // 22/12, john: "no me dice nada esos totales". A la izquierda cuánto tenés y la cuenta del día; a la derecha cada
   // movimiento con quién fue y cuánto quedó. Los días se eligen arriba.
   var COT = { r: null, dia: '', todos: false }, COT_FILAS = 10;
-  // La barra: de los Bs que hubo ese día, en qué se fueron y cuánto quedó. Con muchas remesas van las 4 más grandes (por
-  // cliente, y solo si se llegan a ver) y el resto junto.
+  // La barra: de los Bs que hubo ese día, en qué se fueron y cuánto quedó. Cada cliente es un bloque del tamaño de lo que
+  // se le pagó, con el nombre y el monto escritos adentro. Con muchos, la barra se hace más alta, la letra más chica y el
+  // nombre más corto; los que ni así entran van juntos en "+N".
   function barraCotejo(h) {
-    var hubo = h.inicio == null ? h.salio : h.inicio + h.entro, partes = [], porCli = {};
+    var hubo = h.inicio == null ? h.salio : h.inicio + h.entro;
     if (!(hubo > 0) || !(h.salio > 0)) return '';
+    return '<div class="cot-barra"><div class="note">' + (h.inicio == null ? 'Salieron <b>' + n(hubo) + ' Bs</b>' : 'Tuviste <b>' + n(hubo) + ' Bs</b> para usar: ' + n(h.inicio) + ' del día anterior y ' + n(h.entro) + ' que entraron') +
+      (h.comisiones ? '. El banco cobró ' + n(h.comisiones) + ' de comisión' : '') + '</div><div class="cot-tira" id="cotTira" role="img"></div></div>';
+  }
+  // Un nombre de la agenda, del más completo al más corto: "Tito Bravo", "Tito B.", "Tito". Sin emojis, números ni
+  // paréntesis. `repetidos` son los primeros nombres que ese día tiene más de un cliente: esos no se dejan solos.
+  function nombreLimpio(t) {
+    var p = t.replace(/^bexo\s+/i, '').replace(/\(.*?\)/g, ' ').replace(/[^A-Za-zÀ-ÿ.' ]/g, ' ').split(/\s+/).filter(function (x) { return x.replace(/\./g, '').length > 1 && !/^(el|la|los|las|de|del)$/i.test(x); });
+    return p.length ? p : [t.replace(/^bexo\s+/i, '') || '?'];
+  }
+  function nombresCortos(t, repetidos) {
+    var p = nombreLimpio(t), uno = p[0], l = [p.join(' ')];
+    if (p.length > 2) l.push(uno + ' ' + p[1]);
+    if (p.length > 1) l.push(uno + ' ' + p[1].charAt(0) + '.');
+    if (p.length > 1 && !repetidos[uno.toLowerCase()]) l.push(uno);
+    return l;
+  }
+  var medirTxt = (function () {
+    var c = document.createElement('canvas').getContext('2d'), fam = '';
+    return function (t, px, peso) { fam = fam || getComputedStyle(document.body).fontFamily; c.font = peso + ' ' + px + 'px ' + fam; return c.measureText(t).width + 1; };
+  })();
+  // Qué escribir en un bloque de w × h: {t, px, m (letra del monto, 0 = no entra), linea}. null si no entra ni el nombre.
+  function textoBloque(x, w, h) {
+    var libre = w - 8, monto = n(x.v), r = null, letras = [12.5, 11, 10, 9];
+    for (var i = 0; i < letras.length && !r; i++) for (var j = 0; j < x.nombres.length && !r; j++)
+      if (h >= letras[i] * 1.2 + 1 && medirTxt(x.nombres[j], letras[i], 600) <= libre) r = { t: x.nombres[j], px: letras[i], m: 0 };
+    if (!r) {   // ni el nombre solo: las primeras letras, si quedan al menos 4
+      var corto = x.nombres[x.nombres.length - 1];
+      for (var k = corto.length - 1; k >= 4 && !r && h >= 12; k--) if (medirTxt(corto.slice(0, k) + '.', 9, 600) <= libre) r = { t: corto.slice(0, k) + '.', px: 9, m: 0 };
+    }
+    if (!r) return null;
+    [11, 10, 9].forEach(function (px) {
+      if (r.m || px > r.px) return;
+      if (h >= (r.px + px) * 1.2 + 2 && medirTxt(monto, px, 400) <= libre) r.m = px;
+      else if (medirTxt(r.t, r.px, 600) + 4 + medirTxt(monto, px, 400) <= libre) { r.m = px; r.linea = true; }
+    });
+    return r;
+  }
+  // Reparte los bloques (de mayor a menor) en un rectángulo, con el área de cada uno según su monto y lo más parecidos
+  // posible a 2,4 de ancho por 1 de alto, que es donde mejor entra un nombre.
+  function repartirBloques(l, x, y, w, h) {
+    var sal = [], total = l.reduce(function (s, b) { return s + b.v; }, 0), i = 0;
+    while (i < l.length) {
+      var columna = w > h * 2.4, lado = columna ? h : w, otro = columna ? w : h, mejor = Infinity, k = 0, suma = 0, sumaK = 0;
+      for (var j = i; j < l.length; j++) {
+        suma += l[j].v;
+        var g = otro * suma / total, peor = 0;
+        for (var q = i; q <= j; q++) { var z = lado * l[q].v / suma, f = columna ? g / z / 2.4 : z / g / 2.4; peor = Math.max(peor, f, 1 / f); }
+        if (peor > mejor) break;
+        mejor = peor; k = j + 1; sumaK = suma;
+      }
+      var grosor = otro * sumaK / total, pos = columna ? y : x;
+      for (; i < k; i++) {
+        var largo = lado * l[i].v / sumaK;
+        sal.push(columna ? { b: l[i], x: x, y: pos, w: grosor, h: largo } : { b: l[i], x: pos, y: y, w: largo, h: grosor });
+        pos += largo;
+      }
+      if (columna) { x += grosor; w -= grosor; } else { y += grosor; h -= grosor; }
+      total -= sumaK;
+    }
+    return sal;
+  }
+  function pintarBarra(h) {
+    var caja = $('cotTira'), W = caja ? caja.clientWidth : 0;
+    if (!W) return;
+    var porCli = {}, primeros = {}, repetidos = {};
     (h.lista || []).forEach(function (m) {
-      if (/^Remesa/.test(m.que) && m.quien) { var c = porCli[m.quien] = porCli[m.quien] || { t: m.quien, v: 0, n: 0 }; c.v -= m.monto; c.n++; }
+      if (/^Remesa/.test(m.que) && m.quien) { var c = porCli[m.quien] = porCli[m.quien] || { cls: 'rem', t: m.quien, v: 0, n: 0 }; c.v -= m.monto; c.n++; }
     });
     var cli = Object.keys(porCli).map(function (k) { return porCli[k]; }).sort(function (a, b) { return b.v - a.v; });
-    var solos = cli.filter(function (c, i) { return i < 4 && c.v / hubo >= 0.04; });
-    if (cli.length - solos.length === 1) solos = cli;   // "otra remesa" sola no ahorra nada: va con su nombre
-    var AMB = ['#e3b341', '#c99a2e', '#a87f24', '#87661d', '#6d5318'];
-    solos.forEach(function (c, i) { partes.push({ t: c.t + (c.n > 1 ? ' (' + c.n + ')' : ''), v: c.v, c: AMB[i] }); });
-    var restoV = h.remesas - solos.reduce(function (s, c) { return s + c.v; }, 0), restoN = h.nRemesas - solos.reduce(function (s, c) { return s + c.n; }, 0);
-    if (restoN > 0 && restoV > 1) partes.push({ t: restoN + (solos.length ? ' remesas más' : restoN === 1 ? ' remesa' : ' remesas'), v: restoV, c: '#5c4a20' });
-    if (h.compras) partes.push({ t: 'Compras de USDT', v: h.compras, c: '#8957e5' });
-    if (h.comisiones) partes.push({ t: 'Comisiones', v: h.comisiones, c: '#6e7681' });
-    var raro = h.salio - h.remesas - h.compras - h.comisiones;
-    if (raro > 1) partes.push({ t: 'Sin reconocer', v: raro, c: '#f85149' });
-    if (h.inicio != null && h.fin > 0) partes.push({ t: 'Quedó', v: h.fin, c: '#3fb950' });
-    return '<div class="cot-barra"><div class="note">' + (h.inicio == null ? 'Salieron <b>' + n(hubo) + ' Bs</b>' : 'Tuviste <b>' + n(hubo) + ' Bs</b> para usar: ' + n(h.inicio) + ' del día anterior y ' + n(h.entro) + ' que entraron') + '</div>' +
-      '<div class="cot-tira" aria-hidden="true">' + partes.map(function (x) { return '<i style="flex:' + Math.max(1, Math.round(x.v)) + ' 0 0;background:' + x.c + '" title="' + esc(x.t) + ': ' + n(x.v) + '"></i>'; }).join('') + '</div>' +
-      '<div class="cot-ley">' + partes.map(function (x) { return '<span><i style="background:' + x.c + '"></i>' + esc(x.t) + ' <b>' + n(x.v) + '</b></span>'; }).join('') + '</div></div>';
+    cli.forEach(function (c) { var u = nombreLimpio(c.t)[0].toLowerCase(); if (primeros[u]) repetidos[u] = 1; primeros[u] = 1; });
+    cli.forEach(function (c) { c.nombres = nombresCortos(c.t, repetidos); if (c.n > 1) c.t += ' (' + c.n + ' remesas)'; });
+    var sinNombre = h.nRemesas - cli.reduce(function (s, c) { return s + c.n; }, 0), vSin = h.remesas - cli.reduce(function (s, c) { return s + c.v; }, 0);
+    // los que no entran, juntos: "+N"
+    var juntar = function (l) {
+      var k = l.reduce(function (s, c) { return s + (c.varios || 1); }, 0);
+      return { cls: 'rem', varios: k, v: l.reduce(function (s, c) { return s + c.v; }, 0), t: l.map(function (c) { return c.t + ' ' + n(c.v); }).join(', '), nombres: ['+' + k + ' más', '+' + k] };
+    };
+    if (sinNombre > 0 && vSin > 1) cli.push({ cls: 'rem', t: 'Sin nombre', varios: sinNombre, v: vSin, nombres: [sinNombre + (sinNombre === 1 ? ' remesa' : ' remesas'), '+' + sinNombre] });
+    var raro = h.salio - h.remesas - h.compras - h.comisiones, otros = [];
+    if (h.compras) otros.push({ cls: 'com', t: 'Compras de USDT', v: h.compras, nombres: ['Compras de USDT', 'Compras'] });
+    if (raro > 1) otros.push({ cls: 'rar', t: 'Sin reconocer', v: raro, nombres: ['Sin reconocer', '?'] });
+    if (h.inicio != null && h.fin > 0) otros.push({ cls: 'que', t: 'Quedó', v: h.fin, nombres: ['Quedó'] });
+    // Las cuatro partes van de izquierda a derecha según su monto, con un mínimo para que se pueda leer lo de adentro.
+    // Las remesas piden más si son muchas: cuando quedó casi toda la plata, lo verde se achica para que entren los nombres.
+    var partes = (cli.length ? [{ v: cli.reduce(function (s, c) { return s + c.v; }, 0) }] : []).concat(otros);
+    var total = partes.reduce(function (s, p) { return s + p.v; }, 0);
+    partes.forEach(function (p, i) { p.min = i === 0 && cli.length ? Math.max(62, Math.min(W * 0.6, cli.length * 42)) : 62; p.w = Math.max(p.min, W * p.v / total); });
+    var sobra = partes.reduce(function (s, p) { return s + p.w; }, 0) - W, ancha = partes.reduce(function (s, p) { return s + (p.w - p.min); }, 0);
+    partes.forEach(function (p) { p.w -= sobra * (p.w - p.min) / (ancha || 1); });
+    var armar = function (l, H) {
+      var x = 0, sal = l.length ? repartirBloques(l, 0, 0, partes[0].w, H) : [];
+      if (l.length) x = partes[0].w;
+      otros.forEach(function (o) { sal.push({ b: o, x: x, y: 0, w: o.w, h: H }); x += o.w; });
+      sal.forEach(function (c) { c.txt = textoBloque(c.b, c.w - 2, c.h - 2); });
+      return sal;
+    };
+    // La barra más baja (hasta 100) donde entran todos con su monto; si no, la más baja donde entran todos los nombres; si no, la más
+    // alta con los más chicos juntos.
+    var ALTOS = [40, 56, 76, 100, 128, 160], H = 0, sal = null, prueba;
+    ALTOS.forEach(function (a) { if (!sal && a <= 100) { prueba = armar(cli, a); if (prueba.every(function (c) { return c.txt && c.txt.m; })) { sal = prueba; H = a; } } });
+    ALTOS.forEach(function (a) { if (!sal) { prueba = armar(cli, a); if (prueba.every(function (c) { return c.txt; })) { sal = prueba; H = a; } } });
+    if (!sal) {
+      H = ALTOS[ALTOS.length - 1];
+      for (var q = cli.length - 2; q >= 0; q--) {
+        var l = cli.slice(0, q).concat(juntar(cli.slice(q))).sort(function (a, b) { return b.v - a.v; });
+        sal = armar(l, H);
+        if (sal.every(function (c) { return c.txt || c.b.cls !== 'rem'; })) break;
+      }
+      sal = sal || armar(cli, H);
+    }
+    caja.style.height = H + 'px';
+    caja.setAttribute('aria-label', sal.map(function (c) { return c.b.t + ' ' + n(c.b.v); }).join(', '));
+    caja.innerHTML = sal.map(function (c) {
+      var t = c.txt;
+      return '<i class="' + c.b.cls + (t && t.linea ? ' l' : '') + '" title="' + esc(c.b.t) + ': ' + n(c.b.v) + ' Bs" style="left:' + c.x.toFixed(1) + 'px;top:' + c.y.toFixed(1) + 'px;width:' + Math.max(1, c.w - 2).toFixed(1) + 'px;height:' + Math.max(1, c.h - 2).toFixed(1) + 'px">' +
+        (t ? '<b style="font-size:' + t.px + 'px">' + esc(t.t) + '</b>' + (t.m ? '<span style="font-size:' + t.m + 'px">' + n(c.b.v) + '</span>' : '') : '') + '</i>';
+    }).join('');
   }
   function renderCotejo(r) {
     COT.r = r;
@@ -1115,12 +1217,21 @@ table.mg tr.mer b{color:var(--warn)}
     $('cotCuerpo').innerHTML = '<div class="cot-2"><div>' + izq + '</div><div><div class="cot-dias">' + dias.map(function (x) {
       return '<button type="button" class="cot-dia' + (x === h ? ' on' : '') + (x.sinExplicar ? ' raro' : '') + '" aria-pressed="' + (x === h) + '" data-dia="' + esc(x.dia) + '">' + nombre(x.dia) + '</button>';
     }).join('') + '</div>' + barraCotejo(h) + tabla + falta + '</div></div>';
+    COT.pintar = function () { pintarBarra(h); };
+    COT.pintar();
     $('cotCuerpo').querySelectorAll('.cot-dia').forEach(function (b) {
       b.onclick = function () { COT.dia = b.getAttribute('data-dia') === dias[0].dia ? '' : b.getAttribute('data-dia'); COT.todos = false; renderCotejo(COT.r); };
     });
     if ($('cotMas')) $('cotMas').onclick = function () { COT.todos = true; renderCotejo(COT.r); };
     estadoCotejo();
   }
+
+  // La barra se arma a medida del ancho: se rehace si cambia (girar el teléfono) o cuando termina de cargar la letra.
+  (function () {
+    var ancho = 0;
+    if (window.ResizeObserver) new ResizeObserver(function () { var w = $('cotCuerpo').clientWidth; if (w !== ancho) { ancho = w; if (COT.pintar) COT.pintar(); } }).observe($('cotCuerpo'));
+    if (document.fonts && document.fonts.ready) document.fonts.ready.then(function () { if (COT.pintar) COT.pintar(); });
+  })();
 
   // ---------- secciones deshabilitadas: las que tienen data-off ----------
   (function () {
