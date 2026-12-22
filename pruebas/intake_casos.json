@@ -757,5 +757,56 @@
   "mensajes": [
    "76.900 pesos"
   ]
+ },
+ {
+  "nombre": "transferencia a banco venezolano sin moneda (son Bs)",
+  "texto": "Hola amigo buenas tardes\nTendrás para hacerme una transferencia por 100.000 a mi cuenta de Banesco?",
+  "intenciones": [
+   "saludo",
+   "disponibilidad",
+   "datos_cuenta"
+  ],
+  "tipos": [
+   "saludo",
+   "disponible",
+   "calculo"
+  ],
+  "mensajes": [
+   "Hola buenas tardes como estás",
+   "Si tengo disponibilidad",
+   "192.300 pesos"
+  ]
+ },
+ {
+  "nombre": "pago movil sin moneda (son Bs)",
+  "texto": "Me puedes hacer un pago movil de 52.000?",
+  "tipos": [
+   "disponible",
+   "calculo"
+  ],
+  "mensajes": [
+   "Si tengo disponibilidad",
+   "100.000 pesos"
+  ]
+ },
+ {
+  "nombre": "pesos dichos a banco venezolano siguen siendo pesos",
+  "texto": "Tendrás para hacerme una transferencia de 50.000 pesos a mi Banesco?",
+  "tipos": [
+   "disponible"
+  ],
+  "no": [
+   "calculo"
+  ]
+ },
+ {
+  "nombre": "te paso plata para mi banesco: son pesos",
+  "texto": "Te paso 50.000 para mi Banesco, tendrás disponibilidad?",
+  "tipos": [
+   "disponible"
+  ],
+  "no": [
+   "calculo"
+  ]
  }
 ]
