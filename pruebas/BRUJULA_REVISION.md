@@ -10,6 +10,10 @@ Corre `apps-script/20_DashboardP2P.gs` y `22_RevisionBrujula.gs` con órdenes de
 falló en producción (anuncio viejo de Binance como "Revisar", OKX sin moneda, compra OKX repetida, subida atrasada,
 anuncios OKX apagados sin motivo, etc.). Correrlas antes de subir cualquier cambio del tablero.
 
+Apartado "Zelle de confianza" (`vps/zelle_confianza.py`, busca solo cuando john toca Buscar):
+
+    python3 pruebas/probar_zelle_confianza.py
+
 ## 2. Revisión de los datos reales (hoja `Revision_Brujula`)
 
 Cada vez que la Brújula pide los números (cada 10 min), el Apps Script revisa Ordenes_P2P y deja el resultado en la

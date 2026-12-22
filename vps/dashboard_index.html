@@ -326,6 +326,25 @@ table.mg tr.mer b{color:var(--warn)}
 .mf-pos{text-align:center;font-size:13px;color:var(--mut);white-space:nowrap}.mf-pos b{color:var(--tx);font-size:15px}
 .mf-a{font-size:12.5px;color:var(--tx);white-space:nowrap}.mf-a span{color:var(--mut)}
 @media (max-width:600px){.mov{grid-template-columns:1fr}.mf{grid-template-columns:minmax(0,1fr) auto auto;gap:4px 10px}.mf-a{grid-column:1/-1;padding-left:16px}}
+
+/* "Zelle de confianza": colapsado, busca solo cuando se toca Buscar (21/12) */
+.zl>summary{cursor:pointer;list-style:none;display:flex;align-items:center;gap:8px;font-size:14px;font-weight:600}
+.zl>summary::-webkit-details-marker{display:none}
+.zl>summary:before{content:"▸";color:var(--mut)}.zl[open]>summary:before{content:"▾"}
+.zl>summary span{margin-left:auto;font-weight:400;color:var(--mut);font-size:12px;text-align:right}
+.zl-form{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin:14px 0 8px}
+.zl-form input{width:130px;background:#0f141b;border:1px solid var(--line);border-radius:8px;color:var(--tx);font:inherit;font-size:16px;padding:9px 11px}
+.zl-form button.ir{background:var(--ok);color:#06210f;border:0;border-radius:8px;font:inherit;font-weight:650;padding:10px 18px;cursor:pointer}
+.zl-form button.ir:disabled{opacity:.5;cursor:default}
+.zl .chip{padding:8px 13px}
+.zl h3{font-size:12.5px;margin:16px 0 4px;font-weight:600}
+.zl-f{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:10px 0;border-top:1px solid #1d2430}
+.zl-f.no .q{opacity:.55}
+.zl-f .q{min-width:0;font-size:13.5px;overflow-wrap:anywhere}.zl-f .q small{display:block;color:var(--mut);font-size:12px;margin-top:2px}
+.zl-b{display:flex;gap:6px;flex:none}
+.zl-b a{color:var(--acc);border:1px solid #2c4a6e;border-radius:8px;padding:8px 12px;font-size:12.5px;text-decoration:none;white-space:nowrap}
+.zl-msj{background:#0f141b;border-radius:8px;padding:10px 12px;font-size:13px;margin-top:6px;overflow-wrap:anywhere}
+@media (max-width:560px){.zl-f{flex-direction:column;align-items:stretch;gap:8px}.zl>summary span{display:none}}
 </style>
 </head>
 <body>
@@ -456,6 +475,21 @@ table.mg tr.mer b{color:var(--warn)}
     <div id="cotSin"></div>
     <div class="cot-pie"><button class="chip" id="btnCot" type="button">Cotejar Mercantil</button>
       <span class="note" id="cotNota">El teléfono abre Mercantil, ponés tu huella y lee lo nuevo desde la última vez. El resumen es de los últimos 7 días.</span></div>
+  </div>
+
+  <div class="card" style="margin-bottom:14px">
+    <details class="zl" id="zelle">
+      <summary>Zelle de confianza <span>buscar con quién ya operaste</span></summary>
+      <form class="zl-form" id="zlForm">
+        <button class="chip on" type="button" data-lado="compra">Compro USDT</button>
+        <button class="chip" type="button" data-lado="venta">Vendo USDT</button>
+        <input id="zlMonto" type="text" inputmode="decimal" placeholder="350" aria-label="Monto en USDT" autocomplete="off">
+        <span class="note">USDT</span>
+        <button class="ir" id="zlIr" type="submit">Buscar</button>
+      </form>
+      <div class="note" id="zlNota">Busca en Binance en el momento, solo cuando tocás Buscar.</div>
+      <div id="zlRes"></div>
+    </details>
   </div>
 
   <div class="card" id="cliCard" style="margin-bottom:14px">
@@ -1227,6 +1261,69 @@ table.mg tr.mer b{color:var(--warn)}
         : (x.error || 'No pude avisarle al teléfono');
     }).catch(function () { $('cotNota').textContent = 'No pude avisarle al teléfono'; });
   };
+
+  // ---------- Zelle de confianza (vps/zelle_confianza.py): nada corre hasta tocar Buscar ----------
+  var zlLado = 'compra', zlMensaje = '';
+  var zlUsd = function (x) { return n(x, x % 1 ? 2 : 0); };
+  var zlFecha = function (ms) { return ms ? new Date(ms).toLocaleDateString('es-UY', { day: 'numeric', month: 'numeric', year: '2-digit' }) : '—'; };
+  var zlLink = function (url, txt) { return url ? '<a href="' + esc(url) + '" target="_blank" rel="noopener noreferrer">' + txt + '</a>' : ''; };
+  function pintarZelle(r) {
+    var compra = r.lado === 'compra';
+    var filaAnuncio = function (a) {
+      return '<div class="zl-f' + (a.sirve ? '' : ' no') + '"><div class="q"><b>' + esc(a.apodo) + '</b> ' + (compra ? 'vende' : 'compra') + ' a <b>' + n(a.precio, 3) + '</b>' +
+        '<small>' + (a.sirve ? (compra ? 'Pagás ' : 'Recibís ') + n(a.usd, 2) + ' USD por ' + zlUsd(r.monto) + ' USDT · ' : 'No acepta tu monto · ') +
+        'de ' + zlUsd(a.min) + ' a ' + zlUsd(a.max) + ' USD</small>' +
+        '<small>' + a.n + (a.n === 1 ? ' orden completada' : ' órdenes completadas') + ' con vos, la última el ' + zlFecha(a.ultima) +
+        (a.usdAntes ? ', ya operaron en USD' : ', nunca en USD') + '</small></div><div class="zl-b">' + zlLink(a.link, 'Ver perfil') + '</div></div>';
+    };
+    var sirven = r.conAnuncio.filter(function (a) { return a.sirve; }), otros = r.conAnuncio.filter(function (a) { return !a.sirve; });
+    var h = '<h3>Con anuncio ahora</h3>' + (sirven.length ? sirven.map(filaAnuncio).join('') :
+      '<div class="empty">Nadie conocido tiene ahora un anuncio con Zelle para ' + zlUsd(r.monto) + ' USDT.</div>');
+    if (otros.length) h += '<h3>Con anuncio, pero para otro monto</h3>' + otros.map(filaAnuncio).join('');
+    h += '<h3>' + (compra ? 'Ya te vendieron en USD' : 'Ya te compraron en USD') + ', ahora sin anuncio con Zelle</h3>';
+    h += r.escribir.length ? r.escribir.map(function (e) {
+      return '<div class="zl-f"><div class="q"><b>' + esc(e.apodo || 'Sin apodo') + '</b> · ' + e.montos.map(zlUsd).join(' + ') + ' USD' +
+        '<small>Última: ' + zlFecha(e.ultima) + ' · ' + (e.zelle ? 'por Zelle' : 'método sin confirmar') + ' · orden ' + esc(e.orden) + '</small></div>' +
+        '<div class="zl-b">' + zlLink(e.link, 'Ver perfil') + zlLink(e.linkOrden, 'Ver orden') + '</div></div>';
+    }).join('') : '<div class="empty">Nadie más.</div>';
+    if (r.miPerfil) {
+      zlMensaje = 'Hola, ya operamos antes por Binance P2P. ' + (compra ? '¿Me vendés ' : '¿Me comprás ') + zlUsd(r.monto) + ' USDT por Zelle? ' +
+        'Mi perfil, con mis anuncios: ' + r.miPerfil;
+      h += '<h3>Mensaje para mandarles</h3><div class="zl-msj" id="zlMsj">' + esc(zlMensaje) + '</div>' +
+        '<div style="margin-top:8px"><button class="chip" type="button" id="zlCopiar">Copiar mensaje</button></div>';
+    }
+    $('zlRes').innerHTML = h;
+    $('zlNota').textContent = 'Revisé ' + r.revisados + ' anuncios de Binance con Zelle' + (r.completo ? '.' : ' (hay más, no llegué a verlos todos).');
+    if ($('zlCopiar')) $('zlCopiar').onclick = copiarZelle;
+  }
+  function copiarZelle() {   // por Tailscale la página es http: ahí no existe navigator.clipboard
+    var t = document.createElement('textarea'), ok = false;
+    t.value = zlMensaje; t.style.position = 'fixed'; t.style.opacity = '0';
+    document.body.appendChild(t); t.select();
+    try { ok = document.execCommand('copy'); } catch (e) { ok = false; }
+    document.body.removeChild(t);
+    $('zlCopiar').textContent = ok ? 'Copiado' : 'No pude copiar: mantené apretado el texto';
+  }
+  Array.prototype.forEach.call(document.querySelectorAll('#zlForm [data-lado]'), function (b) {
+    b.onclick = function () {
+      zlLado = b.getAttribute('data-lado');
+      Array.prototype.forEach.call(document.querySelectorAll('#zlForm [data-lado]'), function (x) { x.className = 'chip' + (x === b ? ' on' : ''); });
+      $('zlRes').innerHTML = '';
+    };
+  });
+  $('zlForm').onsubmit = function (ev) {
+    ev.preventDefault();
+    var monto = $('zlMonto').value.trim().replace(',', '.');
+    $('zlRes').innerHTML = '';
+    if (!(+monto > 0)) { $('zlNota').textContent = 'Poné un monto en USDT, por ejemplo 350.'; return; }
+    $('zlIr').disabled = true;
+    $('zlNota').textContent = 'Buscando en Binance… puede tardar medio minuto.';
+    fetch('zelle?lado=' + zlLado + '&monto=' + encodeURIComponent(monto), { cache: 'no-store' }).then(function (r) { return r.json(); })
+      .then(function (r) { if (r.error) $('zlNota').textContent = r.error + '.'; else pintarZelle(r); })
+      .catch(function () { $('zlNota').textContent = 'No pude buscar. Probá de nuevo en un minuto.'; })
+      .then(function () { $('zlIr').disabled = false; });
+  };
+
   cargar();
   setInterval(cargar, 60000);
 })();

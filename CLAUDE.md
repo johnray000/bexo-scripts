@@ -9,7 +9,7 @@ la Brújula P2P y el intake de clientes. El radar de spreads vive en otro repo (
 |---|---|---|
 | `apps-script/` | Google Apps Script (planilla "WZP INTAKE docker google cloud") | `sh ~/bexo-scripts/actualizar.sh` en el teléfono |
 | `telefono/`, `*.py` de la raíz | Teléfono (Termux + ADB) | el mismo `actualizar.sh` (los scripts leen de `~/bexo-scripts`) |
-| `vps/dashboard_*`, `vps/revisar_brujula.py` | VPS, servicio `dashboard-p2p` (Brújula P2P, puerto 8091) | `curl -fsSL https://raw.githubusercontent.com/johnray000/bexo-scripts/main/vps/actualizar_brujula.sh \| sudo bash` |
+| `vps/dashboard_*`, `vps/zelle_confianza.py`, `vps/revisar_brujula.py` | VPS, servicio `dashboard-p2p` (Brújula P2P, puerto 8091) | `curl -fsSL https://raw.githubusercontent.com/johnray000/bexo-scripts/main/vps/actualizar_brujula.sh \| sudo bash` |
 | `vps/` (resto) | VPS (WAHA, relay, cron) | cada script dice cómo se instala |
 
 ## VPS: acceso y memoria (revisión 15/12)
