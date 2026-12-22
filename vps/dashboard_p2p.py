@@ -197,6 +197,42 @@ def anuncios_desde_radar(ex='okexp2p', con_uyu=False):
     return vivos
 
 
+def bitget_pistas(ahora=None):
+    """Cómo está el P2P de Bitget en UYU, VES y ARS, con las cotizaciones que guarda el radar (7 días): precio ahora y
+    margen si publicás primero en las dos puntas (venta = lo que piden, compra = lo que pagan). None sin datos."""
+    if not os.path.exists(RADAR_DB):
+        return None
+    ahora = ahora or time.time()
+    try:
+        con = sqlite3.connect(f'file:{RADAR_DB}?mode=ro', uri=True, timeout=5)
+        try:
+            filas = con.execute("SELECT ts, fiat, ask, bid FROM cotizaciones WHERE ex = 'bitgetp2p' AND coin = 'USDT' "
+                                "AND fiat IN ('UYU','VES','ARS') AND ts >= ? AND ask > 0 AND bid > 0 ORDER BY ts",
+                                (int(ahora) - 7 * 86400,)).fetchall()
+            visto = con.execute("SELECT 1 FROM mis_hist WHERE k LIKE 'bitgetp2p|%' LIMIT 1").fetchone() is not None
+        finally:
+            con.close()
+    except Exception as e:  # noqa: BLE001
+        log(f'radar: no pude leer Bitget de {RADAR_DB}: {e}')
+        return None
+    monedas = []
+    for mon in ('UYU', 'VES', 'ARS'):
+        f = [(ts, ask, bid) for ts, m, ask, bid in filas if m == mon]
+        if not f:
+            continue
+        margenes = sorted((ask / bid - 1) * 100 for _, ask, bid in f)
+        horas = {}
+        for ts, ask, bid in f:
+            horas.setdefault(int((ts - 3 * 3600) % 86400 // 3600), []).append((ask / bid - 1) * 100)   # hora de Uruguay
+        mejor = max(horas, key=lambda h: sum(horas[h]) / len(horas[h]))
+        ts, ask, bid = f[-1]
+        monedas.append({'mon': mon, 'venta': ask, 'compra': bid, 'margen': round((ask / bid - 1) * 100, 1),
+                        'tipico': round(margenes[len(margenes) // 2], 1), 'hora': mejor,
+                        'margenHora': round(sum(horas[mejor]) / len(horas[mejor]), 1),
+                        'hace': round((ahora - ts) / 60), 'muestras': len(f)})
+    return {'monedas': monedas, 'visto': visto} if monedas else None
+
+
 def mercado_desde_radar():
     """Precio de mercado del USDT en cada moneda según el radar (tabla mercado_hist, donde se amontonan los anuncios de
     todos los exchanges): {"ARS": {"compra": 1733, "venta": 1725, "hace": 4}}. Solo lecturas confiables de las
@@ -353,6 +389,7 @@ def actualizar(okx=False):
         if 'error' in datos:
             raise ValueError(datos['error'])
         datos['mercado'] = mercado_desde_radar()
+        datos['bitgetPistas'] = bitget_pistas()
         datos['servidor'] = {'ok': True, 'hora': int(time.time()), 'binance': ESTADO_BINANCE, 'okx': ESTADO_OKX,
                              'telefono': {'activo': bool(NTFY_TEMA), 'pedido': TELEFONO['pedido']}}
     except Exception as e:  # noqa: BLE001

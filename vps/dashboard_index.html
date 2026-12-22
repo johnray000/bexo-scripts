@@ -365,6 +365,24 @@ table.mg tr.mer b{color:var(--warn)}
 .zl-b a{color:var(--acc);border:1px solid #2c4a6e;border-radius:8px;padding:8px 12px;font-size:12.5px;text-decoration:none;white-space:nowrap}
 .zl-msj{background:#0f141b;border-radius:8px;padding:10px 12px;font-size:13px;margin-top:6px;overflow-wrap:anywhere}
 @media (max-width:560px){.zl-f{flex-direction:column;align-items:stretch;gap:8px}.zl>summary span{display:none}}
+details.pleg>summary{cursor:pointer;color:var(--acc);font-size:13px;padding:8px 0 2px;list-style:none}details.pleg>summary::-webkit-details-marker{display:none}
+details.pleg>summary:before{content:"▸ "}details.pleg[open]>summary:before{content:"▾ "}
+.bs-res{display:flex;gap:22px;align-items:center;flex-wrap:wrap}
+.bs-num b{display:block;font-size:34px;line-height:1.1;font-variant-numeric:tabular-nums}.bs-num b small{font-size:15px;color:var(--mut);font-weight:500}
+.bs-barra{flex:1;min-width:220px}
+.bs-estado{font-weight:600;font-size:14px;margin-bottom:6px}.bs-estado.si{color:var(--ok)}.bs-estado.no{color:var(--bad)}
+.bs-tira{display:flex;height:22px;border-radius:7px;overflow:hidden;background:#0f141b;gap:2px}.bs-tira i{display:block;height:100%}
+.bs-tira .queda{background:var(--ok)}.bs-tira .rem{background:#2f4a68}.bs-tira .com{background:#4a3a68}
+.bs-ley{display:flex;gap:14px;flex-wrap:wrap;margin-top:4px}.bs-ley span:before{content:"";display:inline-block;width:8px;height:8px;border-radius:2px;margin-right:5px}
+.bs-ley .queda:before{background:var(--ok)}.bs-ley .rem:before{background:#2f4a68}.bs-ley .com:before{background:#4a3a68}
+.bs-nota{margin-top:10px;font-size:13px;line-height:1.45}.bs-nota .warn{color:var(--warn)}
+.cu-rango{margin:2px 0 6px}#cuRNum b{font-size:30px;margin-right:8px;font-variant-numeric:tabular-nums}#cuRNum b.pos{color:var(--ok)}#cuRNum b.neg{color:var(--bad)}
+#cuRNum span{font-size:13px;color:var(--mut)}#cuRNum small{display:block;font-size:12px;color:var(--mut)}
+#cuR{width:100%;margin:10px 0 0;accent-color:var(--acc)}
+.cu-marcas{display:flex;justify-content:space-between}.cu-marcas button{background:none;border:0;color:var(--mut);font:inherit;font-size:12px;cursor:pointer;padding:4px 0}.cu-marcas button.on{color:var(--tx);font-weight:700}
+.pistas{margin-top:10px;font-size:13px}.pistas h3{margin:0 0 6px;font-size:13.5px}.pistas table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
+.pistas th{font-weight:500;font-size:11px;opacity:.7;text-align:left;padding:2px 6px}.pistas td{padding:5px 6px;border-top:1px solid rgba(255,255,255,.12)}.pistas .n{text-align:right}
+.pistas tr.mejor td{background:rgba(63,185,80,.12)}.pistas .pos{color:var(--ok)}.pistas .neg{color:#ffb547}.pistas p{margin:8px 0 0;line-height:1.45}.pistas .warn{color:#ffb547}
 </style>
 </head>
 <body>
@@ -414,6 +432,7 @@ table.mg tr.mer b{color:var(--warn)}
     <div class="tarea-pasos" id="bgPasos"></div>
     <div class="tarea-estado" id="bgEstado"></div>
     <ul class="tarea-hitos" id="bgHitos"></ul>
+    <div id="bgPistas"></div>
     <details class="tarea-mas"><summary>Qué hacer</summary><ol class="tarea-plan" id="bgPlan"></ol>
       <div class="tarea-pie">Se actualiza sola con la API de Bitget (el teléfono la lee cada 4 horas). Bitget recalcula sus requisitos cada 24 h.</div></details>
   </div>
@@ -442,6 +461,12 @@ table.mg tr.mer b{color:var(--warn)}
 
       <section class="card" id="cuentasCard">
         <h2>Cómo van tus cuentas <span id="cuentasDesde"></span></h2>
+        <div class="cu-rango" id="cuRango" hidden>
+          <div id="cuRNum"></div>
+          <input type="range" id="cuR" min="0" max="3" step="1" value="0" aria-label="Período">
+          <div class="cu-marcas"><button type="button" data-i="0">Hoy</button><button type="button" data-i="1">7 días</button><button type="button" data-i="2">Mes</button><button type="button" data-i="3">Ciclo</button></div>
+        </div>
+        <details class="pleg" id="cuDet"><summary>Ver cuentas y detalle</summary>
         <div class="cu-res" id="cuentasRes"></div>
         <div class="cu-tabla" id="cuentasTabla"></div>
         <div id="cuentasAcc"></div>
@@ -452,6 +477,7 @@ table.mg tr.mer b{color:var(--warn)}
             <thead><tr><th>Moneda</th><th class="n">Compraste USDT</th><th class="n">Vendiste USDT</th><th class="n">Compra prom.</th><th class="n">Venta prom.</th></tr></thead>
             <tbody id="rueda"></tbody>
           </table></div>
+        </details>
         </details>
       </section>
     </div>
@@ -492,7 +518,8 @@ table.mg tr.mer b{color:var(--warn)}
     <div class="cot-cab"><h2>Tus Bs en Mercantil</h2><span class="note" id="cotCuando"></span><span id="cotFallo"></span>
       <span class="cot-bts"><button class="cot-b" id="btnCotD" type="button">Otros días</button><button class="cot-b pri" id="btnCot" type="button">Leer Mercantil</button></span></div>
     <div class="cot-est" id="cotEst" role="status" hidden></div>
-    <div id="cotCuerpo"></div>
+    <div id="cotRes"></div>
+    <details class="pleg" id="cotDet"><summary>Ver movimientos y días</summary><div id="cotCuerpo"></div></details>
   </div>
 
   <dialog class="cot-dlg" id="cotDlg" aria-labelledby="cotDlgT">
@@ -841,10 +868,22 @@ table.mg tr.mer b{color:var(--warn)}
     $(id).innerHTML = html;
     $(id).querySelectorAll('details').forEach(function (x, i) { x.open = !!ab[i]; });
   }
+  var CU_RANGOS = null;
+  function pintarRango() {
+    var x = CU_RANGOS && CU_RANGOS[+$('cuR').value];
+    if (!x) return;
+    var s = function (v) { return (v < 0 ? '−' : '+') + n(Math.abs(v), 0); };
+    $('cuRNum').innerHTML = '<b class="' + (x.total < 0 ? 'neg' : 'pos') + '">' + s(x.total) + ' USDT</b><span>ganaste ' + (x.nombre === 'Hoy' ? 'hoy' : 'desde el ' + x.desde) + '</span>' +
+      '<small>UYU ' + s(x.uyu) + ' · remesas ' + s(x.rem) + ' · VES/ARS ' + s(x.otros) + '</small>';
+    $('cuRango').querySelectorAll('.cu-marcas button').forEach(function (b) { b.classList.toggle('on', b.getAttribute('data-i') === $('cuR').value); });
+  }
   function pintarCuentas(d) {
     var c = d.cuentas, g = d.ganancias || null, mercado = d.mercado || null, card = $('cuentasCard');
     if (!c) { card.style.display = 'none'; return; }
     card.style.display = '';
+    CU_RANGOS = g && g.rangos;
+    $('cuRango').hidden = !CU_RANGOS;
+    pintarRango();
     // Caja: sale de las órdenes, así que solo está al día hasta la última orden que llegó de cada exchange.
     var ult = (c.ultimas || []).filter(function (x) { return x.dias < 20; });
     $('cuentasDesde').textContent = 'desde ' + c.desde;
@@ -1166,12 +1205,37 @@ table.mg tr.mer b{color:var(--warn)}
         (t ? '<b style="font-size:' + t.px + 'px">' + esc(t.t) + '</b>' + (t.m ? '<span style="font-size:' + t.m + 'px">' + n(c.b.v) + '</span>' : '') : '') + '</i>';
     }).join('');
   }
+  // Lo que se ve sin desplegar (22/12, john): cuánto hay en MJ, una barra sin nombres (verde = lo que te queda para
+  // usar) y algo que no se ve a simple vista: para cuántas remesas alcanza y cuánto cuesta tener los Bs quietos.
+  var MJ_CUENTA = '*0698';
+  function pintarResumenBs(r, esHoy) {
+    var saldos = r.saldos || {}, ctas = Object.keys(saldos), h = r.hoy || {}, rem = COT.rem || {};
+    if (!ctas.length) { $('cotRes').innerHTML = ''; return; }
+    var mj = saldos[MJ_CUENTA] != null ? MJ_CUENTA : ctas[0];
+    var total = ctas.reduce(function (s, k) { return s + Number(saldos[k]); }, 0), tengo = total >= 1000;
+    var hubo = h.inicio == null ? (h.salio || 0) + total : h.inicio + (h.entro || 0);
+    var parte = function (v, cls) { return v > 0 && hubo > 0 ? '<i class="' + cls + '" style="width:' + Math.min(100, v / hubo * 100) + '%"></i>' : ''; };
+    var nota = [];
+    if (rem.neta > 0 && tengo) nota.push('Alcanzan para pagar <b>≈ ' + n(total / rem.neta) + ' ARS</b> de remesas.');
+    if (rem.vesHoy > 0 && rem.vesHace7 > 0 && tengo) {
+      var cambio = (rem.vesHoy / rem.vesHace7 - 1) * 100, costo = total / rem.vesHace7 - total / rem.vesHoy;
+      nota.push(cambio > 0.3 ? '<span class="warn">El USDT en Bs subió ' + n(cambio, 1) + '% en 7 días: tenerlos quietos una semana te cuesta ≈ ' + n(costo, 0) + ' USDT.</span>'
+        : 'El USDT en Bs casi no se movió en 7 días (' + (cambio >= 0 ? '+' : '') + n(cambio, 1) + '%): tenerlos quietos casi no te cuesta.');
+    }
+    var vieja = !esHoy || (function () { var p = r.hora.slice(6).split(':'), d = new Date(); return d.getHours() * 60 + d.getMinutes() - (+p[0] * 60 + +p[1]) > 180; })();
+    $('cotRes').innerHTML = '<div class="bs-res"><div class="bs-num"><span class="note">' + (mj === MJ_CUENTA ? 'MJ' : 'Cuenta ' + esc(mj)) + '</span><b>' + n(saldos[mj]) + ' <small>Bs</small></b>' +
+      (ctas.length > 1 ? '<span class="note">Total ' + n(total) + ' Bs en ' + ctas.length + ' cuentas</span>' : '') + '</div>' +
+      '<div class="bs-barra"><div class="bs-estado ' + (tengo ? 'si' : 'no') + '">' + (tengo ? '● Tenés Bs disponibles' : '○ Sin Bs disponibles') + (vieja ? ' <span class="warn">(según una lectura vieja)</span>' : '') + '</div>' +
+      '<div class="bs-tira">' + parte(total, 'queda') + parte(h.remesas, 'rem') + parte(h.compras, 'com') + '</div>' +
+      '<div class="note bs-ley"><span class="queda">disponible</span><span class="rem">remesas pagadas</span><span class="com">compras USDT</span></div></div></div>' +
+      (nota.length ? '<div class="bs-nota">' + nota.join(' ') + '</div>' : '');
+  }
   function renderCotejo(r) {
     COT.r = r;
     if (!r) {
       estadoCotejo();
       $('cotCuando').textContent = 'todavía no se leyó';
-      $('cotFallo').innerHTML = $('cotCuerpo').innerHTML = '';
+      $('cotFallo').innerHTML = $('cotCuerpo').innerHTML = $('cotRes').innerHTML = '';
       return;
     }
     var plural = function (k, uno, varios) { return k + ' ' + (k === 1 ? uno : varios); };
@@ -1186,7 +1250,8 @@ table.mg tr.mer b{color:var(--warn)}
     };
     $('cotCuando').textContent = 'leído ' + (esHoy ? 'hoy ' + r.hora.slice(6) : 'el ' + r.hora);
     $('cotFallo').innerHTML = r.nSinExplicar ? '<span class="cot-pill warn">' + plural(r.nSinExplicar, 'movimiento sin reconocer', 'movimientos sin reconocer') + '</span>' : '<span class="cot-pill">✓ Todo reconocido</span>';
-    if (!r.hoy || r.hoy.fin === undefined) { $('cotCuerpo').innerHTML = '<div class="note">Esa lectura es de una versión anterior. Tocá <b>Leer Mercantil</b> para ver las cuentas del día.</div>'; estadoCotejo(); return; }
+    pintarResumenBs(r, esHoy);
+    if (!r.hoy || r.hoy.fin === undefined) { $('cotRes').innerHTML = ''; $('cotCuerpo').innerHTML = '<div class="note">Esa lectura es de una versión anterior. Tocá <b>Leer Mercantil</b> para ver las cuentas del día.</div>'; estadoCotejo(); return; }
     var dias = [r.hoy].concat(r.dias || []).slice(0, 10);
     var h = dias.filter(function (x) { return x.dia === COT.dia; })[0] || dias[0], lista = h.lista || [];
     var linea = function (t, v, c) { return '<div class="cot-l"><span>' + t + '</span><span class="' + (c || '') + '">' + v + '</span></div>'; };
@@ -1252,9 +1317,11 @@ table.mg tr.mer b{color:var(--warn)}
     }
     $('desde').textContent = c.desde || '—';
     renderBitget(d.bitget);
+    pintarPistas(d.bitgetPistas);
     renderOkxNeto(d.okxNeto);
     renderOkxCom(d.okxComerciante);
     pintarPuntas(d);
+    COT.rem = (d.rutas || {}).remesas;
     renderCotejo(d.cotejoMercantil);
     $('ganUSD').innerHTML = '$' + n(c.gananciaUSD) + '<small>USD</small>';
     $('ganNota').textContent = '≈ ' + n(c.gananciaUYU) + ' UYU · desde ' + c.desde + ' (' + c.dias + ' días)';
@@ -1285,7 +1352,7 @@ table.mg tr.mer b{color:var(--warn)}
     // Apagado SOLO si está comprobado: Binance no lo muestra en el listado público, o Bybit dice que está pausado
     // (lo manda el teléfono con la API de Bybit), o OKX no lo muestra en su listado público (lo busca el VPS por tu
     // apodo). Sin dato no se apaga ni lleva punto: pocas órdenes no quiere decir pausado (25/11).
-    var apagado = function (a) { return (a.ex === 'Binance' && a.accion === 'No sé') || a.estado === 'pausado'; };
+    var apagado = function (a) { return (a.ex === 'Binance' && a.accion === 'No sé') || a.estado === 'pausado' || (a.ex === 'Bitget' && a.estado !== 'activo'); };   // 22/12: Bitget sin verlo en el listado, apagado
     var enLinea = function (a) { return a.estado === 'activo' || (a.ex === 'Binance' && a.fuente === 'vivo'); };
     // Un bloque por moneda (UYU primero); dentro de cada bloque, activos arriba y apagados abajo.
     var MON = { UYU: ['🇺🇾', 'Uruguay'], VES: ['🇻🇪', 'Venezuela'], ARS: ['🇦🇷', 'Argentina'], COP: ['🇨🇴', 'Colombia'], PEN: ['🇵🇪', 'Perú'], USD: ['🇺🇸', 'Dólares'] };
@@ -1320,7 +1387,7 @@ table.mg tr.mer b{color:var(--warn)}
         pos = fuera ? '<b>&gt;' + a.total + 'º</b>' : '<b>' + a.puesto + 'º</b>' + (a.total ? ' de ' + a.total : '');
         if (a.mejor) ayuda.unshift((a.puesto === 1 ? 'El 2º está a ' : 'El 1º está a ') + n(a.mejor, dec(a.mejor)));
       } else if (a.estado === 'pausado') pos = '<span>pausado</span>';
-      else if (a.accion === 'No sé') pos = '<span>no lo veo</span>';
+      else if (a.accion === 'No sé' || (a.ex === 'Bitget' && a.estado !== 'activo')) pos = '<span>no lo veo</span>';
       if (a.porque) ayuda.push(a.porque);
       var que = (a.accion === 'Subir' || a.accion === 'Bajar') && a.nuevo != null
         ? '<span>' + (a.accion === 'Subir' ? 'subir a' : 'bajar a') + '</span> ' + n(a.nuevo, dec(a.nuevo)) : '';
@@ -1400,6 +1467,28 @@ table.mg tr.mer b{color:var(--warn)}
     { k: 'tasa', t: 'Tasa de finalización', meta: 80, u: '%' },
     { k: 'volumen', t: 'Volumen neto', meta: 500, u: ' USDT' }
   ];
+  // Pistas para Bitget (22/12, john: "me hice anunciante para nada"): cómo está el libro de Bitget en cada moneda según
+  // el radar y qué margen dejaría publicar primero en las dos puntas.
+  function pintarPistas(p) {
+    var caja = $('bgPistas');
+    if (!p || !p.monedas || !p.monedas.length) { caja.innerHTML = ''; return; }
+    var meta = function (m) { return m === 'UYU' ? 5 : 9; };
+    var mejor = p.monedas.slice().sort(function (a, b) { return (b.tipico / meta(b.mon)) - (a.tipico / meta(a.mon)); })[0];
+    var fx = function (x) { return n(x, x >= 100 ? 0 : 2); };
+    var filas = p.monedas.map(function (m) {
+      var cls = m.tipico >= meta(m.mon) ? 'pos' : 'neg';
+      return '<tr' + (m === mejor ? ' class="mejor"' : '') + '><td><b>' + m.mon + '</b></td><td class="n">' + fx(m.compra) + '</td><td class="n">' + fx(m.venta) + '</td>' +
+        '<td class="n">' + n(m.margen, 1) + '%</td><td class="n ' + cls + '">' + n(m.tipico, 1) + '%</td><td class="n">' + m.hora + ' h (' + n(m.margenHora, 1) + '%)</td></tr>';
+    }).join('');
+    var idea = mejor.tipico >= meta(mejor.mon)
+      ? 'Probá en <b>' + mejor.mon + '</b>: comprá a <b>' + fx(mejor.compra) + '</b> y vendé a <b>' + fx(mejor.venta) + '</b> (o apenas mejor que eso para quedar primero).'
+      : 'En Bitget los precios están muy pegados: publicando primero ganás como mucho ~' + n(mejor.tipico, 1) + '% (' + mejor.mon + '), menos que tu objetivo de ' + meta(mejor.mon) + '%. ' +
+        'Publicá más caro y esperá, o dejá Bitget para cuando necesites una compra puntual.';
+    caja.innerHTML = '<div class="pistas"><h3>Qué margen hay en Bitget publicando primero</h3><div class="tbl-wrap"><table><thead><tr><th></th><th class="n">Comprás a</th><th class="n">Vendés a</th><th class="n">Ahora</th><th class="n">Típico 7 d</th><th class="n">Mejor hora</th></tr></thead><tbody>' + filas + '</tbody></table></div>' +
+      '<p>' + idea + '</p>' +
+      (p.visto ? '' : '<p class="warn">El radar no encuentra ningún anuncio tuyo en Bitget: cargá tu apodo de Bitget en el radar (Mis cuentas) para ver tu puesto.</p>') +
+      '<p class="note">Para saber quién se mueve: en el radar tocá <b>Seguir</b> en 2 o 3 anunciantes de Bitget de esa moneda; en unos días se ve cuánto venden y a qué precio.</p></div>';
+  }
   function renderBitget(b) {
     var caja = $('bitget');
     if (!b || !b.cargado) { caja.hidden = true; return; }
@@ -1524,6 +1613,16 @@ table.mg tr.mer b{color:var(--warn)}
     fetch(url || 'data.json', { cache: 'no-store' }).then(function (r) { return r.json(); }).then(render)
       .catch(function () { $('liveTxt').textContent = 'No pude leer los datos'; $('live').className = 'live err'; });
   }
+  $('cuR').oninput = pintarRango;
+  $('cuRango').querySelectorAll('.cu-marcas button').forEach(function (b) { b.onclick = function () { $('cuR').value = b.getAttribute('data-i'); pintarRango(); }; });
+  ['cotDet', 'cuDet'].forEach(function (id) {
+    var det = $(id);
+    try { det.open = localStorage.getItem('pleg-' + id) === '1'; } catch (e) {}
+    det.addEventListener('toggle', function () {
+      try { localStorage.setItem('pleg-' + id, det.open ? '1' : '0'); } catch (e) {}
+      if (det.open && id === 'cotDet' && COT.pintar) COT.pintar();
+    });
+  });
   $('btnAct').onclick = function () { $('liveTxt').textContent = 'Actualizando…'; cargar('actualizar'); };
   // Leer Mercantil ocupa el teléfono varios minutos: se confirma en un cartel que queda hasta que elijas (22/12, john lo
   // tocó sin querer, y la pregunta en el mismo botón se le pasaba). Después, una franja dice en qué anda hasta que llega.
