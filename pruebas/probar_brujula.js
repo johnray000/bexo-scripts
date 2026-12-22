@@ -441,6 +441,23 @@ caso('21/12: zelleHistorial_ manda solo Binance completadas: conocidos sin apodo
     [['123', 'Compra', 350, 'ana', 'Tomador', '77'], ['', 'Venta', 35, 'Can***', 'Tomador', '88']], 'órdenes USD');
 });
 
+caso('21/12: un ciclo de más de 6 semanas suma todas sus ventas (antes cada lunes se caía una semana)', () => {
+  const vieja = [F('Binance', '20/09/2026 12:00', 'Compra', 'USDT', 100, 'UYU', 4000, 40), F('Binance', '20/09/2026 15:00', 'Venta', 'USDT', 100, 'UYU', 4400, 44)];
+  const filas = vieja.concat([F('Binance', '16/11/2026 12:00', 'Compra', 'USDT', 100, 'UYU', 4000, 40), F('Binance', '16/11/2026 15:00', 'Venta', 'USDT', 100, 'UYU', 4400, 44)]);
+  const r = correr(filas, {}, {}, "\nCONFIG.DASH_CICLO_DESDE = '15/09/2026';");
+  igual([r.ganancias.cicloPartes.uyu, r.ciclo.gananciaUSD, r.ganancias.cicloCompleto], [20, 20, true], 'las dos ventas, 10 cada una');
+});
+
+caso('21/12: cupo del mes y del año por cuenta, y lo facturado contra el tope anual', () => {
+  const extra = `
+function dashLeerMovsUY_() { return [['05/11/2026', 60000, 'Prex'], ['05/10/2026', 84000, 'Prex'], ['05/12/2025', 99999, 'Prex']].map(function (x) { return { f: dashFecha_(x[0]), monto: x[1], nombre: '', cta: x[2] }; }); }
+CONFIG.REGISTRO_BEXO_ID = 'x';
+SpreadsheetApp.openById = function () { return { getSheetByName: function () { return { getRange: function () { return { getDisplayValue: function () { return 'tope anual 2026: 1,000,000 / 1,600,000'; } }; } }; } }; };`;
+  const c = correr(base, {}, {}, extra).cupo;
+  igual(c.cuentas[0], { cta: 'Prex', usado: 60000, pct: 50, anual: 144000, pctAnual: 10 }, 'Prex');
+  igual([c.limiteAnual, c.anualDesde, c.facturado], [1440000, '05/10', { anio: '2026', usado: 1000000, limite: 1600000, pct: 63 }], 'año');
+});
+
 let bien = 0;
 casos.forEach(([nombre, f]) => {
   try { f(); bien++; console.log('BIEN', nombre); } catch (e) { console.log('MAL ', nombre, '\n     ', e.message); }

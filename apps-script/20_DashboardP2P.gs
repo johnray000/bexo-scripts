@@ -14,6 +14,7 @@ var DASH_LIMITE_PENDIENTE = 150;     // USDT que se pueden deber antes de frenar
 var DASH_PENDIENTE_BAJO = 50;        // debajo de esto se puede bajar la venta
 var DASH_MARGEN_MIN = 0.05;          // 5 % mínimo entre compra y venta
 var DASH_CUPO_CUENTA = 120000;       // UYU por mes por cuenta
+var DASH_CUPO_ANUAL = 12 * DASH_CUPO_CUENTA;   // UYU por año por cuenta: 12 meses al tope
 var DASH_CUENTAS_UY = ['Prex', 'MercadoPago', 'OcaBlue', 'MiDinero', 'Itau'];
 var DASH_SIN_ORDENES_MIN = 120;      // minutos sin órdenes en hora de movimiento para mover el precio
 var DASH_HORA_DESDE = 10, DASH_HORA_HASTA = 23;
@@ -171,6 +172,17 @@ function dashLeerMovsUY_() {
   return sh.getRange(2, 1, sh.getLastRow() - 1, 4).getValues().map(function (r) {
     return { f: dashFecha_(r[0]), monto: dashNum_(r[1]), nombre: String(r[2] || ''), cta: String(r[3] || '') };
   }).filter(function (m) { return m.f && m.monto > 0; });
+}
+
+/** Lo facturado en el año contra el tope anual: sale de C1 de "Facturar UY" ("tope anual 2026: 1,000,000 / 1,600,000"). */
+function dashTopeAnual_() {
+  try {
+    var sh = CONFIG.REGISTRO_BEXO_ID && SpreadsheetApp.openById(CONFIG.REGISTRO_BEXO_ID).getSheetByName('Facturar UY');
+    var m = sh && String(sh.getRange('C1').getDisplayValue()).match(/(\d{4})\s*:\s*([\d.,]+)\s*\/\s*([\d.,]+)/);
+    if (!m) return null;
+    var num = function (t) { return +t.replace(/\D/g, ''); };
+    return num(m[3]) ? { anio: m[1], usado: num(m[2]), limite: num(m[3]), pct: Math.round(num(m[2]) / num(m[3]) * 100) } : null;
+  } catch (e) { logError_('dashTopeAnual_', e.message || e); return null; }
 }
 
 // ---------- cálculo ----------
@@ -464,11 +476,15 @@ function dashboardP2P_(vivos, okxVivos, radarBybit, radarBitget) {
   var errMovs = '';
   try { movs = dashLeerMovsUY_(); } catch (e) { errMovs = String(e.message || e); }
   var mes = Utilities.formatDate(ahora, zona, 'yyyyMM');
+  var movsAnio = movs.filter(function (m) { return Utilities.formatDate(m.f, zona, 'yyyy') === mes.slice(0, 4); });
   var cupo = DASH_CUENTAS_UY.map(function (c) {
     var usado = movs.filter(function (m) { return m.cta === c && Utilities.formatDate(m.f, zona, 'yyyyMM') === mes; })
       .reduce(function (s, m) { return s + m.monto; }, 0);
-    return { cta: c, usado: Math.round(usado), pct: Math.round(usado / DASH_CUPO_CUENTA * 100) };
+    var anual = movsAnio.filter(function (m) { return m.cta === c; }).reduce(function (s, m) { return s + m.monto; }, 0);
+    return { cta: c, usado: Math.round(usado), pct: Math.round(usado / DASH_CUPO_CUENTA * 100),
+             anual: Math.round(anual), pctAnual: Math.round(anual / DASH_CUPO_ANUAL * 100) };
   });
+  var primerMov = movsAnio.reduce(function (mn, m) { return !mn || m.f < mn ? m.f : mn; }, null);
   var ultMov = movs.reduce(function (mx, m) { return !mx || m.f > mx ? m.f : mx; }, null);
 
   // Datos faltantes / avisos
@@ -528,8 +544,8 @@ function dashboardP2P_(vivos, okxVivos, radarBybit, radarBitget) {
   // Cómo va cada vuelta: arbitraje por moneda y remesas de clientes BEXO (ver 24_RemesasBrujula.gs).
   var tasasNeta = dashLeerTasasNeta_();
   var clasif = dashClasificarRemesas_(ok, desde, dashLeerClientesRemesa_(desde, ahora), tasasNeta);
-  // Ganancias: clasifica las últimas 7 semanas (no solo el ciclo) para saber qué venta fue remesa.
-  var desdeGan = new Date(ahora.getTime() - 49 * 864e5);
+  // Ganancias: clasifica las últimas 7 semanas (o todo el ciclo, si es más largo) para saber qué venta fue remesa.
+  var desdeGan = new Date(Math.min(ahora.getTime() - 49 * 864e5, desde.getTime()));
   var clasifGan = desdeGan < desde ? dashClasificarRemesas_(ok, desdeGan, dashLeerClientesRemesa_(desdeGan, ahora), tasasNeta) : clasif;
   var ganancias = null;
   var arsCli = dashLeerClientesRemesa_(desdeGan, ahora, 'ARS');
@@ -597,7 +613,8 @@ function dashboardP2P_(vivos, okxVivos, radarBybit, radarBitget) {
     pagadoresBybit: (function () { try { return pagadoresBybit_({ ordenes: ords, ahora: ahora, zona: zona }); } catch (e) { logError_('pagadoresBybit_', e.message || e); return null; } })(),   // 28_PagadoresBybit.gs
     ganancias: ganancias,
     cuentas: (function () { try { return dashCuentas_(ords, ok, ahora, zona, desde, tasasNeta, pVenta); } catch (e) { logError_('dashCuentas_', e.message || e); return null; } })(),
-    cupo: { limite: DASH_CUPO_CUENTA, cuentas: cupo },
+    cupo: { limite: DASH_CUPO_CUENTA, limiteAnual: DASH_CUPO_ANUAL, cuentas: cupo, facturado: dashTopeAnual_(),
+            anualDesde: primerMov ? Utilities.formatDate(primerMov, zona, 'dd/MM') : null },
     cargadas: cargadas,
     subidas: subidas,
     vueltas: vueltas,
