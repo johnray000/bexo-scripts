@@ -576,7 +576,7 @@ table.mg tr.mer b{color:var(--warn)}
         (alerta.length ? alerta.map(tarjeta).join('') : '<div class="note" style="margin-bottom:8px">🟢 Ninguno pasó el límite ni tiene señales raras.</div>') +
         (verdes.length ? '<details class="pg-verdes"><summary>' + verdes.length + ' sin nada raro (tocá para ver)</summary>' + verdes.map(tarjeta).join('') + '</details>' : '') +
         '<div class="note" style="margin-top:8px">🔴 pasó el límite esta semana, le pagó otra persona, usa otra cuenta de Bybit con el mismo nombre o su cuenta es nueva. ' +
-        '🟡 pasó el límite antes, te pagó desde varias cuentas o tiene negativos. ' + pie.join(' ') + ' Calculado ' + esc(r.hora) + '.</div>';
+        '🟡 pasó el límite antes, le pagaron varias personas o tiene negativos. ' + pie.join(' ') + ' Calculado ' + esc(r.hora) + '.</div>';
     }
     function cargar() {
       cuerpo.innerHTML = '<div class="note">Cargando…</div>';
