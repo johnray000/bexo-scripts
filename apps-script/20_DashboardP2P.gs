@@ -29,6 +29,7 @@ function dashboardP2PRespuesta_(p) {
   var token = CONFIG.DASH_TOKEN;
   if (!token || p.k !== token) return salida({ error: 'no autorizado' });
   try {
+    if (p.zelle === '1') return salida(zelleHistorial_());   // apartado "Zelle de confianza", solo cuando john busca
     var vivos = {};
     try { vivos = JSON.parse(p.vivos || '{}'); } catch (x) { vivos = {}; }
     // Botón "Actualizar ahora": antes de calcular, trae las órdenes de OKX de su API (si no se trajeron hace < 2 min).
@@ -139,6 +140,28 @@ function dashSuponerOKX_(lista) {
     if (!o.precio) o.precio = otro[o.tipo + o.cripto] || 0;
     o.monto = Math.round(o.cant * o.precio * 100) / 100;
   });
+}
+
+/**
+ * Para el apartado "Zelle de confianza" de la Brújula (vps/zelle_confianza.py). Solo órdenes completadas de Binance:
+ *   conocidos: { apodo: [cuántas órdenes, última en ms] } en cualquier moneda (sin los apodos tapados "ABC***" de la API)
+ *   ordenes:   las de USDT en USD, una por una
+ */
+function zelleHistorial_() {
+  var conocidos = {}, ordenes = [];
+  dashLeerOrdenes_().forEach(function (o) {
+    if (o.ex !== 'Binance' || o.estado !== 'Completada') return;
+    var ms = o.f.getTime();
+    if (o.contra && o.contra.indexOf('***') < 0) {
+      var c = conocidos[o.contra] || (conocidos[o.contra] = [0, 0]);
+      c[0]++;
+      c[1] = Math.max(c[1], ms);
+    }
+    if (o.mon === 'USD' && o.cripto === 'USDT') {
+      ordenes.push({ orden: o.orden, f: ms, tipo: o.tipo, monto: o.monto, precio: o.precio, contra: o.contra, rol: o.rol, ad: o.ad });
+    }
+  });
+  return { conocidos: conocidos, ordenes: ordenes };
 }
 
 function dashLeerMovsUY_() {

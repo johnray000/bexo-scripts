@@ -428,6 +428,19 @@ caso('19/12: misPrecios = promedio de tus órdenes de 24 h por moneda y punta (7
   igual([r.misPrecios.VES.ultVenta.precio, r.misPrecios.VES.ultCompra.precio], [1180, 1050], 'última venta y compra VES');
 });
 
+caso('21/12: zelleHistorial_ manda solo Binance completadas: conocidos sin apodos tapados y órdenes en USD', () => {
+  const con = (f, contra) => { f[11] = contra; return f; };
+  const filas = [con(F('Binance', '17/11/2026 10:00', 'Venta', 'USDT', 68, 'VES', 3000, 43, '', '', ''), 'ana'),
+    con(F('Binance', '16/11/2026 10:00', 'Compra', 'USDT', 340, 'USD', 350, 1.03, '', 'Tomador', '77', 'export', '', '123'), 'ana'),
+    con(F('Binance', '15/11/2026 10:00', 'Venta', 'USDT', 35, 'USD', 35, 1, '', 'Tomador', '88'), 'Can***'),
+    con(F('Binance', '15/11/2026 11:00', 'Compra', 'USDT', 96, 'USD', 100, 1.04, 'Cancelada', '', ''), 'cha'),
+    con(F('Bybit', '15/11/2026 12:00', 'Compra', 'USDT', 96, 'USD', 100, 1.04), 'otro')];
+  const r = correr(filas, {}, {}, '\ndashboardP2P_ = zelleHistorial_;');
+  igual(r.conocidos, { ana: [2, new RealDate(2026, 10, 17, 10).getTime()] }, 'conocidos');
+  igual(r.ordenes.map((o) => [o.orden, o.tipo, o.monto, o.contra, o.rol, o.ad]),
+    [['123', 'Compra', 350, 'ana', 'Tomador', '77'], ['', 'Venta', 35, 'Can***', 'Tomador', '88']], 'órdenes USD');
+});
+
 let bien = 0;
 casos.forEach(([nombre, f]) => {
   try { f(); bien++; console.log('BIEN', nombre); } catch (e) { console.log('MAL ', nombre, '\n     ', e.message); }

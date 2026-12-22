@@ -26,6 +26,8 @@ import urllib.error
 import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
+import zelle_confianza   # apartado "Zelle de confianza" (mismo directorio)
+
 CARPETA = os.path.dirname(os.path.abspath(__file__))
 DATOS = os.path.join(CARPETA, 'data.json')
 URL = os.environ.get('DASH_URL', '')
@@ -475,6 +477,10 @@ class Pagina(BaseHTTPRequestHandler):
             archivo, tipo = 'data.json', 'application/json; charset=utf-8'
         elif ruta == '/cotejar-mercantil':   # botón "Leer Mercantil" (27_CotejoMercantil.gs)
             return self._mandar(200, json.dumps(pedir_cotejo_mercantil()).encode(), 'application/json; charset=utf-8')
+        elif ruta == '/zelle':   # apartado "Zelle de confianza": busca solo cuando lo pedís
+            q = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
+            res = zelle_confianza.buscar(q.get('monto', [''])[0], q.get('lado', [''])[0], URL, leer_yo())
+            return self._mandar(200, json.dumps(res, ensure_ascii=False).encode(), 'application/json; charset=utf-8')
         else:
             return self._mandar(404, b'', 'text/plain')
         try:
