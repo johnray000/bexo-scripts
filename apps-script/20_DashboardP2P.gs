@@ -571,6 +571,7 @@ function dashboardP2P_(vivos, okxVivos, radarBybit, radarBitget) {
     mapa: mapa,
     clientes: dashClientesBexo_(ahora, zona),
     cotejoMercantil: typeof cotejoMercantilGuardado_ === 'function' ? cotejoMercantilGuardado_() : null,   // 27_CotejoMercantil.gs
+    pagadoresBybit: (function () { try { return pagadoresBybit_({ ordenes: ords, ahora: ahora, zona: zona }); } catch (e) { logError_('pagadoresBybit_', e.message || e); return null; } })(),   // 28_PagadoresBybit.gs
     ganancias: ganancias,
     cuentas: (function () { try { return dashCuentas_(ords, ok, ahora, zona, desde, tasasNeta, pVenta); } catch (e) { logError_('dashCuentas_', e.message || e); return null; } })(),
     cupo: { limite: DASH_CUPO_CUENTA, cuentas: cupo },

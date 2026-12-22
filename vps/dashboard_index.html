@@ -464,6 +464,86 @@ table.mg tr.mer b{color:var(--warn)}
     <div id="cotHist"></div>
   </div>
 
+  <!-- ===== Quién te paga en Bybit (28_PagadoresBybit.gs) — bloque aparte: su HTML, CSS y JS viven solo acá ===== -->
+  <style>
+  .pg summary{cursor:pointer;list-style:none;display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+  .pg summary::-webkit-details-marker{display:none}
+  .pg summary h2{margin:0;gap:8px}.pg summary .pg-abrir{margin-left:auto;font-size:12px;color:var(--acc)}
+  .pg[open] summary .pg-abrir{color:var(--mut)}
+  .pg-cuerpo{margin-top:12px}
+  .pg-c{border:1px solid var(--line);border-left-width:4px;border-radius:10px;padding:10px 12px;margin-bottom:8px}
+  .pg-c.rojo{border-left-color:var(--bad)}.pg-c.amarillo{border-left-color:var(--warn)}.pg-c.verde{border-left-color:var(--ok)}
+  .pg-top{display:flex;gap:8px;align-items:baseline;flex-wrap:wrap}.pg-top b{font-size:14.5px}
+  .pg-top .pg-nm{color:var(--mut);font-size:12.5px}.pg-top a{margin-left:auto;font-size:12px;color:var(--acc);text-decoration:none;white-space:nowrap}
+  .pg-num{font-size:12.5px;color:var(--mut);margin-top:3px}.pg-num b{color:var(--tx);font-weight:600}
+  .pg-mot{margin:6px 0 0;padding-left:18px;font-size:12.5px}.pg-mot li{margin:2px 0}
+  .pg-c.rojo .pg-mot{color:var(--bad)}.pg-c.amarillo .pg-mot{color:var(--warn)}
+  .pg-ords summary{display:block;font-size:12px;color:var(--acc);margin-top:6px;cursor:pointer}
+  .pg-o{display:grid;grid-template-columns:auto auto minmax(0,1fr);gap:2px 12px;font-size:12px;padding:4px 0;border-bottom:1px solid var(--line)}
+  .pg-o .m{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}.pg-o .d{color:var(--mut)}
+  .pg-verdes summary{font-size:13px;color:var(--mut);margin:8px 0}
+  @media (max-width:560px){.pg-top a{margin-left:0}}
+  </style>
+  <details class="card pg" id="pgCard" style="margin-bottom:14px">
+    <summary><h2>🛡️ Quién te paga en Bybit <span>ventas en Bs</span></h2><span class="pg-abrir">Tocá para revisar</span></summary>
+    <div class="pg-cuerpo" id="pgCuerpo"><div class="note">Cargando…</div></div>
+  </details>
+  <script>
+  (function () {
+    var caja = document.getElementById('pgCard'), cuerpo = document.getElementById('pgCuerpo');
+    var esc = function (s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return '&#' + c.charCodeAt(0) + ';'; }); };
+    var bs = function (x) { return Math.round(x || 0).toLocaleString('es-AR'); };
+    var EMOJI = { rojo: '🔴', amarillo: '🟡', verde: '🟢' };
+    function llegada(o) {
+      if (o.llego) {
+        var l = o.llego, quien = l.ordenante ? ' · de ' + l.ordenante + (l.banco ? ' (' + l.banco + ')' : '') + (l.origen ? ' ' + l.origen : '') : '';
+        return (o.tercero ? '⚠️ ' : '✓ ') + 'llegó ' + l.f + ' a ' + l.cuenta + ' por ' + l.canal + quien;
+      }
+      return o.leido ? 'no la encontré en Mercantil por ese monto' : 'Mercantil todavía no se leyó para ese día';
+    }
+    function tarjeta(c) {
+      var num = c.ordenes + (c.ordenes === 1 ? ' venta' : ' ventas') + ' · <b>' + bs(c.total) + ' Bs</b> · la mayor ' + bs(c.mayor) +
+        (c.diaMax && c.ordenes > 1 ? ' · su día más fuerte ' + c.diaMax.dia + ': ' + bs(c.diaMax.bs) : '') + ' · última ' + esc(c.ultima);
+      return '<div class="pg-c ' + c.color + '"><div class="pg-top">' + EMOJI[c.color] + ' <b>' + esc(c.apodo) + '</b>' +
+        (c.nombre ? '<span class="pg-nm">' + esc(c.nombre) + '</span>' : '') +
+        (c.perfil ? '<a href="' + esc(c.perfil) + '" target="_blank" rel="noopener">Ver perfil ↗</a>' : '') + '</div>' +
+        '<div class="pg-num">' + num + '</div>' +
+        (c.motivos.length ? '<ul class="pg-mot">' + c.motivos.map(function (m) { return '<li>' + esc(m) + '</li>'; }).join('') + '</ul>' : '') +
+        '<details class="pg-ords"><summary>▸ Sus ventas, una por una</summary>' + c.lista.map(function (o) {
+          return '<div class="pg-o"><span>' + esc(o.f) + '</span><span class="m' + (o.mas ? ' bad' : '') + '">' + bs(o.monto) +
+            '</span><span class="d">' + esc((o.estado !== 'Completada' ? o.estado + ' · ' : '') + llegada(o)) + '</span></div>';
+        }).join('') + '</details></div>';
+    }
+    function pintar(r) {
+      if (!r) { cuerpo.innerHTML = '<div class="note">No hay ventas de Bybit en Bs en los últimos 60 días.</div>'; return; }
+      var s = r.resumen, alerta = r.compradores.filter(function (c) { return c.color !== 'verde'; }),
+          verdes = r.compradores.filter(function (c) { return c.color === 'verde'; });
+      var pie = [];
+      if (!r.conNombre) pie.push('Los nombres verificados de Bybit aparecen después de la próxima subida de órdenes del teléfono (cada 4 h).');
+      pie.push(r.mercantilDesde ? 'Mercantil está leído desde el ' + r.mercantilDesde + '.' : 'Mercantil todavía no se leyó: no puedo decir por dónde llegó cada pago.');
+      if (!r.conOrdenante) pie.push('Quién mandó la plata (nombre y cuenta del que paga) aparece cuando la lectura de Mercantil traiga el detalle de cada entrada.');
+      cuerpo.innerHTML =
+        '<div class="cli-kpis"><div><b>' + s.compradores + '</b><span>compradores en ' + r.dias + ' días</span></div>' +
+        '<div><b>' + bs(s.total) + '</b><span>Bs en ' + s.ordenes + ' ventas</span></div>' +
+        '<div><b class="' + (s.masLimite ? 'warn' : 'ok') + '">' + s.masLimite + '</b><span>ventas de más de ' + bs(r.limite) + ' Bs</span></div>' +
+        '<div><b class="' + (s.rojos ? 'bad' : 'ok') + '">' + (s.rojos || '✓') + '</b><span>' + (s.rojos ? 'para mirar ya' : 'nadie para mirar ya') + '</span></div></div>' +
+        (alerta.length ? alerta.map(tarjeta).join('') : '<div class="note" style="margin-bottom:8px">🟢 Ninguno pasó el límite ni tiene señales raras.</div>') +
+        (verdes.length ? '<details class="pg-verdes"><summary>' + verdes.length + ' sin nada raro (tocá para ver)</summary>' + verdes.map(tarjeta).join('') + '</details>' : '') +
+        '<div class="note" style="margin-top:8px">🔴 pasó el límite esta semana, le pagó otra persona, usa otra cuenta de Bybit con el mismo nombre o su cuenta es nueva. ' +
+        '🟡 pasó el límite antes, te pagó desde varias cuentas o tiene negativos. ' + pie.join(' ') + ' Calculado ' + esc(r.hora) + '.</div>';
+    }
+    function cargar() {
+      cuerpo.innerHTML = '<div class="note">Cargando…</div>';
+      fetch('data.json', { cache: 'no-store' }).then(function (x) { return x.json(); })
+        .then(function (d) { pintar(d.pagadoresBybit); })
+        .catch(function () { cuerpo.innerHTML = '<div class="note">No pude traer los datos. Cerralo y abrilo de nuevo.</div>'; });
+    }
+    // A pedido: no carga nada hasta que lo abrís, y cada vez que lo abrís trae lo último.
+    caja.addEventListener('toggle', function () { if (caja.open) cargar(); });
+  })();
+  </script>
+  <!-- ===== fin Quién te paga en Bybit ===== -->
+
   <div class="card" id="cliCard" style="margin-bottom:14px">
     <h2>Clientes de remesas</h2>
     <div class="cli-kpis" id="cliKpis"></div>

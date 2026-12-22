@@ -61,6 +61,8 @@ function recibirOrdenesBybit_(data) {
       return salida({ ok: true, anuncios: data.anunciosBybit.length });
     }
     var r = agregarBybitOrdenesP2P_(data.ordenesBybit || []);
+    try { r.pagadores = pagadoresGuardar_(data.ordenesBybit || []); }   // nombre del comprador de cada venta en Bs (28_PagadoresBybit.gs)
+    catch (e) { logError_('pagadoresGuardar_', e.message || e); }
     propsBot_().setProperty('ORDENES_ULTIMA_BYBIT', String(Date.now()));   // lo muestra la Brújula
     // Tus anuncios con su estado (activo/pausado): la Brújula apaga los que Bybit dice que no están activos.
     if (Array.isArray(data.anunciosBybit)) {
