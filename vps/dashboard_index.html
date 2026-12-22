@@ -936,6 +936,10 @@ table.mg tr.mer b{color:var(--warn)}
     var cz = r.cruzadas || [];
     if (cz.length) info.push('<b>Remesas VES → ARS</b> (+' + n(r.cruzadasSuma, 0) + '): le pasás al cliente Bs ÷ tasa bruta en pesos y esos Bs pagan remesas a la tasa neta.<br>' +
       cz.map(function (x) { return esc(x.f) + ' · ' + esc(x.nombre) + ' · ' + n(x.bs, 0) + ' Bs ÷ ' + n(x.tasa, 4) + ' = ' + n(x.pesos, 0) + ' ARS → +' + n(x.gan, 1); }).join('<br>'));
+    var zl = r.zelle || [];
+    if (zl.length) info.push('<b>Zelle → ARS</b> (' + (r.zelleSuma >= 0 ? '+' : '') + n(r.zelleSuma, 0) + '): el cliente paga por Zelle tu compra en USD y vos le das pesos. Cada una: USDT que entraron − USDT que vendiste en ARS para pagarle − pesos de remesas ÷ tu compra ARS.<br>' +
+      zl.map(function (x) { return esc(x.f) + ' · ' + esc(x.nombre || 'sin comprobante') + ' · ' + n(x.usd, 0) + ' USD = ' + n(x.usdt, 1) + ' USDT · le diste ' + (x.pesos ? n(x.pesos, 0) + ' ARS' : '?') +
+        (x.ventas ? ' (vendiste ' + n(x.vendido, 1) + ' USDT en ARS)' : '') + (x.gan == null ? ' → anotá los pesos en la columna ARS del comprobante en Movimientos' : ' → ' + (x.gan >= 0 ? '+' : '') + n(x.gan, 1)); }).join('<br>'));
     var su = d.sinUnir || {};
     if (su.n) info.push('<b>' + su.n + ' ventas en Bs sin cliente</b> (' + n(su.usdt, 0) + ' USDT) cuentan como remesa: suelen ser clientes que pagaste desde MR/MJ o con otra tasa' +
       (su.filas && su.filas.length ? ' (filas ' + su.filas.join(', ') + (su.n > su.filas.length ? '…' : '') + ' de Ordenes_P2P)' : '') + '.');

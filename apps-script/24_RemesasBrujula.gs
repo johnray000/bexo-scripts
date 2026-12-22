@@ -11,7 +11,9 @@
  *        (a veces pagás desde tus cuentas MR/MJ con Bs de remesas al revés, y ese cliente no tiene venta).
  *   ARS  compra → repone remesas, salvo lo que hace falta para tus ventas en ARS (arbitraje ARS).
  *   UYU  todo arbitraje.
- *   COP, PEN, USD: venta → remesa (no hay tasa para unirlas) · compra → arbitraje de esa moneda.
+ *   COP, PEN, USD: venta → remesa (no hay tasa para unirlas) · compra → arbitraje de esa moneda, salvo USD (abajo).
+ *   USD  compra = ruta Zelle → ARS (22/12): el cliente paga por Zelle al vendedor y vos le das pesos. Los USDT que
+ *        entran reponen remesas, y las ventas en ARS que hiciste para juntar esos pesos son el pago (ver remZelle_).
  *   Otras (BRL…): todo arbitraje de esa moneda.
  * Si no puedo leer Movimientos o Tasas, todas las ventas VES cuentan como remesa (como antes) y se avisa.
  */
@@ -23,7 +25,11 @@ function remDestino_(mon) { return !!mon && REM_ARBITRAJE.indexOf(mon) < 0; }
 var REM_MARGEN_OTROS = 0.09;
 var REM_ANTES_MS = 36e5, REM_DESPUES_MS = 48 * 36e5;
 
-/** Clientes BEXO que mandaron pesos: [{f, ars, nombre, fila}] de Movimientos (CONTADO, ARS). null si no se puede leer. */
+/**
+ * Clientes BEXO que mandaron pesos: [{f, ars, nombre, fila}] de Movimientos (CONTADO, ARS). null si no se puede leer.
+ * Con moneda 'USD' (comprobantes de Zelle) también toma los REVISAR, y en pesos lo que diga la columna ARS: los pesos
+ * que le diste al cliente por esos dólares (la anotás a mano; si está vacía, se usan tus ventas en ARS de ese pago).
+ */
 function dashLeerClientesRemesa_(desde, ahora, moneda) {
   moneda = moneda || 'ARS';
   try {
@@ -41,7 +47,8 @@ function dashLeerClientesRemesa_(desde, ahora, moneda) {
     };
     var lista = [];
     v.slice(1).forEach(function (r, i) {
-      if (String(r[h['Estado']]).trim() !== 'CONTADO' || String(r[h['Moneda']]).trim() !== moneda) return;
+      var est = String(r[h['Estado']]).trim();
+      if (!(est === 'CONTADO' || (moneda === 'USD' && est === 'REVISAR')) || String(r[h['Moneda']]).trim() !== moneda) return;
       var ars = dashNum_(r[h['Monto']]);
       if (!(ars > 0)) return;
       // La hora más precisa: cuándo se mandó la orden ("ENVIADA 27/11 19:36"); si no, el día que llegó.
@@ -57,7 +64,8 @@ function dashLeerClientesRemesa_(desde, ahora, moneda) {
       if (!f || f < new Date(desde.getTime() - 2 * 864e5)) return;
       // En las filas en Bs (VES → ARS) 13_CuentasVes.gs anota la Tasa bruta del día: le transferís Bs ÷ Tasa en pesos.
       lista.push({ f: f, ars: ars, nombre: String(r[h['Nombre']] || ''), fila: i + 2,
-                   tasa: h['Tasa'] !== undefined ? dashNum_(r[h['Tasa']]) || 0 : 0 });
+                   tasa: h['Tasa'] !== undefined ? dashNum_(r[h['Tasa']]) || 0 : 0,
+                   pesos: moneda === 'USD' && h['ARS'] !== undefined ? dashNum_(r[h['ARS']]) || 0 : 0 });
     });
     return lista;
   } catch (e) {
@@ -101,6 +109,38 @@ function dashNetaEn_(tasas, f) {
   var neta = 0;
   for (var i = 0; i < tasas.length; i++) { if (tasas[i].f <= f) neta = tasas[i].neta; else break; }
   return neta || (tasas.length ? tasas[0].neta : 0);
+}
+
+/**
+ * Ruta Zelle → ARS (22/12, Mirielina): el cliente le paga por Zelle al vendedor de una COMPRA de USDT en USD y vos le
+ * das pesos. Casi siempre esos pesos salen de los que te mandan los clientes de remesas (no hay orden). Si no te
+ * alcanzan, vendés USDT en ARS para juntarlos (22/12: 321.000 + 200.000 ARS): esas ventas no son arbitraje ARS, son
+ * el pago al cliente. Se unen a la compra en USD las ventas en ARS de 24 h antes a 48 h después, hasta los USDT que
+ * entraron (+5%). movs = comprobantes USD de Movimientos (para el nombre y los pesos de la columna ARS).
+ * Devuelve { lista: [{o, ventas, usdtVentas, pesosVentas, pesos, nombre}], deVenta: {fila de la venta: fila de la compra} }.
+ * pesos = lo que le diste al cliente: la columna ARS del comprobante o, si está vacía, lo que juntaste con las ventas.
+ */
+var REM_ZELLE_ANTES_MS = 24 * 36e5, REM_ZELLE_DESPUES_MS = 48 * 36e5;
+function remZelle_(ords, movs) {
+  var porFecha = function (a, b) { return a.f - b.f; };
+  var compras = ords.filter(function (o) { return o.mon === 'USD' && o.tipo === 'Compra' && o.cant > 0; }).sort(porFecha);
+  var ventasArs = ords.filter(function (o) { return o.mon === 'ARS' && o.tipo === 'Venta' && o.cant > 0; }).sort(porFecha);
+  var deVenta = {}, usado = {};
+  var lista = compras.map(function (c) {
+    var t = c.f.getTime(), cupo = c.cant * 1.05, ventas = [];
+    ventasArs.forEach(function (o) {
+      if (deVenta[o.fila] || o.f.getTime() < t - REM_ZELLE_ANTES_MS || o.f.getTime() > t + REM_ZELLE_DESPUES_MS || o.cant > cupo) return;
+      deVenta[o.fila] = c.fila; ventas.push(o); cupo -= o.cant;
+    });
+    var mov = (movs || []).filter(function (m) {
+      return !usado[m.fila] && c.monto > 0 && Math.abs(m.ars - c.monto) <= c.monto * REM_TOLERANCIA && Math.abs(m.f - c.f) <= 48 * 36e5;
+    })[0];
+    if (mov) usado[mov.fila] = true;
+    var usdtV = ventas.reduce(function (x, o) { return x + o.cant; }, 0), pesosV = ventas.reduce(function (x, o) { return x + o.monto; }, 0);
+    return { o: c, ventas: ventas, usdtVentas: usdtV, pesosVentas: pesosV, pesos: (mov && mov.pesos) || pesosV,
+             nombre: mov ? String(mov.nombre).replace(/^Bexo\s+/i, '') : '' };
+  });
+  return { lista: lista, deVenta: deVenta };
 }
 
 /** ok = órdenes completadas. Devuelve {vueltas: [...], sinUnir: {n, usdt, filas}, unidos, clientes, aviso}. */
@@ -162,9 +202,17 @@ function dashClasificarRemesas_(ok, desde, clientes, tasas) {
     var d = rem.destinos[o.mon] || (rem.destinos[o.mon] = { moneda: o.mon, usdt: 0, ordenes: 0 });
     d.usdt += o.cant; d.ordenes++;
   };
+  var zelle = remZelle_(ciclo).deVenta, conZelle = 0;
   ciclo.forEach(function (o) {
     var compra = o.tipo === 'Compra';
-    if (o.mon === 'UYU') { var u = a0('UYU'); if (compra) u.entro += o.cant; else u.salio += o.cant; u.n++; }
+    if (o.mon === 'USD' && compra) { rem.entro += o.cant; rem.n++; conZelle++; }   // Zelle → ARS: repone remesas
+    else if (o.mon === 'ARS' && !compra && zelle[o.fila]) {   // venta en ARS para pagarle al cliente de Zelle
+      esRemesa[o.fila] = true;
+      rem.salio += o.cant; rem.n++;
+      var dz = rem.destinos['ARS (Zelle)'] || (rem.destinos['ARS (Zelle)'] = { moneda: 'ARS (Zelle)', usdt: 0, ordenes: 0 });
+      dz.usdt += o.cant; dz.ordenes++;
+    }
+    else if (o.mon === 'UYU') { var u = a0('UYU'); if (compra) u.entro += o.cant; else u.salio += o.cant; u.n++; }
     else if (o.mon === 'VES') {
       if (compra) { a0('VES').entro += o.cant; arb.VES.n++; }
       else if (!puedeUnir || unida[o.fila]) dest(o);
@@ -201,7 +249,7 @@ function dashClasificarRemesas_(ok, desde, clientes, tasas) {
     .map(function (m) { return vuelta('Arbitraje ' + m, m, arb[m], 'recompraste|con ' + m); });
   if (rem.n) {
     var ds = Object.keys(rem.destinos).map(function (k) { return rem.destinos[k]; }).sort(function (a, b) { return b.usdt - a.usdt; });
-    var v = vuelta('Remesas', 'ARS → ' + ds.map(function (d) { return d.moneda; }).join(', '), rem, 'repusiste|con ARS');
+    var v = vuelta('Remesas', 'ARS → ' + ds.map(function (d) { return d.moneda; }).join(', '), rem, 'repusiste|con ARS' + (conZelle ? ' y Zelle' : ''));
     v.destinos = ds.map(function (d) { return { moneda: d.moneda, usdt: dashR_(d.usdt), ordenes: d.ordenes }; });
     if (puedeUnir) v.clientes = { unidos: unidos, total: clientes.filter(function (c) { return c.f >= desde; }).length };
     vueltas.push(v);
@@ -384,6 +432,20 @@ function dashGanancias_(ok, ahora, zona, desde, esRemesa, tasas, vesCli, arsCli)
     var dd = d0(c.f); dd.rem += g; dd.n++;
     if (c.f >= desde) { volumen.rem += usdt; remesasMov.push(g); }
   });
+  // Zelle → ARS (22/12): entran los USDT de la compra en USD y salen los pesos que le diste al cliente. Ganancia =
+  // USDT de la compra − USDT que vendiste en ARS para pagarle − (pesos que pusiste de las remesas ÷ tu compra ARS del
+  // día). Sin pesos anotados ni ventas unidas no se sabe cuánto le diste: no suma y queda en revisar.zelle.
+  var zelleMov = [];
+  remZelle_(ords, dashLeerClientesRemesa_(inicio, ahora, 'USD')).lista.forEach(function (z) {
+    var c = z.o;
+    if (c.f < inicio) return;
+    var pa = tuPrecio('ARS', 'Compra', c.f) || dashUsdtArsEn_(tasas, c.f) || recompra('ARS', c.f);
+    var resto = Math.max(0, z.pesos - z.pesosVentas);
+    var g = z.pesos > 0 && (!resto || pa) ? c.cant - z.usdtVentas - (resto ? resto / pa : 0) : null;
+    if (g != null) { var dz = d0(c.f); dz.rem += g; dz.n++; if (c.f >= desde) volumen.rem += c.cant; }
+    if (c.f >= desde) zelleMov.push({ f: Utilities.formatDate(c.f, zona, 'dd/MM'), nombre: z.nombre, usd: dashR_(c.monto), usdt: dashR_(c.cant, 1),
+      pesos: Math.round(z.pesos), vendido: dashR_(z.usdtVentas, 1), ventas: z.ventas.length, gan: g == null ? null : dashR_(g, 1) });
+  });
   // Remesas VES → ARS (cruzadas): te mandan Bs a tu cuenta y les pasás Bs ÷ Tasa bruta en pesos. Esos Bs después
   // pagan remesas ARS → VES a la tasa neta sin vender USDT, así que cada Bs vale (Tasa / neta − 1) más que lo que
   // pagaste. Se cuenta el día que llegan los Bs, en USDT al precio de tus compras con ARS de esos días.
@@ -417,6 +479,7 @@ function dashGanancias_(ok, ahora, zona, desde, esRemesa, tasas, vesCli, arsCli)
     lejos: ventas.filter(function (v) { return !v.cerca; }).slice(0, 5).map(fv),
     lejosN: ventas.filter(function (v) { return !v.cerca; }).length,
     cruzadas: cruzadas, cruzadasSuma: dashR_(cruzadas.reduce(function (x, c) { return x + c.gan; }, 0), 1),
+    zelle: zelleMov, zelleSuma: dashR_(zelleMov.reduce(function (x, z) { return x + (z.gan || 0); }, 0), 1),
     otrasCripto: otrasCripto.slice(0, 5).map(function (o) {
       return { f: Utilities.formatDate(o.f, zona, 'dd/MM HH:mm'), ex: o.ex, tipo: o.tipo, cripto: o.cripto, mon: o.mon, cant: o.cant };
     })
@@ -511,6 +574,9 @@ function dashCuentas_(ords, ok, ahora, zona, desde, tasas, pUYU) {
   add('VES', 'entra', 'Clientes VES → ARS', suma(vesCli, function (c) { return c.ars; }), vesCli.length);
   var pagoArs = suma(vesCli, function (c) { var x = c.tasa || dashTasaEn_(t, c.f); return x ? c.ars / x : 0; });
   add('ARS', 'sale', 'Pesos a clientes VES → ARS', pagoArs, pagoArs ? vesCli.length : 0, false);
+  // Zelle → ARS: los pesos que le diste al cliente (si vendiste en ARS para eso, esa venta ya entró arriba).
+  var zl = remZelle_(ciclo, dashLeerClientesRemesa_(desde, ahora, 'USD')).lista.filter(function (z) { return z.pesos > 0; });
+  add('ARS', 'sale', 'Pesos a clientes Zelle → ARS', suma(zl, function (z) { return z.pesos; }), zl.length, false);
   // Otras monedas de arbitraje (BRL…): lo que cobraste por vender queda en tu cuenta. Las de remesa (COP, PEN, USD)
   // no: esa plata va directo al familiar del cliente.
   var otras = {};

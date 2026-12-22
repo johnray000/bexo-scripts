@@ -458,6 +458,37 @@ SpreadsheetApp.openById = function () { return { getSheetByName: function () { r
   igual([c.limiteAnual, c.anualDesde, c.facturado], [1440000, '05/10', { anio: '2026', usado: 1000000, limite: 1600000, pct: 63 }], 'año');
 });
 
+// 22/12 Mirielina: pagó 350 USD por Zelle (compra de 336,53 USDT en USD) y john vendió USDT en ARS para darle los pesos.
+const zelle = [F('Binance', '17/11/2026 13:00', 'Compra', 'USDT', 336.53, 'USD', 350, 1.04, '', 'Anunciante'),
+  F('Binance', '17/11/2026 15:30', 'Venta', 'USDT', 184.6, 'ARS', 321000, 1738.9, '', 'Anunciante'),
+  F('Binance', '17/11/2026 15:50', 'Venta', 'USDT', 115, 'ARS', 200000, 1739.1, '', 'Anunciante'),
+  F('Binance', '17/11/2026 12:00', 'Compra', 'USDT', 57.01, 'ARS', 100000, 1754, '', 'Tomador')];
+
+caso('22/12: Zelle → ARS: las ventas en ARS que pagan al cliente son remesa (no arbitraje ARS ni pérdida) y la compra en USD repone', () => {
+  const filas = base.concat(zelle, [F('Binance', '14/11/2026 10:00', 'Venta', 'USDT', 10, 'ARS', 17600, 1760, '', 'Anunciante')]);
+  const r = correr(filas, {}, {}, `function dashLeerClientesRemesa_() { return []; }`);
+  const rem = r.vueltas.filter((x) => x.nombre === 'Remesas')[0], ars = r.vueltas.filter((x) => x.nombre === 'Arbitraje ARS')[0];
+  igual(rem.destinos.map((d) => d.moneda + ' ' + d.usdt), ['ARS (Zelle) 299.6'], 'destino Zelle');
+  igual([rem.vendido, rem.repuesto, rem.como], [299.6, 336.53, 'repusiste|con ARS y Zelle'], 'remesas');
+  igual([ars.vendido, ars.repuesto], [10, 57.01], 'la venta ARS de otro día sigue siendo arbitraje (la compra ARS la cubre)');
+  const g = r.ganancias;
+  igual(g.revisar.zelle.map((z) => [z.usdt, z.pesos, z.vendido, z.ventas, z.gan]), [[336.5, 521000, 299.6, 2, 36.9]], 'cuenta Zelle');
+  igual([g.ultimos[13].rem, g.ultimos[13].otros], [36.9, 0], 'el día: +36,9 en remesas, sin pérdida de arbitraje ARS');
+  const b = {}; r.cuentas.balanza.forEach((x) => { b[x.mon] = x; });
+  igual(b.ARS.sale.filter((x) => /Zelle/.test(x.que)).map((x) => x.monto), [521000], 'balanza: pesos al cliente');
+});
+
+caso('22/12: Zelle → ARS pagado con pesos de remesas: la ganancia sale de la columna ARS del comprobante; sin ella no suma', () => {
+  const filas = base.concat([zelle[0], zelle[3]]);
+  const mov = (pesos) => `function dashLeerClientesRemesa_(d, a, mon) {
+  return mon === 'USD' ? [{ f: new Date(2026, 10, 17, 12), ars: 350, nombre: 'Bexo Mirielina', fila: 8, tasa: 0, pesos: ${pesos} }] : [];
+}`;
+  const z = correr(filas, {}, {}, mov(520000)).ganancias.revisar.zelle[0];
+  igual([z.nombre, z.pesos, z.ventas, z.gan], ['Mirielina', 520000, 0, Math.round((336.53 - 520000 / 1754) * 10) / 10], 'con pesos');
+  const r = correr(filas, {}, {}, mov(0));
+  igual([r.ganancias.revisar.zelle[0].gan, r.ganancias.ultimos[13].rem], [null, 0], 'sin pesos no inventa ganancia');
+});
+
 let bien = 0;
 casos.forEach(([nombre, f]) => {
   try { f(); bien++; console.log('BIEN', nombre); } catch (e) { console.log('MAL ', nombre, '\n     ', e.message); }
