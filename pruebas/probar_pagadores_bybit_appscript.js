@@ -42,11 +42,15 @@ const pagadores = [
 ];
 const mv = (f, monto, desc, extra) => Object.assign({ Fecha: f, Cuenta: '*1111', 'Monto Bs': monto, 'Descripción': desc }, extra || {});
 const movs = [
-  mv(d(21, 9, 5), 48600, 'Credito inmediato camara de compensacion', { Ordenante: 'PEREZ G JUAN C', 'Cuenta origen': '0102...1111' }),
-  mv(d(21, 11, 5), 69968, 'Pago movil interbancario', { Ordenante: 'PEREZ GOMEZ JUAN', 'Cuenta origen': '04141234567' }),
+  mv(d(21, 9, 5), 48600, 'Credito inmediato camara de compensacion', { Ordenante: 'PEREZ G JUAN C', 'Cédula': 'V-12.345.678', 'Cuenta origen': '0102...1111' }),
+  mv(d(21, 11, 5), 69968, 'Pago movil interbancario', { Ordenante: 'PEREZ GOMEZ JUAN', 'Cédula': '12345678', 'Cuenta origen': '04141234567' }),
   mv(d(20, 15, 10), 20000, 'Credito inmediato camara de compensacion', { Ordenante: 'PEDRO MARTINEZ', 'Cuenta origen': '0105...2222' }),
   mv(d(18, 10, 5), 15000, 'Pago movil interbancario'),
-  mv(d(17, 10, 5), -500, 'Pago movil interbancario')
+  mv(d(17, 10, 5), -500, 'Pago movil interbancario'),
+  // Venta del sábado 19/12 15:00 de C: el banco la fecha el lunes 21/12 con la hora real
+  mv(d(21, 15, 20), 10000, 'Credito inmediato camara de compensacion', { 'Hora real': '21/12/2026 15:20', Ordenante: 'ANA RUIZ' }),
+  // Entrada sin ordenante: no es rara
+  mv(d(20, 15, 5), 99, 'Credito inmediato camara de compensacion')
 ];
 const ahora = d(21, 20);
 const r = ctx.pagadoresBybit_({ ordenes, pagadores, movs, ahora });
@@ -58,7 +62,7 @@ ver('solo ventas de Bybit en Bs, no canceladas ni viejas', r.resumen.ordenes ===
 ver('A en rojo por pasar los 50 mil esta semana', por.CompradorA.color === 'rojo' && /2 órdenes de más de 50\.000/.test(por.CompradorA.motivos[0]), por.CompradorA.motivos.join(' | '));
 ver('A: total y mayor', por.CompradorA.total === 262668 && por.CompradorA.mayor === 69968 && por.CompradorA.masLimite === 2);
 ver('A: el banco abrevia el nombre y no lo toma como otra persona', !por.CompradorA.motivos.some(m => /otra persona/.test(m)));
-ver('A: dos cuentas de banco distintas → amarillo de más', por.CompradorA.motivos.some(m => /2 cuentas de banco/.test(m)), por.CompradorA.motivos.join(' | '));
+ver('A: misma cédula desde dos cuentas → no es otra persona', !por.CompradorA.motivos.some(m => /personas distintas/.test(m)), por.CompradorA.motivos.join(' | '));
 ver('A: la orden de 48.600 llegó por transferencia', por.CompradorA.lista.find(o => o.monto === 48600).llego.canal === 'Transferencia');
 ver('A: la de 38.000 no está en Mercantil', por.CompradorA.lista.find(o => o.monto === 38000).llego === null);
 ver('A: perfil con link', /profile\/maska\//.test(por.CompradorA.perfil), por.CompradorA.perfil);
@@ -70,6 +74,15 @@ ver('D: cuenta nueva', /12 días/.test(por.CompradorD.motivos.join()));
 ver('rojos primero', r.compradores[0].color === 'rojo' && r.compradores[r.compradores.length - 1].color !== 'rojo');
 ver('resumen', r.resumen.rojos === 4 && r.resumen.amarillos === 1 && r.resumen.masLimite === 3, JSON.stringify(r.resumen));
 ver('Mercantil leído desde', r.mercantilDesde === '17/12' && r.conOrdenante && r.conNombre, r.mercantilDesde);
+
+ver('C: el banco la fechó 2 días después con la hora real y se cruza igual', por.CompradorC.lista[0].llego && por.CompradorC.lista[0].llego.ordenante === 'ANA RUIZ' && por.CompradorC.color === 'amarillo', JSON.stringify(por.CompradorC.lista[0].llego));
+ver('misma hora pero 5 días después: no', ctx.pagadoresEnVentana_({ f: d(21, 15), conHora: true }, d(16, 15)) === false);
+ver('2 días después a otra hora: no', ctx.pagadoresEnVentana_({ f: d(21, 9), conHora: true }, d(19, 15)) === false);
+// Dos cédulas distintas pagando a un mismo comprador
+const r3 = ctx.pagadoresBybit_({ ordenes: [venta('20', d(21, 9), 1000, 'Z'), venta('21', d(21, 10), 2000, 'Z')],
+  pagadores: [p('20', 'z', 'ZOE MAR'), p('21', 'z', 'ZOE MAR')],
+  movs: [mv(d(21, 9, 1), 1000, 'x', { Ordenante: 'ZOE MAR', 'Cédula': '111' }), mv(d(21, 10, 1), 2000, 'x', { Ordenante: 'ZOE MAR', 'Cédula': '222' })], ahora });
+ver('dos cédulas distintas → amarillo', r3.compradores[0].color === 'amarillo' && /2 personas distintas/.test(r3.compradores[0].motivos.join()), r3.compradores[0].motivos.join());
 
 // Sin nombres (todavía no corrió el teléfono nuevo): agrupa por apodo y no se rompe
 const r2 = ctx.pagadoresBybit_({ ordenes, pagadores: [], movs: [], ahora });

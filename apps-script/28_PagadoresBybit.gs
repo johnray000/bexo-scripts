@@ -16,7 +16,7 @@
  * Semáforo de cada comprador (lo más grave manda):
  *   🔴 pagó alguna orden de más del límite en los últimos 7 días · la plata la mandó otra persona (ordenante distinto
  *      del nombre de Bybit) · el mismo nombre compra con varias cuentas de Bybit · su cuenta de Bybit tiene menos de 30 días
- *   🟡 pagó más del límite antes de esta semana · le pagaron desde varias cuentas de banco · tiene negativos
+ *   🟡 pagó más del límite antes de esta semana · le pagaron varias personas (cédulas distintas) · tiene negativos
  *   🟢 lo demás
  */
 var HOJA_PAGADORES_BYBIT = 'Pagadores Bybit';
@@ -87,6 +87,17 @@ function pagadoresMismaPersona_(a, b) {
   return comunes >= Math.min(2, x.length, y.length);
 }
 
+/** ¿La entrada de Mercantil puede ser el pago de esta orden? Lo de siempre del cotejo (con hora: de 3 h antes a 24 h
+ * después; sin hora: del mismo día a 4 días después) y, con hora, también la misma hora hasta 4 días después: el banco
+ * fecha el lunes lo del fin de semana, también en el detalle, pero la hora es la real. */
+function pagadoresEnVentana_(m, base) {
+  if (cotejoEnVentana_(m, base, COTEJO_P2P_ANTES_MS, COTEJO_P2P_DESPUES_MS)) return true;
+  if (!m.conHora) return false;
+  var d = m.f - base, resto = ((d % 864e5) + 864e5) % 864e5;
+  return d > 0 && d <= COTEJO_DIAS_BANCO * 864e5 + COTEJO_P2P_ANTES_MS &&
+         (resto <= COTEJO_P2P_ANTES_MS || resto >= 864e5 - COTEJO_P2P_ANTES_MS);
+}
+
 /**
  * Lo que muestra la Brújula. fuentes (para probar sin planilla): {ordenes, pagadores, movs, ahora, zona}.
  * Devuelve {limite, dias, mercantilDesde, resumen, compradores: [...]} o null si no hay ventas de Bybit en Bs.
@@ -139,13 +150,15 @@ function pagadoresBybit_(fuentes) {
     var m = movs.filter(function (m, i) {
       m._i = i;
       return !usados[i] && Math.abs(m.monto - o.monto) <= COTEJO_TOLERANCIA_BS &&
-             cotejoEnVentana_(m, o.f, COTEJO_P2P_ANTES_MS, COTEJO_P2P_DESPUES_MS);
+             pagadoresEnVentana_(m, o.f);
     }).sort(function (a, b) { return Math.abs(a.f - o.f) - Math.abs(b.f - o.f); })[0];
     if (m) usados[m._i] = 1;
     var llego = m ? { f: Utilities.formatDate(m.f, zona, m.conHora ? 'dd/MM HH:mm' : 'dd/MM'), cuenta: m.cuenta,
                       canal: /pago m[oó]vil/i.test(m.desc) ? 'Pago móvil' : /c[aá]mara|inmediato/i.test(m.desc) ? 'Transferencia' : m.desc,
                       ordenante: m.ordenante, cedula: m.cedula, banco: m.banco, origen: m.origen } : null;
-    if (llego && (llego.origen || llego.cedula || llego.ordenante)) g.cuentas[llego.origen || llego.cedula || llego.ordenante] = 1;
+    // Quién pagó se cuenta por cédula: dos personas distintas pueden mandar desde la misma cuenta (lo vio el hilo de
+    // Mercantil en las grabaciones). Sin cédula, por nombre del ordenante. Sin ninguno, no cuenta (no es raro).
+    if (llego && (llego.cedula || llego.ordenante)) g.cuentas[(llego.cedula || llego.ordenante).replace(/\D/g, '') || llego.ordenante] = 1;
     g.ordenes.push({ ms: o.f.getTime(), f: hora(o.f), monto: Math.round(o.monto), estado: o.estado, orden: o.orden,
                      llego: llego, leido: !!(mercantilDesde && o.f >= mercantilDesde) });
   });
@@ -180,7 +193,7 @@ function pagadoresBybit_(fuentes) {
     if (otras.length) rojo.push('el mismo nombre compra también como ' + otras.map(function (k2) { return grupos[k2].apodo; }).join(', '));
     if (g.diasCuenta !== null && g.diasCuenta >= 0 && g.diasCuenta < 30) rojo.push('cuenta de Bybit de ' + g.diasCuenta + ' días');
     var nCuentas = Object.keys(g.cuentas).length;
-    if (nCuentas > 1) amarillo.push('te pagó desde ' + nCuentas + ' cuentas de banco distintas');
+    if (nCuentas > 1) amarillo.push('le pagaron ' + nCuentas + ' personas distintas (por cédula)');
     if (g.negativos) amarillo.push(g.negativos + (g.negativos === 1 ? ' negativo' : ' negativos') + ' en Bybit');
     var total = g.ordenes.reduce(function (s, o) { return s + o.monto; }, 0);
     var porDia = {};
