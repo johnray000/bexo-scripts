@@ -11,7 +11,7 @@ Entiende estos comandos:
   comprobante (con WEBAPP_URL y ORDENES_TOKEN de ~/.subir-ordenes.env; por ntfy no viaja ningún dato del cliente) y
   corre mercantil_pago.py (Pago Móvil) o mercantil_transferencia.py (cuenta), que llegan hasta tu huella. Un comprobante ya pagado no se vuelve a pagar;
 - "subir-ordenes" (lo manda el botón "Actualizar ahora" de la Brújula P2P) → telefono/subir.sh sube ya las órdenes.
-- "cotejar-mercantil" (botón "Cotejar Mercantil" de la Brújula, o "🔁 Cotejar de nuevo" de su aviso) →
+- "cotejar-mercantil" (botón "Leer Mercantil" de la Brújula, o "🔁 Cotejar de nuevo" de su aviso) →
   mercantil_movimientos.py lee los movimientos de Mercantil (con tu huella) y los coteja con remesas y P2P.
 - "anuncios-bybit" (lo manda el VPS cada 10 min) → bybit_ordenes.py --anuncios: el estado de tus anuncios de Bybit,
   para que "Qué anuncio mover ahora" no muestre uno que ya apagaste. Sin notificación.
@@ -278,7 +278,7 @@ def procesar(ev, ahora=None, recibido=None):
     if texto == 'anuncios-bybit':          # el VPS cada 10 min (vps/dashboard_p2p.py)
         correr_anuncios()
         return 'anuncios'
-    if texto == 'cotejar-mercantil':       # botón "Cotejar Mercantil" de la Brújula (vps/dashboard_p2p.py)
+    if texto == 'cotejar-mercantil':       # botón "Leer Mercantil" de la Brújula (vps/dashboard_p2p.py)
         OCUPADO[0] = 'leyendo los movimientos de Mercantil'
         try:
             correr_cotejo()

@@ -237,12 +237,17 @@ table.mg tr.mer b{color:var(--warn)}
 .col.alto i{background:var(--h3)}.col.mx i{background:#7ee29b}
 .col .p{font-size:11px;color:var(--mut);margin-bottom:3px;font-variant-numeric:tabular-nums}.col.mx .p,.col.alto .p{color:var(--tx)}
 .col .l{font-size:11px;color:var(--mut);margin-top:5px;white-space:nowrap}.col.mx .l{color:var(--ok);font-weight:700}
-.cot-pie{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:12px}
-.cot-suma{display:flex;justify-content:space-between;font-size:13.5px;padding:4px 0}.cot-suma b{font-variant-numeric:tabular-nums}.cot-suma.tot{border-top:1px solid var(--bd,#222a35);margin-top:2px;padding-top:7px;font-size:15px}
-.cot-sin{margin-top:10px}.cot-sin summary{cursor:pointer;font-size:13px}
-.cot-fila{display:grid;grid-template-columns:auto auto minmax(0,1fr);gap:4px 12px;font-size:12.5px;padding:5px 0;border-bottom:1px solid var(--bd,#222a35)}
-.cot-fila .m{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}.cot-fila .d{color:var(--mut);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.cot-fila.cot-cta .d{white-space:normal}
+.cot-suma{display:flex;justify-content:space-between;gap:12px;font-size:14px;padding:7px 0;border-bottom:1px solid var(--line)}.cot-suma b{font-variant-numeric:tabular-nums;white-space:nowrap}.cot-suma small{color:var(--mut);font-size:12px}
+.cot-suma.tot{border:0;font-size:17px;padding-top:10px}.cot-suma.tot b{font-size:21px}
+.cot-fallo{border-radius:8px;padding:9px 12px;font-size:13px;margin-top:8px;background:#12301f;color:#aef0bd}.cot-fallo.warn{background:#33270c;color:#f3d48a}
+.cot-det{margin-top:12px;border-top:1px solid var(--line);padding-top:10px}.cot-det>summary{cursor:pointer;font-size:14px;font-weight:600}.cot-det h3{font-size:13px;margin:14px 0 6px}
+.cot-fila{display:grid;grid-template-columns:auto auto minmax(0,1fr);gap:4px 12px;font-size:12.5px;padding:6px 0;border-bottom:1px solid var(--line)}
+.cot-fila .m{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}.cot-fila .d{color:var(--mut)}
+.cot-dias td,.cot-dias th{white-space:nowrap}
+.cot-acc{margin-top:14px}.cot-btn{display:block;width:100%;border:0;border-radius:12px;padding:15px 16px;font:inherit;font-size:16px;font-weight:700;color:#fff;background:linear-gradient(135deg,#1f6feb,#2f81f7);cursor:pointer}
+.cot-btn small{display:block;font-size:12px;font-weight:500;opacity:.9;margin-top:2px}.cot-btn:disabled{background:#1f2a3a;color:var(--mut);cursor:default}
+.cot-btn:focus-visible,.cot-no:focus-visible{outline:2px solid var(--tx);outline-offset:2px}
+.cot-conf .cot-btn{background:#b45309}.cot-no{display:none;width:100%;margin-top:8px;border:1px solid var(--line);border-radius:12px;padding:12px;font:inherit;font-size:14px;color:var(--tx);background:transparent;cursor:pointer}.cot-conf .cot-no{display:block}
 .cli-kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin-bottom:12px}
 .cli-kpis div{background:#0f141b;border-radius:8px;padding:9px 11px}
 .cli-kpis b{display:block;font-size:19px;font-weight:650}.cli-kpis span{font-size:11.5px;color:var(--mut)}
@@ -449,13 +454,14 @@ table.mg tr.mer b{color:var(--warn)}
   </div>
 
   <div class="card" id="cotCard" style="margin-bottom:14px">
-    <h2>Mercantil: ¿cuadra con las remesas? <span id="cotCuando"></span></h2>
+    <h2>Tus Bs en Mercantil <span id="cotCuando"></span></h2>
     <div id="cotHoy"></div>
-    <div class="cli-kpis" id="cotKpis"></div>
-    <div id="cotSalidas" class="note"></div>
-    <div id="cotSin"></div>
-    <div class="cot-pie"><button class="chip" id="btnCot" type="button">Cotejar Mercantil</button>
-      <span class="note" id="cotNota">El teléfono abre Mercantil, ponés tu huella y lee lo nuevo desde la última vez. El resumen es de los últimos 7 días.</span></div>
+    <div class="cot-acc" id="cotAcc">
+      <button class="cot-btn" id="btnCot" type="button"></button>
+      <button class="cot-no" id="btnCotNo" type="button">No, cancelar</button>
+      <div class="note" id="cotNota" role="status" style="margin-top:8px"></div>
+    </div>
+    <div id="cotHist"></div>
   </div>
 
   <div class="card" id="cliCard" style="margin-bottom:14px">
@@ -893,47 +899,60 @@ table.mg tr.mer b{color:var(--warn)}
   // ---------- Mercantil vs remesas (27_CotejoMercantil.gs): lo último que leyó el teléfono ----------
   function renderCotejo(r) {
     if (!r) {
-      $('cotCuando').textContent = 'todavía no se corrió';
-      $('cotKpis').innerHTML = ''; $('cotHoy').innerHTML = ''; $('cotSalidas').innerHTML = ''; $('cotSin').innerHTML = '';
+      $('cotCuando').textContent = 'todavía no se leyó';
+      $('cotHoy').innerHTML = $('cotHist').innerHTML = '';
       return;
     }
-    var s = r.salidas || {}, e = r.entradas || {}, rem = (s.remesas || 0) + (s.remesasProbables || 0);
-    $('cotCuando').textContent = 'del ' + r.desde + ' al ' + r.hasta + ' · leído ' + r.hora;
-    var h = r.hoy, fila = function (t, v, c) { return '<div class="cot-suma' + (c || '') + '"><span>' + t + '</span><b>' + v + '</b></div>'; };
-    var raro = h ? h.salio - h.remesas - h.compras - h.comisiones : 0;
-    $('cotHoy').innerHTML = h ? '<h3>El día ' + r.hora.slice(0, 5) + '</h3>' + fila('Arrancaste con', n(h.inicio)) + fila('Entró', '+' + n(h.entro)) +
-      fila('Salió en remesas', '−' + n(h.remesas)) + (h.compras ? fila('Salió en compras P2P', '−' + n(h.compras)) : '') +
-      fila('Comisiones', '−' + n(h.comisiones)) + (raro > 1 ? fila('Salió sin explicar', '−' + n(raro), ' warn') : '') +
-      fila('Te quedan', n(h.ahora), ' tot') + (h.lista.length ? '<details class="cot-sin"><summary>Uno por uno (' + h.lista.length + ')</summary>' +
-      h.lista.map(function (m) {
-        return '<div class="cot-fila cot-cta"><span>' + esc(m.hora || '—') + '</span><span class="m ' + (m.monto < 0 ? 'bad' : 'ok') + '">' + n(m.monto) +
-          '</span><span class="d">' + esc(m.que) + ' · ' + esc(m.detalle) + '</span></div>';
-      }).join('') + '</details>' : '') + '<h3 style="margin-top:14px">Del ' + r.desde + ' al ' + r.hasta + '</h3>' : '';
-    $('cotKpis').innerHTML = '<div><b>' + n(r.entro) + '</b><span>Bs que entraron</span></div>' +
-      '<div><b>' + n(rem) + '</b><span>Bs en remesas (' + r.nRemesas + ')</span></div>' +
-      '<div><b>' + n(s.comprasP2P) + '</b><span>Bs en compras P2P</span></div>' +
-      '<div><b class="' + (r.nSinExplicar ? 'warn' : 'ok') + '">' + (r.nSinExplicar ? n(s.sinExplicar) : '✓') + '</b><span>' +
-      (r.nSinExplicar ? 'Bs que salieron sin explicar' : 'todo explicado') + '</span></div>';
-    var partes = ['Entró: ventas P2P ' + n(e.ventasP2P) + (e.otras ? ', otras ' + n(e.otras) : '') + '.',
-                  'Salió ' + n(r.salio) + ': remesas ' + n(rem) + (s.remesasProbables ? ' (' + n(s.remesasProbables) + ' por monto aproximado)' : '') +
-                  ', compras P2P ' + n(s.comprasP2P) + (s.comisiones ? ', comisiones ' + n(s.comisiones) : '') + '.'];
-    if (s.propias) partes.push('Aparte, ' + n(s.propias) + ' pasaron entre tus cuentas (recargas para transferir): no cuentan como entrada ni salida.');
-    if (e.devoluciones) partes.push('El banco te devolvió ' + n(e.devoluciones) + '.');
-    var porCta = r.cuentas || {}, ctas = Object.keys(porCta).length ? Object.keys(porCta) : Object.keys(r.saldos || {});
-    var filas = ctas.map(function (k) {
-      var c = porCta[k] || {}, sal = (r.saldos || {})[k];
-      return '<div class="cot-fila cot-cta"><b>' + esc(k) + '</b><span class="m">+' + n(c.entro) + ' / −' + n(c.salio) + '</span><span class="d">' +
-        (c.propiasEntro ? 'recibió ' + n(c.propiasEntro) + ' de tu otra cuenta · ' : '') +
-        (c.propiasSalio ? 'pasó ' + n(c.propiasSalio) + ' a tu otra cuenta · ' : '') +
-        (sal != null ? 'saldo ' + n(sal) : '') + '</span></div>';
-    });
-    $('cotSalidas').innerHTML = partes.join(' ') + (filas.length ? '<div style="margin-top:8px">' + filas.join('') + '</div>' : '');
-    $('cotSin').innerHTML = r.nSinExplicar ? '<details class="cot-sin"' + (r.nSinExplicar <= 5 ? ' open' : '') + '><summary><b>' + r.nSinExplicar +
-      ' movimientos sin explicar</b>' + (r.nSinExplicar > 15 ? ' (los 15 más nuevos; todos en la hoja "Movs Mercantil")' : '') + '</summary>' +
-      r.sinExplicar.map(function (m) {
-        return '<div class="cot-fila"><span>' + esc(m.f) + '</span><span class="m ' + (m.monto < 0 ? 'bad' : 'ok') + '">' + n(m.monto, 2) +
-          '</span><span class="d">' + esc(m.desc) + ' · ' + esc(m.cuenta) + '</span></div>';
-      }).join('') + '</details>' : '';
+    var abierto = {};   // la página se redibuja cada minuto: lo que tenías abierto queda abierto
+    ['cotLista', 'cotDet'].forEach(function (id) { abierto[id] = $(id) && $(id).open; });
+    var det = function (id, titulo, cuerpo) {
+      return '<details class="cot-det" id="' + id + '"' + (abierto[id] ? ' open' : '') + '><summary>' + titulo + '</summary>' + cuerpo + '</details>';
+    };
+    var fila = function (t, chico, v, c) { return '<div class="cot-suma' + (c || '') + '"><span>' + t + (chico ? ' <small>' + chico + '</small>' : '') + '</span><b>' + v + '</b></div>'; };
+    var mov = function (cuando, monto, texto) {
+      return '<div class="cot-fila"><span>' + esc(cuando || '—') + '</span><span class="m ' + (monto < 0 ? 'bad' : 'ok') + '">' + (monto < 0 ? '−' : '+') + n(Math.abs(monto)) +
+        '</span><span class="d">' + texto + '</span></div>';
+    };
+    var plural = function (k, uno, varios) { return k + ' ' + (k === 1 ? uno : varios); };
+    var h = r.hoy, dia = r.hora.slice(0, 5), ya = new Date(), hoyTxt = ('0' + ya.getDate()).slice(-2) + '/' + ('0' + (ya.getMonth() + 1)).slice(-2);
+    var esHoy = dia === hoyTxt;
+    $('cotCuando').textContent = 'leído ' + (esHoy ? 'hoy ' + r.hora.slice(6) : 'el ' + r.hora);
+    if (h && h.fin === undefined) h = null;   // una lectura de antes de esta versión
+    if (h) {
+      var raroSale = h.salio - h.remesas - h.compras - h.comisiones, raroEntra = h.entro - h.ventas;
+      var raros = h.lista.filter(function (m) { return m.que === 'Sin explicar'; });
+      $('cotHoy').innerHTML = '<h3 style="margin:4px 0 2px">' + (esHoy ? 'Hoy' : 'El ' + dia + ', la última vez que se leyó') + '</h3>' +
+        fila('Empezaste el día con', '', h.inicio == null ? 'no se llegó a ver' : n(h.inicio)) +
+        fila('Te entró por ventas', plural(h.nVentas, 'venta P2P', 'ventas P2P'), '+' + n(h.ventas)) +
+        (raroEntra > 1 ? fila('Te entró por otra cosa', '', '+' + n(raroEntra)) : '') +
+        fila('Pagaste remesas', plural(h.nRemesas, 'pago', 'pagos'), '−' + n(h.remesas)) +
+        (h.compras ? fila('Pagaste compras de USDT', '', '−' + n(h.compras)) : '') +
+        fila('Comisiones del banco', '', '−' + n(h.comisiones)) +
+        (raroSale > 1 ? fila('Salió y no sé en qué', '', '−' + n(raroSale)) : '') +
+        fila(esHoy ? 'Te quedan' : 'Te quedaron', '', n(h.fin) + ' Bs', ' tot') +
+        '<div class="cot-fallo' + (raros.length ? ' warn">' + plural(raros.length, 'movimiento que no reconozco', 'movimientos que no reconozco') + ', miralos:' : '">Cuadra: cada movimiento del día tiene su venta, remesa o compra.') + '</div>' +
+        raros.map(function (m) { return mov(m.hora, m.monto, esc(m.detalle)); }).join('') +
+        (h.propias ? '<div class="note" style="margin-top:8px">Además pasaste ' + n(h.propias) + ' de una cuenta tuya a la otra. No cambia lo que tenés, por eso no está en la cuenta.</div>' : '') +
+        (h.lista.length ? det('cotLista', 'Ver uno por uno (' + h.lista.length + ')', h.lista.map(function (m) { return mov(m.hora, m.monto, esc(m.que) + ' · ' + esc(m.detalle)); }).join('')) : '');
+    } else $('cotHoy').innerHTML = '<div class="note">Volvé a leer Mercantil para ver las cuentas del día.</div>';
+
+    var s = r.salidas || {}, e = r.entradas || {}, rem = (s.remesas || 0) + (s.remesasProbables || 0), dias = r.dias || [];
+    var parcial = dias.some(function (x) { return !x.completo; });
+    var cuerpo = '<h3>Totales del ' + esc(r.desde) + ' al ' + esc(r.hasta) + '</h3>' +
+      fila('Te entró por ventas P2P', '', '+' + n(e.ventasP2P)) + (e.devoluciones ? fila('El banco te devolvió', '', '+' + n(e.devoluciones)) : '') +
+      (e.otras ? fila('Te entró y no sé de qué', '', '+' + n(e.otras)) : '') +
+      fila('Pagaste remesas', plural(r.nRemesas, 'pago', 'pagos'), '−' + n(rem)) + fila('Pagaste compras de USDT', '', '−' + n(s.comprasP2P)) +
+      fila('Comisiones del banco', '', '−' + n(s.comisiones)) + (s.sinExplicar ? fila('Salió y no sé en qué', '', '−' + n(s.sinExplicar)) : '');
+    if (dias.length) cuerpo += '<h3>Día por día</h3><div class="tbl-wrap"><table class="cot-dias"><thead><tr><th>Día</th><th class="n">Entró</th><th class="n">Remesas</th><th class="n">Compras</th><th class="n">Terminaste con</th></tr></thead><tbody>' +
+      dias.map(function (x) {
+        return '<tr><td>' + esc(x.dia) + (x.completo ? '' : ' *') + '</td><td class="n">' + n(x.entro) + '</td><td class="n">' + n(x.remesas) + '</td><td class="n">' + n(x.compras) +
+          '</td><td class="n">' + (x.fin == null ? '—' : n(x.fin)) + '</td></tr>';
+      }).join('') + '</tbody></table></div>' + (parcial ? '<div class="note" style="margin-top:6px">* Incompleto: Mercantil muestra solo los últimos 30 movimientos, más o menos, y ese día no se llegó a ver entero.</div>' : '');
+    var saldos = Object.keys(r.saldos || {});
+    if (saldos.length) cuerpo += '<h3>Saldo de cada cuenta al leer</h3>' + saldos.map(function (k) { return fila(esc(k), '', n(r.saldos[k])); }).join('');
+    if (r.nSinExplicar) cuerpo += '<h3>Lo que no reconozco (' + r.nSinExplicar + ')</h3>' + r.sinExplicar.map(function (m) { return mov(m.f, m.monto, esc(m.desc) + ' · ' + esc(m.cuenta)); }).join('') +
+      (r.nSinExplicar > r.sinExplicar.length ? '<div class="note">Son los más nuevos. Todos están en la hoja "Movs Mercantil".</div>' : '');
+    $('cotHist').innerHTML = det('cotDet', 'Histórico', cuerpo);
   }
 
   function render(d) {
@@ -1220,12 +1239,31 @@ table.mg tr.mer b{color:var(--warn)}
       .catch(function () { $('liveTxt').textContent = 'No pude leer los datos'; $('live').className = 'live err'; });
   }
   $('btnAct').onclick = function () { $('liveTxt').textContent = 'Actualizando…'; cargar('actualizar'); };
+  // Leer Mercantil ocupa el teléfono varios minutos: el primer toque solo pregunta (22/12, john lo tocó sin querer).
+  // La pregunta se cancela sola a los 8 s, y un doble toque rápido no cuenta como confirmación.
+  var COT = { desde: 0, reloj: 0 };
+  function botonCotejo(estado) {
+    clearTimeout(COT.reloj);
+    COT.desde = estado === 'pregunta' ? Date.now() : 0;
+    $('cotAcc').classList.toggle('cot-conf', estado === 'pregunta');
+    $('btnCot').disabled = estado === 'pedido';
+    $('btnCot').innerHTML = estado === 'pregunta' ? 'Sí, leer ahora<small>El teléfono queda ocupado varios minutos y te pide la huella</small>'
+      : estado === 'pedido' ? 'Pedido al teléfono<small>Poné tu huella en Mercantil</small>' : 'Leer Mercantil<small>Trae lo nuevo y arma las cuentas del día</small>';
+    if (estado === 'pregunta') COT.reloj = setTimeout(botonCotejo, 8000);
+    if (estado === 'pedido') COT.reloj = setTimeout(botonCotejo, 120000);
+  }
+  botonCotejo();
+  $('btnCotNo').onclick = function () { botonCotejo(); };
   $('btnCot').onclick = function () {
+    if (!COT.desde) { $('cotNota').textContent = ''; botonCotejo('pregunta'); return; }
+    if (Date.now() - COT.desde < 700) return;
+    botonCotejo('pedido');
     $('cotNota').textContent = 'Avisando al teléfono…';
     fetch('cotejar-mercantil', { cache: 'no-store' }).then(function (r) { return r.json(); }).then(function (x) {
-      $('cotNota').textContent = x.ok ? 'Listo: poné tu huella en Mercantil. Puede tardar varios minutos. Cuando termine te llega el resumen a ntfy y se ve acá.'
+      if (!x.ok) botonCotejo();
+      $('cotNota').textContent = x.ok ? 'No toques la pantalla del teléfono mientras lee. Al terminar te llega el resumen a ntfy y se ve acá.'
         : (x.error || 'No pude avisarle al teléfono');
-    }).catch(function () { $('cotNota').textContent = 'No pude avisarle al teléfono'; });
+    }).catch(function () { botonCotejo(); $('cotNota').textContent = 'No pude avisarle al teléfono'; });
   };
   cargar();
   setInterval(cargar, 60000);
