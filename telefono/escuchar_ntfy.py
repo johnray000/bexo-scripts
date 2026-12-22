@@ -13,7 +13,7 @@ Entiende estos comandos:
 - "subir-ordenes" (lo manda el botón "Actualizar ahora" de la Brújula P2P) → telefono/subir.sh sube ya las órdenes.
 - "cotejar-mercantil" (botón "Leer Mercantil" de la Brújula, o "🔁 Cotejar de nuevo" de su aviso) →
   mercantil_movimientos.py lee los movimientos de Mercantil (con tu huella) y los coteja con remesas y P2P.
-  Con dos fechas ("cotejar-mercantil 15/12/2026 17/12/2026", "Revisar otros días") busca además esos días.
+  Con dos fechas ("cotejar-mercantil 15/12/2026 17/12/2026", "Otros días") busca además esos días.
 - "anuncios-bybit" (lo manda el VPS cada 10 min) → bybit_ordenes.py --anuncios: el estado de tus anuncios de Bybit,
   para que "Qué anuncio mover ahora" no muestre uno que ya apagaste. Sin notificación.
 Comandos de hace más de MAX_EDAD_S se ignoran: una orden vieja ya no sirve. De a uno: mientras arma una orden, los
@@ -283,7 +283,7 @@ def procesar(ev, ahora=None, recibido=None):
     if texto == 'anuncios-bybit':          # el VPS cada 10 min (vps/dashboard_p2p.py)
         correr_anuncios()
         return 'anuncios'
-    m = CMD_COTEJO.match(texto)            # "Leer Mercantil" o "Revisar otros días" de la Brújula (vps/dashboard_p2p.py)
+    m = CMD_COTEJO.match(texto)            # "Leer Mercantil" o "Otros días" de la Brújula (vps/dashboard_p2p.py)
     if m:
         OCUPADO[0] = 'leyendo los movimientos de Mercantil'
         try:

@@ -396,7 +396,7 @@ COTEJO_MAX_DIAS = 7
 
 def pedir_cotejo_mercantil(desde='', hasta=''):
     """Botón "Leer Mercantil": le pide al teléfono (ntfy, tema-cmd) que lea los movimientos de Mercantil y los
-    coteje (mercantil_movimientos.py). Con desde y hasta (aaaa-mm-dd, "Revisar otros días") busca además esos días. Como mucho
+    coteje (mercantil_movimientos.py). Con desde y hasta (aaaa-mm-dd, "Otros días") busca además esos días. Como mucho
     uno por minuto. Devuelve {ok} o {error} para la página."""
     orden = 'cotejar-mercantil'
     if desde or hasta:   # el botón de la página ya valida; esto es por las dudas
@@ -422,10 +422,20 @@ def pedir_cotejo_mercantil(desde='', hasta=''):
     COTEJO['pedido'] = int(time.time())
     log('Le pedí al teléfono el cotejo de Mercantil')
 
-    def despues():   # huella + lectura + planilla: varios minutos. bucle() igual actualiza cada 10.
-        for espera in (240, 360):
-            time.sleep(espera)
+    def hora_leida():
+        try:
+            with open(DATOS, encoding='utf-8') as f:
+                return (json.load(f).get('cotejoMercantil') or {}).get('hora')
+        except (OSError, ValueError, AttributeError):
+            return None
+    antes = hora_leida()
+
+    def despues():   # huella + lectura + planilla: varios minutos. Se mira seguido para mostrarlo apenas llega.
+        for _ in range(15):
+            time.sleep(120)
             actualizar()
+            if hora_leida() != antes:
+                break
     threading.Thread(target=despues, daemon=True).start()
     return {'ok': True}
 
