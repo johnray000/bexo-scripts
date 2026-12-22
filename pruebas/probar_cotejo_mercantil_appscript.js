@@ -145,7 +145,8 @@ ctx.HOJA_ORDENES_P2P = 'Ordenes_P2P';
 let hoja = null; const estado = {};
 const crear = () => { const v = []; return { v, getLastRow: () => v.length, setFrozenRows: () => {},
   getRange: (r, c, n, k) => typeof r === 'string' ? { setNumberFormat: () => {} } : {
-    getValues: () => Array.from({ length: n }, (_, i) => Array.from({ length: k }, (_, j) => v[r - 1 + i][c - 1 + j])),
+    getValues: () => Array.from({ length: n }, (_, i) => Array.from({ length: k }, (_, j) => v[r - 1 + i][c - 1 + j])), getValue: () => (v[r - 1] || [])[c - 1],
+    setValue: x => { v[r - 1][c - 1] = x; },
     setValues: x => { x.forEach((f, i) => { v[r - 1 + i] = v[r - 1 + i] || []; f.forEach((y, j) => { v[r - 1 + i][c - 1 + j] = y; }); }); return { setFontWeight: () => {} }; } } }; };
 ctx.SpreadsheetApp = { getActiveSpreadsheet: () => ({ getSheetByName: x => x === 'Movs Mercantil' ? hoja : null, insertSheet: () => (hoja = crear()) }) };
 ctx.ContentService = { MimeType: {}, createTextOutput: t => ({ setMimeType: () => JSON.parse(t) }) };
@@ -159,6 +160,38 @@ ver('dos envíos iguales no duplican', e1.nuevos === 3 && e2.nuevos === 0 && hoj
 ver('escribe Qué es en su fila', hoja.v[1][5] === 'Comisión' && hoja.v[3][5] === 'Sin explicar');
 ver('la Brújula lee el último cotejo', ctx.cotejoMercantilGuardado_().salidas.comisiones === 78);
 ver('sin token no entra', ctx.recibirMovsMercantil_({ movsMercantil: [] }).error === 'no autorizado');
+
+// El detalle de las entradas llega después: completa las filas ya anotadas, sin duplicar
+const det = (ref, quien) => ({ ref, horaReal: '20/12/2026 18:30', ordenante: quien, cedula: 'V1', banco: 'Banco', cuentaOrigen: '01020000000000000000', detalleBanco: 'x' });
+const cce = { f: '20/12/2026', monto: 500, desc: CCE, cuenta: '*1238' };
+const env = (movs, extra) => ctx.recibirMovsMercantil_(Object.assign({}, envio, { movsMercantil: movs }, extra));
+hoja.v[0] = hoja.v[0].slice(0, 8);
+const col = k => hoja.v[0].indexOf(k), limpio = x => String(x).replace(/^'/, '');
+let e = env([Object.assign({}, cce, det('77', 'Ana'))]);
+ver('completa el detalle de una fila de antes, y el encabezado', e.nuevos === 0 && hoja.v.length === 4 && limpio(hoja.v[3][col('Ordenante')]) === 'Ana' &&
+    limpio(hoja.v[3][4]) === '77' && hoja.v[3][col('Hora real')].getHours() === 18, JSON.stringify(hoja.v[3]));
+e = env([Object.assign({}, cce, det('88', 'Eva')), Object.assign({}, cce, det('77', 'Ana'))]);
+ver('dos iguales el mismo día: cada uno con el suyo', e.nuevos === 1 && limpio(hoja.v[4][col('Ordenante')]) === 'Eva' && limpio(hoja.v[3][col('Ordenante')]) === 'Ana');
+e = env([Object.assign({}, cce, det('88', 'Eva')), Object.assign({}, cce, det('77', 'Ana'))]);
+ver('mandado de nuevo no cambia nada', e.nuevos === 0 && hoja.v.length === 5 && !e.tramos.length);
+
+// Lo buscado con la lupa: días viejos, sin inventar huecos en lo que se buscó y marcando lo que no se vio
+const viejo = d => ({ f: d + '/12/2026', monto: -7, desc: PM, cuenta: '*1238' });
+e = env([cce, viejo(18), viejo(17)], { completos: [{ cuenta: '*1238', de: '17/12/2026', a: '20/12/2026' }] });
+ver('agrega los días buscados', e.nuevos === 2 && !e.tramos.length && !e.huecos.length, JSON.stringify(e.tramos));
+ver('el día más viejo, buscado entero, queda completo', e.dias.every(x => x.completo) && e.dias.length >= 3, JSON.stringify(e.dias.map(x => [x.dia, x.completo])));
+e = env([viejo(10)], { completos: [{ cuenta: '*1238', de: '09/12/2026', a: '10/12/2026' }] });
+ver('días viejos sueltos: queda marcado el hueco del medio', e.nuevos === 1 && e.tramos.length === 1 && new Date(e.tramos[0].a).getDate() === 17, JSON.stringify(e.tramos));
+e = env([cce], { completos: [{ cuenta: '*1238', de: '10/12/2026', a: '17/12/2026' }] });
+ver('al buscar el hueco, se va', e.nuevos === 0 && !e.tramos.length, JSON.stringify(e.tramos));
+e = env([cce], { faltan: [{ cuenta: '*1238', f: '19/12/2026' }] });
+ver('un día que no se pudo ver queda incompleto', e.tramos.length === 1 && !e.huecos.length);
+
+// La hora del detalle elige entre dos órdenes iguales; el banco fecha el lunes lo del domingo
+const dosOrd = [9, 15].map(h => ({ ex: 'Bybit', f: d(20, h), tipo: 'Venta', cripto: 'USDT', cant: 1, mon: 'VES', monto: 900, estado: 'Completada', contra: 'a las ' + h }));
+const tarde = Object.assign(sh(21, 900, CCE), { horaReal: d(21, 15, 4) });
+ctx.cotejarMercantil_([tarde], [], {}, { ordenes: dosOrd, tasas, clientes: [], sinEscribir: true });
+ver('con la hora real encuentra la orden justa y corrige el día', /a las 15/.test(tarde.detalle) && tarde.horaNueva.getDate() === 20 && tarde.horaNueva.getHours() === 15, tarde.detalle);
 
 console.log('\n' + bien + ' de ' + n + ' bien');
 process.exit(bien === n ? 0 : 1);

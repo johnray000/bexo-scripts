@@ -244,10 +244,13 @@ table.mg tr.mer b{color:var(--warn)}
 .cot-fila{display:grid;grid-template-columns:auto auto minmax(0,1fr);gap:4px 12px;font-size:12.5px;padding:6px 0;border-bottom:1px solid var(--line)}
 .cot-fila .m{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}.cot-fila .d{color:var(--mut)}
 .cot-dias td,.cot-dias th{white-space:nowrap}
+.cot-fechas{display:flex;gap:10px;margin-top:10px}.cot-fechas label{flex:1;min-width:0;font-size:12px;color:var(--mut)}
+.cot-fechas input{display:block;width:100%;min-width:0;box-sizing:border-box;margin-top:4px;background:#0f141b;border:1px solid var(--line);border-radius:8px;color:var(--tx);color-scheme:dark;font:inherit;font-size:16px;padding:9px 8px}
+.cot-btn.cot-sec{background:#1f2a3a}
 .cot-acc{margin-top:14px}.cot-btn{display:block;width:100%;border:0;border-radius:12px;padding:15px 16px;font:inherit;font-size:16px;font-weight:700;color:#fff;background:linear-gradient(135deg,#1f6feb,#2f81f7);cursor:pointer}
 .cot-btn small{display:block;font-size:12px;font-weight:500;opacity:.9;margin-top:2px}.cot-btn:disabled{background:#1f2a3a;color:var(--mut);cursor:default}
 .cot-btn:focus-visible,.cot-no:focus-visible{outline:2px solid var(--tx);outline-offset:2px}
-.cot-conf .cot-btn{background:#b45309}.cot-no{display:none;width:100%;margin-top:8px;border:1px solid var(--line);border-radius:12px;padding:12px;font:inherit;font-size:14px;color:var(--tx);background:transparent;cursor:pointer}.cot-conf .cot-no{display:block}
+.cot-conf .cot-btn,.cot-conf .cot-btn.cot-sec{background:#b45309}.cot-no{display:none;width:100%;margin-top:8px;border:1px solid var(--line);border-radius:12px;padding:12px;font:inherit;font-size:14px;color:var(--tx);background:transparent;cursor:pointer}.cot-conf .cot-no{display:block}
 .cli-kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin-bottom:12px}
 .cli-kpis div{background:#0f141b;border-radius:8px;padding:9px 11px}
 .cli-kpis b{display:block;font-size:19px;font-weight:650}.cli-kpis span{font-size:11.5px;color:var(--mut)}
@@ -478,9 +481,18 @@ table.mg tr.mer b{color:var(--warn)}
     <div class="cot-acc" id="cotAcc">
       <button class="cot-btn" id="btnCot" type="button"></button>
       <button class="cot-no" id="btnCotNo" type="button">No, cancelar</button>
-      <div class="note" id="cotNota" role="status" style="margin-top:8px"></div>
     </div>
+    <div class="note" id="cotNota" role="status" style="margin-top:8px"></div>
     <div id="cotHist"></div>
+    <details class="cot-det">
+      <summary>Revisar otros días</summary>
+      <div class="note" style="margin-top:8px">Busca esos días en Mercantil con la lupa, por separado lo que entró y lo que salió. Sirve para un día que quedó incompleto o para mirar uno viejo. Tarda unos 3 minutos por día.</div>
+      <div class="cot-fechas"><label>Desde <input type="date" id="cotDesde"></label><label>Hasta <input type="date" id="cotHasta"></label></div>
+      <div class="cot-acc" id="cotAccD">
+        <button class="cot-btn cot-sec" id="btnCotD" type="button"></button>
+        <button class="cot-no" id="btnCotDNo" type="button">No, cancelar</button>
+      </div>
+    </details>
   </div>
 
   <div class="card" style="margin-bottom:14px">
@@ -1061,7 +1073,7 @@ table.mg tr.mer b{color:var(--warn)}
       dias.map(function (x) {
         return '<tr><td>' + esc(x.dia) + (x.completo ? '' : ' *') + '</td><td class="n">' + n(x.entro) + '</td><td class="n">' + n(x.remesas) + '</td><td class="n">' + n(x.compras) +
           '</td><td class="n">' + (x.fin == null ? '—' : n(x.fin)) + '</td></tr>';
-      }).join('') + '</tbody></table></div>' + (parcial ? '<div class="note" style="margin-top:6px">* Incompleto: Mercantil muestra solo los últimos 30 movimientos, más o menos, y ese día no se llegó a ver entero.</div>' : '');
+      }).join('') + '</tbody></table></div>' + (parcial ? '<div class="note" style="margin-top:6px">* Incompleto: ese día no se llegó a ver entero. Lo podés pedir abajo, en "Revisar otros días".</div>' : '');
     var saldos = Object.keys(r.saldos || {});
     if (saldos.length) cuerpo += '<h3>Saldo de cada cuenta al leer</h3>' + saldos.map(function (k) { return fila(esc(k), '', n(r.saldos[k])); }).join('');
     if (r.nSinExplicar) cuerpo += '<h3>Lo que no reconozco (' + r.nSinExplicar + ')</h3>' + r.sinExplicar.map(function (m) { return mov(m.f, m.monto, esc(m.desc) + ' · ' + esc(m.cuenta)); }).join('') +
@@ -1355,30 +1367,53 @@ table.mg tr.mer b{color:var(--warn)}
   $('btnAct').onclick = function () { $('liveTxt').textContent = 'Actualizando…'; cargar('actualizar'); };
   // Leer Mercantil ocupa el teléfono varios minutos: el primer toque solo pregunta (22/12, john lo tocó sin querer).
   // La pregunta se cancela sola a los 8 s, y un doble toque rápido no cuenta como confirmación.
-  var COT = { desde: 0, reloj: 0 };
-  function botonCotejo(estado) {
-    clearTimeout(COT.reloj);
-    COT.desde = estado === 'pregunta' ? Date.now() : 0;
-    $('cotAcc').classList.toggle('cot-conf', estado === 'pregunta');
-    $('btnCot').disabled = estado === 'pedido';
-    $('btnCot').innerHTML = estado === 'pregunta' ? 'Sí, leer ahora<small>El teléfono queda ocupado varios minutos y te pide la huella</small>'
-      : estado === 'pedido' ? 'Pedido al teléfono<small>Poné tu huella en Mercantil</small>' : 'Leer Mercantil<small>Trae lo nuevo y arma las cuentas del día</small>';
-    if (estado === 'pregunta') COT.reloj = setTimeout(botonCotejo, 8000);
-    if (estado === 'pedido') COT.reloj = setTimeout(botonCotejo, 120000);
+  // valida() devuelve la dirección a pedir, o un texto de error en {error}.
+  function botonConfirma(btn, no, caja, textos, valida) {
+    var desde = 0, reloj = 0, url = '';
+    var poner = function (estado) {
+      clearTimeout(reloj);
+      desde = estado === 'pregunta' ? Date.now() : 0;
+      $(caja).classList.toggle('cot-conf', estado === 'pregunta');
+      $(btn).disabled = estado === 'pedido';
+      $(btn).innerHTML = estado === 'pregunta' ? textos.pregunta + '<small>El teléfono queda ocupado varios minutos y te pide la huella</small>'
+        : estado === 'pedido' ? 'Pedido al teléfono<small>Poné tu huella en Mercantil</small>' : textos.normal;
+      if (estado === 'pregunta') reloj = setTimeout(poner, 8000);
+      if (estado === 'pedido') reloj = setTimeout(poner, 120000);
+    };
+    poner();
+    $(no).onclick = function () { poner(); };
+    $(btn).onclick = function () {
+      if (!desde) {
+        var v = valida();
+        $('cotNota').textContent = v.error || '';
+        if (!v.error) { url = v.url; poner('pregunta'); }
+        return;
+      }
+      if (Date.now() - desde < 700) return;
+      poner('pedido');
+      $('cotNota').textContent = 'Avisando al teléfono…';
+      fetch(url, { cache: 'no-store' }).then(function (r) { return r.json(); }).then(function (x) {
+        if (!x.ok) poner();
+        $('cotNota').textContent = x.ok ? 'No toques la pantalla del teléfono mientras lee. Al terminar te llega el resumen a ntfy y se ve acá.'
+          : (x.error || 'No pude avisarle al teléfono');
+      }).catch(function () { poner(); $('cotNota').textContent = 'No pude avisarle al teléfono'; });
+    };
+    return poner;
   }
-  botonCotejo();
-  $('btnCotNo').onclick = function () { botonCotejo(); };
-  $('btnCot').onclick = function () {
-    if (!COT.desde) { $('cotNota').textContent = ''; botonCotejo('pregunta'); return; }
-    if (Date.now() - COT.desde < 700) return;
-    botonCotejo('pedido');
-    $('cotNota').textContent = 'Avisando al teléfono…';
-    fetch('cotejar-mercantil', { cache: 'no-store' }).then(function (r) { return r.json(); }).then(function (x) {
-      if (!x.ok) botonCotejo();
-      $('cotNota').textContent = x.ok ? 'No toques la pantalla del teléfono mientras lee. Al terminar te llega el resumen a ntfy y se ve acá.'
-        : (x.error || 'No pude avisarle al teléfono');
-    }).catch(function () { botonCotejo(); $('cotNota').textContent = 'No pude avisarle al teléfono'; });
-  };
+  botonConfirma('btnCot', 'btnCotNo', 'cotAcc', { normal: 'Leer Mercantil<small>Trae lo nuevo y arma las cuentas del día</small>', pregunta: 'Sí, leer ahora' },
+    function () { return { url: 'cotejar-mercantil' }; });
+  var dosCotejo = botonConfirma('btnCotD', 'btnCotDNo', 'cotAccD', { normal: 'Buscar esos días', pregunta: 'Sí, buscar ahora' }, function () {
+    var d = $('cotDesde').value, h = $('cotHasta').value || d, dias = (new Date(h) - new Date(d)) / 864e5 + 1;
+    if (!d) return { error: 'Elegí desde qué día.' };
+    if (dias < 1) return { error: 'La primera fecha tiene que ser anterior a la segunda.' };
+    if (dias > 7) return { error: 'Hasta 7 días por vez.' };
+    return { url: 'cotejar-mercantil?desde=' + d + '&hasta=' + h };
+  });
+  $('cotDesde').onchange = $('cotHasta').onchange = function () { dosCotejo(); };   // cambiar la fecha saca la pregunta
+  (function () {
+    var h = new Date(), hoy = h.getFullYear() + '-' + ('0' + (h.getMonth() + 1)).slice(-2) + '-' + ('0' + h.getDate()).slice(-2);
+    $('cotDesde').max = $('cotHasta').max = hoy;
+  })();
 
   // ---------- Zelle de confianza (vps/zelle_confianza.py): nada corre hasta tocar Buscar ----------
   var zlLado = 'compra', zlMensaje = '';

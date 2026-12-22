@@ -13,6 +13,7 @@ Entiende estos comandos:
 - "subir-ordenes" (lo manda el botón "Actualizar ahora" de la Brújula P2P) → telefono/subir.sh sube ya las órdenes.
 - "cotejar-mercantil" (botón "Leer Mercantil" de la Brújula, o "🔁 Cotejar de nuevo" de su aviso) →
   mercantil_movimientos.py lee los movimientos de Mercantil (con tu huella) y los coteja con remesas y P2P.
+  Con dos fechas ("cotejar-mercantil 15/12/2026 17/12/2026", "Revisar otros días") busca además esos días.
 - "anuncios-bybit" (lo manda el VPS cada 10 min) → bybit_ordenes.py --anuncios: el estado de tus anuncios de Bybit,
   para que "Qué anuncio mover ahora" no muestre uno que ya apagaste. Sin notificación.
 Comandos de hace más de MAX_EDAD_S se ignoran: una orden vieja ya no sirve. De a uno: mientras arma una orden, los
@@ -188,18 +189,22 @@ ULTIMO_COTEJO = [0]
 LOG_COTEJO = os.path.expanduser('~/mercantil_movimientos.log')
 
 
-def correr_cotejo(correr=subprocess.run):
-    """Lee los movimientos de Mercantil y los coteja (mercantil_movimientos.py). Un segundo toque mientras corría
-    se ignora; si falló, se puede reintentar enseguida."""
-    if time.time() - ULTIMO_COTEJO[0] < 60:
+CMD_COTEJO = re.compile(r'^cotejar-mercantil(?: (\d\d/\d\d/\d{4}) (\d\d/\d\d/\d{4}))?$')
+
+
+def correr_cotejo(correr=subprocess.run, dias=None):
+    """Lee los movimientos de Mercantil y los coteja (mercantil_movimientos.py). Con dias (desde, hasta) busca además
+    esos días con la lupa. Un segundo toque mientras corría se ignora; si falló, se puede reintentar enseguida."""
+    if not dias and time.time() - ULTIMO_COTEJO[0] < 60:
         print('%s cotejar-mercantil: terminó hace menos de 1 min' % hora(), flush=True)
         return 'repetido'
-    print('%s cotejo Mercantil (leo los movimientos)' % hora(), flush=True)
+    print('%s cotejo Mercantil (%s)' % (hora(), 'busco del %s al %s' % dias if dias else 'leo los movimientos'), flush=True)
     with open(LOG_COTEJO, 'a') as log:
         log.write(time.strftime('--- %d/%m %H:%M (ntfy)\n'))
         log.flush()
-        r = correr([sys.executable, os.path.join(RAIZ, 'mercantil_movimientos.py')], stdout=log, stderr=subprocess.STDOUT)
-    if r.returncode == 0:
+        extra = ['--desde', dias[0], '--hasta', dias[1]] if dias else []
+        r = correr([sys.executable, os.path.join(RAIZ, 'mercantil_movimientos.py')] + extra, stdout=log, stderr=subprocess.STDOUT)
+    if r.returncode == 0 and not dias:
         ULTIMO_COTEJO[0] = time.time()
     print('%s cotejo terminado (código %d); detalle en %s' % (hora(), r.returncode, LOG_COTEJO), flush=True)
     return 'cotejo'
@@ -278,10 +283,11 @@ def procesar(ev, ahora=None, recibido=None):
     if texto == 'anuncios-bybit':          # el VPS cada 10 min (vps/dashboard_p2p.py)
         correr_anuncios()
         return 'anuncios'
-    if texto == 'cotejar-mercantil':       # botón "Leer Mercantil" de la Brújula (vps/dashboard_p2p.py)
+    m = CMD_COTEJO.match(texto)            # "Leer Mercantil" o "Revisar otros días" de la Brújula (vps/dashboard_p2p.py)
+    if m:
         OCUPADO[0] = 'leyendo los movimientos de Mercantil'
         try:
-            correr_cotejo()
+            correr_cotejo(dias=m.groups() if m.group(1) else None)
         finally:
             OCUPADO[0] = ''
         return 'cotejo'
