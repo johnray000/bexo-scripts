@@ -7,7 +7,7 @@ Solo LEE: no toca Tpago, Transferencias ni nada que mueva plata. Lo único que h
   python ~/bexo-scripts/mercantil_movimientos.py --dias 15    # relee 15 días (no duplica)
   python ~/bexo-scripts/mercantil_movimientos.py --probar     # lee y muestra, sin mandar nada
 
-Normalmente no se corre a mano: lo lanza el botón "Cotejar Mercantil" de la Brújula (o "🔁 Cotejar de nuevo" de su
+Normalmente no se corre a mano: lo lanza el botón "Leer Mercantil" de la Brújula (o "🔁 Cotejar de nuevo" de su
 aviso en ntfy), que manda "cotejar-mercantil" al tema de comandos que escucha telefono/escuchar_ntfy.py.
 
 Qué hace:
@@ -23,7 +23,7 @@ Qué hace:
 Hasta dónde lee: la primera vez, 7 días. Después, hasta el día del último movimiento anotado de cada cuenta, que queda
 marcado en ~/.mercantil_ultimo.json. Ese día se relee entero porque el banco puede sumarle movimientos; la planilla no
 duplica. La marca avanza recién cuando la planilla confirmó que los guardó.
-El resumen es siempre de los últimos 7 días (o desde lo más viejo que se leyó recién), con lo ya anotado.
+El aviso es del día de hoy; el histórico de la Brújula, de los últimos 30 días, con lo ya anotado.
 Siempre deja una copia en Descargas/mercantil_movimientos.csv (tiene tus montos: no va al repo).
 """
 import argparse
@@ -150,16 +150,14 @@ def resumen_txt(r):
         return '{:,.0f}'.format(v or 0).replace(',', '.')
     h, lineas = r.get('hoy') or {}, []
     if h:
-        lineas = ['Hoy arrancaste con Bs %s' % bs(h['inicio']),
+        lineas = ['Hoy arrancaste con Bs %s' % bs(h['inicio']) if h['inicio'] is not None else
+                  'De hoy no pude ver todo (la app muestra solo los últimos ~30), así que no sé con cuánto arrancaste',
                   '+ entró Bs %s (%d venta%s P2P: %s)' % (bs(h['entro']), h['nVentas'], '' if h['nVentas'] == 1 else 's', bs(h['ventas'])),
                   '− salió Bs %s (remesas %s, compras P2P %s, comisiones %s)' % (bs(h['salio']), bs(h['remesas']), bs(h['compras']),
                                                                               bs(h['comisiones'])),
-                  '= te quedan Bs %s' % bs(h['ahora'])]
+                  '= te quedan Bs %s' % bs(h['fin'])]
         n = h['sinExplicar']
         lineas.append('Hoy hay %d sin explicar: miralo%s en la Brújula.' % (n, '' if n == 1 else 's') if n else 'Todo lo de hoy está explicado ✅')
-    n = (r.get('nSinExplicar') or 0) - h.get('sinExplicar', 0)
-    if n > 0:
-        lineas.append('De días anteriores (desde el %s): %d sin explicar, en la Brújula.' % (r.get('desde', '?'), n))
     for c in r.get('huecos') or []:
         lineas.append('Ojo: en la %s puede faltar algo entre la vez anterior y esta (la app muestra solo los últimos ~30).' % c)
     return '\n'.join(lineas)

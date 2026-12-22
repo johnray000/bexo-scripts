@@ -162,14 +162,16 @@ ver('sin archivo de pagados', mm.leer_pagados('/no/existe') == [])
 
 r = {'desde': '16/12', 'nSinExplicar': 0, 'huecos': [],
      'hoy': {'inicio': 4844, 'entro': 62400, 'nVentas': 2, 'ventas': 62400, 'salio': 16135, 'remesas': 16100, 'compras': 0, 'comisiones': 35,
-             'ahora': 51109, 'sinExplicar': 0}}
+             'fin': 51109, 'sinExplicar': 0}}
 t = mm.resumen_txt(r)
 ver('aviso de hoy', 'arrancaste con Bs 4.844' in t and 'entró Bs 62.400 (2 ventas' in t and 'te quedan Bs 51.109' in t and '✅' in t, t.replace('\n', ' | '))
 r['hoy']['sinExplicar'], r['nSinExplicar'], r['huecos'] = 1, 3, ['*1111']
 t = mm.resumen_txt(r)
-ver('aviso: sin explicar y huecos', 'Hoy hay 1 sin explicar' in t and '2 sin explicar' in t and 'en la *1111 puede faltar' in t, t.replace('\n', ' | '))
+ver('aviso: sin explicar y huecos', 'Hoy hay 1 sin explicar' in t and 'en la *1111 puede faltar' in t, t.replace('\n', ' | '))
 r['hoy'] = None
-ver('aviso sin saldos no se rompe', '3 sin explicar' in mm.resumen_txt(r))
+ver('aviso sin saldos no se rompe', 'puede faltar' in mm.resumen_txt(r))
+r['hoy'] = {'inicio': None, 'entro': 0, 'nVentas': 0, 'ventas': 0, 'salio': 0, 'remesas': 0, 'compras': 0, 'comisiones': 0, 'fin': 5, 'sinExplicar': 0}
+ver('aviso si no se vio el día entero', 'no pude ver todo' in mm.resumen_txt(r))
 
 # El comando de ntfy
 import escuchar_ntfy as e  # noqa: E402

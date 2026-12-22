@@ -393,7 +393,7 @@ COTEJO = {'pedido': 0}
 
 
 def pedir_cotejo_mercantil():
-    """Botón "Cotejar Mercantil": le pide al teléfono (ntfy, tema-cmd) que lea los movimientos de Mercantil y los
+    """Botón "Leer Mercantil": le pide al teléfono (ntfy, tema-cmd) que lea los movimientos de Mercantil y los
     coteje (mercantil_movimientos.py). Como mucho uno por minuto. Devuelve {ok} o {error} para la página."""
     if not NTFY_TEMA:
         return {'error': 'Falta DASH_NTFY_TEMA en /etc/dashboard-p2p.env'}
@@ -475,7 +475,7 @@ class Pagina(BaseHTTPRequestHandler):
                 ULTIMO_PEDIDO = time.time()
                 actualizar(okx=True)   # OKX lo trae el Apps Script desde su API, en el momento
             archivo, tipo = 'data.json', 'application/json; charset=utf-8'
-        elif ruta == '/cotejar-mercantil':   # botón "Cotejar Mercantil" (27_CotejoMercantil.gs)
+        elif ruta == '/cotejar-mercantil':   # botón "Leer Mercantil" (27_CotejoMercantil.gs)
             return self._mandar(200, json.dumps(pedir_cotejo_mercantil()).encode(), 'application/json; charset=utf-8')
         elif ruta == '/zelle':   # apartado "Zelle de confianza": busca solo cuando lo pedís
             q = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)

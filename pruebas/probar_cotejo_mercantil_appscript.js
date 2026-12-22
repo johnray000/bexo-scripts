@@ -104,12 +104,12 @@ ver('a otro banco nunca es entre tus cuentas (mismo monto que una entrada)', q3[
 const num = (l, ini) => l.map((m, i) => Object.assign({ fila: ini + i, leido: 1 }, m));
 const c39 = () => sh(21, -39, COM), otro = sh(21, -500, PM);
 let nv = ctx.cotejoNuevos_([c39(), c39(), c39(), otro], num([c39(), c39(), otro], 2));
-ver('repetidos: si la app muestra uno más, falta 1', nv.nuevos.length === 1 && !nv.huecos.length);
+ver('repetidos: si la app muestra uno más, falta 1', nv.nuevos.length === 1 && !nv.tramos.length);
 // La app muestra los últimos ~30: entró uno igual y se cayó uno igual de abajo. Contando parecería que no hay nada nuevo
 nv = ctx.cotejoNuevos_([c39(), otro, c39(), c39()], num([otro, c39(), c39(), c39()], 2));
 ver('uno igual nuevo aunque se caiga otro igual de la lista', nv.nuevos.length === 1);
 nv = ctx.cotejoNuevos_([sh(21, -1, PM), sh(21, -2, PM)], num([otro], 2));
-ver('nada en común con lo anotado: avisa que puede faltar', nv.nuevos.length === 2 && nv.huecos[0] === '*4321');
+ver('nada en común con lo anotado: avisa que puede faltar', nv.nuevos.length === 2 && nv.tramos[0].cuenta === '*4321');
 
 // "Hoy" un lunes: el banco fecha el 21 todo lo del fin de semana. Mismo orden que la app (lo más nuevo arriba)
 const TER = 'Pago a terceros via internet';
@@ -122,7 +122,15 @@ const r4 = ctx.cotejarMercantil_(lunes, [{ mov: 'A', f: '21/12/2026 13:00', mont
     tasas, clientes: [], sinEscribir: true, ahora: d(21, 20) });
 const h = r4.hoy;
 ver('hoy: entró, salió y comisión solo de hoy', h.entro === 13000 && h.nVentas === 2 && h.remesas === 8550 && h.compras === 0 && h.comisiones === 27, JSON.stringify(h).slice(0, 170));
-ver('hoy: arrancó con saldo − lo de hoy (los pases entre cuentas se anulan)', h.ahora === 5000 && h.inicio === 5000 - 13000 + 8550 + 27, h.inicio);
+ver('hoy: arrancó con saldo − lo de hoy (los pases entre cuentas se anulan)', h.fin === 5000 && h.inicio === 5000 - 13000 + 8550 + 27, h.inicio);
+const dd = r4.dias;
+ver('por día: ayer y anteayer por su día real, no el del banco', dd[0].dia === '20/12' && dd[0].remesas === 5700 && dd[0].compras === 10000 && dd[0].comisiones === 30 &&
+    dd[1].dia === '19/12' && dd[1].entro === 8000, JSON.stringify(dd.map(x => [x.dia, x.entro, x.remesas, x.compras, x.fin, x.completo])));
+ver('cada día termina con lo que empieza el siguiente', h.inicio === dd[0].fin && dd[0].fin === 577 && dd[0].inicio === 577 + 5700 + 10000 + 30);
+ver('un día que no se vio entero no tiene saldo', dd[0].completo && !dd[1].completo && dd[1].fin === null);
+const r5 = ctx.cotejarMercantil_(lunes.map(m => ({ f: m.f, conHora: false, monto: m.monto, desc: m.desc, ref: '', cuenta: m.cuenta, fila: m.fila, leido: 1 })), [], { '*4321': 4000, '*1238': 1000 },
+  { ordenes: [], tasas, clientes: [], sinEscribir: true, ahora: d(21, 20), tramos: [{ cuenta: '*4321', de: +d(18, 12), a: +d(21, 12) }] });
+ver('con un hueco hoy, no inventa con cuánto arrancó', r5.hoy.inicio === null && r5.hoy.fin === 5000);
 ver('una venta "En curso" con la plata adentro está explicada', lunes[0].que === 'Venta P2P');
 ver('devolución, sms y pase sin la otra punta no quedan sin explicar', r4.nSinExplicar === 0 && r4.entradas.devoluciones === 10500, lunes.map(m => m.que).join(', '));
 
