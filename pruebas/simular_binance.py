@@ -279,6 +279,7 @@ def fmt(m):
 
 def preparar(t):
     b.adb = t.adb
+    b.adb_bytes = lambda *a, **k: b''      # las pantallas grabadas son xml, sin píxeles: elige el método a ciegas
     b.time.sleep = lambda s: None
     b.tamano_pantalla = lambda: (1080, 2400)
     b.guardar = lambda n: 'binance_%s' % n
@@ -323,13 +324,13 @@ casos = [
     ('el embudo no abre nunca', 'no avanza', dict(embudo_falla=99)),
     ('moneda ARS y pestaña Comprar', 'orden True True True', dict(moneda='ARS', tab='comprar')),
     ('la lista venía con Banesco (el panel lo olvida): elige Pago Movil', 'orden True True True', dict(pago='Banesco')),
-    ('el panel recuerda Pago Movil: no lo toca (si lo tocara, lo desmarcaría)', 'orden True True True',
+    ('el panel recuerda Pago Movil: queda elegido', 'orden True True True',
      dict(pago='Pago Movil', recuerda_metodo=True, descarta_primera=False)),
-    ('17:21: el panel recuerda Pago Movil y lo muestra con el nombre: no lo toca', 'orden True True True',
+    ('17:21: el panel recuerda Pago Movil y lo muestra con el nombre: queda elegido', 'orden True True True',
      dict(pago='Pago Movil', recuerda_metodo=True, descarta_primera=False, marca='nombre')),
-    ('17:21: el panel recuerda Pago Movil sin marca: lo desmarca, ve "Todo" y lo vuelve a tocar', 'orden True True True',
+    ('17:21: el panel recuerda Pago Movil sin marca: queda elegido', 'orden True True True',
      dict(pago='Pago Movil', recuerda_metodo=True, descarta_primera=False, marca='oculta')),
-    ('el panel recuerda Banesco: se frena y pide dejarlo en Todo', 'dejalo en Todo',
+    ('el panel recuerda Banesco: lo borra con Todo y elige Pago Movil', 'orden True True True',
      dict(pago='Banesco', recuerda_metodo=True)),
     ('quedó abierto "Seleccionar activo" (como 02:08)', 'orden True True True', dict(pantalla='activo')),
     ('quedó abierta la hoja "Quiero vender" (como 02:13)', 'orden True True True', dict(pantalla='monto')),
