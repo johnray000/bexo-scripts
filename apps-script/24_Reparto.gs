@@ -98,7 +98,7 @@ function referenciaDe_(linea) {
   var l = sinTildes_(String(linea || '')).toLowerCase();
   if (/\b(a|para|pa|en)\s+mi\s+(cuenta|nombre)\b|\bla mia\b|\bla de siempre\b|\bmisma cuenta\b|\bmis datos\b/.test(l)) return { propia: true };
   var m = l.match(new RegExp('\\b(?:a|al|para|pa|de)\\s+(?:mi|su)\\s+(' + PARENTESCOS.join('|') + ')\\b'));
-  if (!m) return nombrada_(l);
+  if (!m) return nombrada_(l) || conCedula_(linea);
   // "envíame el comprobante para avisarle a mi hermana" (17/12, Gudy): a quién avisarle, no a quién mandarle
   if (/\b(avisa|dec|cont|mostra|ensena|reenvia)(r|rle|rles|le)?\b|\bcomprobante\b|\bcapture?\b/.test(l.slice(0, m.index))) return null;
   return { quien: m[1], nombre: palabrasNombre_(l.slice(m.index + m[0].length)) };
@@ -114,6 +114,25 @@ function nombrada_(l) {
   if (!m) return null;
   var nombre = palabrasNombre_(m[1] || m[2]).filter(function (w) { return !/^(est|es)[aoe]s?$|^aqui$|^ahi$|^venezuela$/.test(w); }).slice(0, 4);
   return nombre.length >= 2 ? { quien: 'nombre', nombre: nombre } : null;
+}
+
+/**
+ * 23/12: "Ana del Valle Gil Luna  15000002" (o la cédula antes): nombre y cédula solos, sin
+ * cuenta, después de que no se pudo leer el capture. { quien: 'nombre', nombre, cedula, texto } o null. Solo si el
+ * renglón no tiene nada más: nombre (2 palabras o más) y un número de 6 a 9 cifras.
+ */
+function conCedula_(linea) {
+  var t = String(linea || '').trim();
+  var L = "[A-Za-zÁÉÍÓÚÜáéíóúüÑñ][A-Za-zÁÉÍÓÚÜáéíóúüÑñ .,'-]*?", CI = '(?:c\\.?\\s?i\\.?|c[eé]dula)?[\\s:]*[VvEe]?[-.\\s]?(\\d{1,3}(?:[.\\s]?\\d{3}){1,2})';
+  var m = t.match(new RegExp('^(' + L + ')[\\s,:-]+' + CI + '$', 'i')), nombre, numero;
+  if (m) { nombre = m[1]; numero = m[2]; }
+  else if ((m = t.match(new RegExp('^' + CI + '[\\s,:-]+(' + L + ')$', 'i')))) { nombre = m[2]; numero = m[1]; }
+  else return null;
+  var digitos = numero.replace(/\D/g, '');
+  var palabras = palabrasNombre_(nombre);
+  if (digitos.length < 6 || digitos.length > 9 || palabras.length < 2) return null;
+  return { quien: 'nombre', nombre: palabras.slice(0, 4), cedula: normCedula_(digitos),
+           texto: mayusculaInicial_(nombre.replace(/[.,:-]+/g, ' ').replace(/\s+/g, ' ')) };
 }
 
 /** "Bexo Pedro Pérez Lara 2025" → ['pedro', 'perez', 'lara']. */
@@ -182,6 +201,13 @@ function buscarReferencia_(ref, cliente, suyas, john) {
     if (mias[x.cuenta.numero]) { cands.forEach(function (k) { if (k.cuenta.numero === x.cuenta.numero && !esTitular_(k.cuenta.titular)) k.cuenta = Object.assign({}, k.cuenta, { titular: x.cuenta.titular }); }); return; }
     cands.push({ cuenta: x.cuenta, cerca: !!grupos[x.grupo] });
   });
+  // 23/12: con la cédula no hay dudas: la cuenta con esa cédula (la del bot primero; en tu AGENDA, la última)
+  if (ref.cedula) {
+    var ced = function (c) { return String(c.cedula || '').replace(/\D/g, '').replace(/^0+/, ''); };
+    var buscada = ced({ cedula: ref.cedula }), conEsa = cands.filter(function (k) { return ced(k.cuenta) === buscada; });
+    var delBot = conEsa.filter(function (k) { return mias[k.cuenta.numero]; });
+    if (conEsa.length) return (delBot[0] || conEsa[conEsa.length - 1]).cuenta;
+  }
   var comun = function (c, palabras) {
     var t = palabrasNombre_(c.titular);
     return palabras.filter(function (w) { return t.indexOf(w) !== -1; }).length;
@@ -225,6 +251,27 @@ function buscarReferencia_(ref, cliente, suyas, john) {
   }
   if (!familia) return null;
   return mejor(function (k) { return k.cerca && !esYo(k.cuenta) && comun(k.cuenta, [apellido]) ? 1 : 0; });
+}
+
+/**
+ * 23/12: las cuentas de tu AGENDA (Registro Bexo) que son de este cliente, para la página de la
+ * pre-orden: las de sus grupos (el grupo con su nombre, "pedro gil" para Bexo Pedro Gil, o el grupo donde
+ * está una cuenta suya). Sin las que ya están en la Agenda del bot. Las últimas que agendaste primero.
+ */
+function cuentasAgendaDelCliente_(cliente, suyas, john) {
+  var yo = palabrasCliente_(cliente), mias = {}, grupos = {}, vistas = {}, r = [];
+  (suyas || []).forEach(function (c) { mias[c.numero] = 1; });
+  (john || []).forEach(function (x) {
+    if (!x.grupo) return;
+    var g = palabrasNombre_(x.grupo);
+    if (mias[x.cuenta.numero] || (g.length && g.every(function (w) { return yo.indexOf(w) !== -1; }))) grupos[x.grupo] = 1;
+  });
+  (john || []).slice().reverse().forEach(function (x) {
+    if (!grupos[x.grupo] || mias[x.cuenta.numero] || vistas[x.cuenta.clave]) return;
+    vistas[x.cuenta.clave] = 1;
+    r.push(Object.assign({}, x.cuenta, { deAgendaJohn: x.grupo }));
+  });
+  return r;
 }
 
 /** Cómo se dice la cuenta nombrada en un aviso: "su viejo Ramon", "su cuenta". */
@@ -629,7 +676,7 @@ function analizarTelefono_(tel) {
     // 23/12 (en la AGENDA solo "lucia"): el nombre es obligatorio en los datos. Si la cuenta tiene menos
     // nombre que el que dijo el cliente ("Lucia Gil"), va el del cliente.
     if (c && ref.quien === 'nombre' && palabrasNombre_(c.titular).length < ref.nombre.length) {
-      c = Object.assign({}, c, { titular: mayusculaInicial_(ref.nombre.join(' ')) });
+      c = Object.assign({}, c, { titular: ref.texto || mayusculaInicial_(ref.nombre.join(' ')) });
     }
     return c;
   };

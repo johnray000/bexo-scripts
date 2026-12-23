@@ -342,4 +342,39 @@ const desc = x => !x ? 'nada' : x.tipo === 'una' ? 'una ' + corta(x.cuenta) : x.
   ver('si falta una persona en la Agenda, lo avisa (no reparte a medias)', R2b.res()['MOV-2'].tipo === 'error' &&
       /Marta Ruiz/.test(R2b.res()['MOV-2'].error), desc(R2b.res()['MOV-2']));
 }
+{ // 23/12: el capture con los datos no bajó, le pediste el nombre y mandó
+  // "nombre  cédula" sin cuenta. La cuenta con esa cédula está en tu AGENDA, en el grupo con el nombre del cliente.
+  const CLI = 'Bexo Pedro Gil Luna', SUYA = '01050000000000006666';
+  const filasJohn = [['pedro', '01020000000000007777 Jose Perez 19000001'], ['pedro gil', SUYA + '  ana gil 15000002 '],
+                     ['otro', '01340000000000008888 Ana Gil Ruiz 18000003']];
+  const conv = [[-30, 'cl', FOTO + '\nA nombre  de esta persona', true],
+                [-20, 'vos', 'No me descarga el capture, dime el nombre o pásame los datos de vuelta'],
+                [-18, 'cl', 'Ana del valle Gil Luna  15000002']];
+  const R = cargar(conv, [['MOV-1', -30, 100000]], CLI);
+  R.ctx.agendaJohn_ = () => R.ctx.cuentasAgendaJohn_(filasJohn);
+  const { ctx } = R;
+  const ref = ctx.referenciaDe_('Ana del valle Gil Luna  15000002');
+  ver('"nombre  cédula" solo: es la persona a la que va', ref && ref.cedula === 'V15000002' && ref.texto === 'Ana Del Valle Gil Luna',
+      JSON.stringify(ref));
+  ver('también con la cédula antes y "CI"', (ctx.referenciaDe_('CI 15.000.002 Ana Gil') || {}).cedula === 'V15000002');
+  ver('"a nombre de esta persona", un monto o un nombre solo no son eso', ctx.referenciaDe_('A nombre  de esta persona') === null &&
+      ctx.conCedula_('Son 150000 pesos') === null && ctx.conCedula_('Ana 15000002') === null && ctx.conCedula_('Ana Gil') === null);
+  const x = R.res()['MOV-1'];
+  ver('la cuenta con esa cédula, con el nombre entero que dijo', desc(x) === 'una 0105…6666' &&
+      x.cuenta.titular === 'Ana Del Valle Gil Luna', desc(x) + ' ' + (x && x.cuenta && x.cuenta.titular));
+  ver('si en tu AGENDA está la cédula, gana aunque haya otra Ana Gil', ctx.buscarReferencia_({ quien: 'nombre', nombre: ['ana', 'gil'], cedula: 'V15000002' },
+      CLI, [], ctx.cuentasAgendaJohn_(filasJohn)).numero === SUYA);
+  // la página: las de su grupo en tu AGENDA aparecen aunque el bot no tenga ninguna suya
+  const dj = ctx.cuentasAgendaDelCliente_(CLI, [], ctx.cuentasAgendaJohn_(filasJohn));
+  ver('página: las de sus grupos de tu AGENDA ("pedro gil" y "pedro"), no las de otro', dj.map(c => c.numero.slice(-4)).join() === '6666,7777' &&
+      dj[0].deAgendaJohn === 'pedro gil', dj.map(c => c.numero.slice(-4) + ' ' + c.deAgendaJohn).join());
+  ver('página: sin repetir las que ya están en la Agenda del bot', ctx.cuentasAgendaDelCliente_(CLI, [{ numero: SUYA }],
+      ctx.cuentasAgendaJohn_(filasJohn)).map(c => c.numero.slice(-4)).join() === '7777');
+  const html = ctx.htmlCuentasPend_(CLI, 'MOV-1');
+  ver('página: muestra la de tu AGENDA con su grupo y sin "eliminar"', /📒 de tu AGENDA · pedro gil/.test(html) &&
+      html.indexOf('TR:' + SUYA) !== -1 && !/data-c="TR:01050000000000006666"/.test(html), html.slice(0, 300));
+  const e = ctx.elegirCuentaWeb('clave123', 'MOV-1', 'TR:' + SUYA, '', '');
+  ver('"Usar esta" con una de tu AGENDA: queda elegida y pasa a la Agenda del bot', e.ok && R.props['CTA_ELEGIDA_MOV-1'] === 'TR:' + SUYA &&
+      R.agenda.some(c => c.numero === SUYA && c.clientes.indexOf(CLI) !== -1), e.msg);
+}
 console.log(bien + ' de ' + n + ' bien');
