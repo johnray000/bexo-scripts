@@ -327,5 +327,14 @@ function armar(moneda, texto, id, nombre) {
   const a = armar('ARS', 'algo\nhttps://c2c.binance.com/es-LA/adv?code=1295&monto=59000&pago=PagoMovil');
   ver('✅ Binance arma con la tasa del comprobante', a.tasaUsada === 0.59, a.tasaUsada);
 }
+{ // 23/12: el teléfono pide los datos de la cuenta para copiarlos al portapapeles (doPost {datosCuenta})
+  const r = cargar();
+  r.props.ORDENES_TOKEN = 'tok';
+  r.ctx.ContentService = { MimeType: { JSON: 'j' }, createTextOutput: t => ({ setMimeType: () => JSON.parse(t) }) };
+  r.ctx.parteReparto_ = (id, n) => id === 'MOV-7' && n === 2 ? { cuenta: { tipo: 'TRANSF', banco: '0102', numero: '01020000000000004444', cedula: 'V30000001', titular: 'Ana Gil' } } : null;
+  const d = r.ctx.datosCuentaWeb_({ datosCuenta: 'MOV-7#2', token: 'tok' });
+  ver('datos de la cuenta del pago 2, en líneas con el nombre', d.ok && /01020000000000004444/.test(d.texto) && /Ana Gil/.test(d.texto), JSON.stringify(d));
+  ver('sin token: no autorizado', r.ctx.datosCuentaWeb_({ datosCuenta: 'MOV-7#2', token: 'x' }).error === 'no autorizado');
+}
 console.log(bien + ' de ' + n + ' bien');
 process.exit(bien === n ? 0 : 1);

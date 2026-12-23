@@ -326,6 +326,8 @@ const desc = x => !x ? 'nada' : x.tipo === 'una' ? 'una ' + corta(x.cuenta) : x.
   R.ctx.agendaJohn_ = () => R.ctx.cuentasAgendaJohn_(filasJohn);
   ver('4 personas por nombre: 50 + 50 + 50 + 25 mil, cada una con su cuenta', desc(R.res()['MOV-1']) ===
       '50000→0102…4444 + 50000→0105…3333 + 50000→0105…5555 + 25000→0102…0001', desc(R.res()['MOV-1']));
+  ver('la que está solo como "lucia" lleva el nombre que dijo el cliente (Lucia Gil)',
+      R.res()['MOV-1'].partes[2].cuenta.titular === 'Lucia Gil', R.res()['MOV-1'].partes[2].cuenta.titular);
   const { ctx } = R;
   const nom = p => p.filter(x => x.k === 'R').map(x => x.ref.nombre.join(' ')).join(' | ');
   ver('el saludo no entra en el primer nombre', nom(ctx.piezasDeMensaje_(MSJ)) === 'ana gil | rosa mendez | lucia gil | carla diaz',
