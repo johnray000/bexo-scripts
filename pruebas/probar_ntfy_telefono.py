@@ -212,5 +212,14 @@ ver('arranca otro escuchando: corta al viejo y se queda con el candado',
     _viejo.wait(timeout=5) is not None and open(_cand).read().strip() == str(os.getpid()))
 _f.close()
 
+# 23/12: reparto en 4: al terminar un pago, "▶ Pago N" arranca el siguiente (la tarjeta solo muestra 2)
+import mercantil_pago  # noqa: E402
+_t = bexo_ntfy.tema
+bexo_ntfy.tema = lambda: 'bexo-prueba'
+bs = mercantil_pago.botones('MOV-7#2', '', faltan=[3, 4])
+ver('pago 2 de 4 hecho: botón ▶ Pago 3 al tema de comandos', bs and bs[0]['label'] == '▶ Pago 3' and
+    bs[0]['body'] == 'mercantil MOV-7#3' and bs[0]['url'].endswith('-cmd'), bs)
+ver('sin pagos pendientes no hay ▶', not any('▶' in b['label'] for b in mercantil_pago.botones('MOV-7#4', 'https://x/fin')))
+bexo_ntfy.tema = _t
 print('%d de %d bien' % (bien, n))
 sys.exit(0 if bien == n else 1)

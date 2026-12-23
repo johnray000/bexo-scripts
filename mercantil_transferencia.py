@@ -532,8 +532,8 @@ def transferir(cuenta='', cedula='', nombre='', monto=0, tel=None, mov='', fin='
     cual = ' (pago %s de %s)' % (mov.split('#')[1], partes) if partes and '#' in mov else ''
     # en un reparto, FIN recién cuando están todos (igual que en mercantil_pago.py)
     T.avisar('Mercantil: transferencia hecha ✅' + cual, 'Bs %s a %s · ref %s%s' % (
-        fmt(monto), a_quien, ref or '?', '\nFalta el pago %s: tocalo en la tarjeta.' % ', '.join(map(str, faltan))
-        if faltan else ''), 4, mp.botones(mov, '' if faltan else fin))
+        fmt(monto), a_quien, ref or '?', '\nFalta el pago %s: tocá ▶ Pago %d.' % (', '.join(map(str, faltan)), faltan[0])
+        if faltan else ''), 4, mp.botones(mov, '' if faltan else fin, faltan=faltan))
     return 'ok ' + ref
 
 

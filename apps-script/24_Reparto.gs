@@ -172,6 +172,11 @@ function buscarReferencia_(ref, cliente, suyas, john) {
   // tus grupos donde está alguna de sus cuentas (un mismo grupo tiene la del cliente y la de su papá)
   var grupos = {};
   (john || []).forEach(function (x) { if (mias[x.cuenta.numero] && x.grupo) grupos[x.grupo] = 1; });
+  // 23/12: el grupo con su nombre ("pedro" para Bexo Pedro Gil) también es suyo, aunque el bot no tenga sus cuentas
+  (john || []).forEach(function (x) {
+    var g = palabrasNombre_(x.grupo);
+    if (g.length && g.every(function (w) { return yo.indexOf(w) !== -1; })) grupos[x.grupo] = 1;
+  });
   var cands = (suyas || []).map(function (c) { return { cuenta: c, cerca: true }; });
   (john || []).forEach(function (x) {
     if (mias[x.cuenta.numero]) { cands.forEach(function (k) { if (k.cuenta.numero === x.cuenta.numero && !esTitular_(k.cuenta.titular)) k.cuenta = Object.assign({}, k.cuenta, { titular: x.cuenta.titular }); }); return; }
@@ -187,7 +192,12 @@ function buscarReferencia_(ref, cliente, suyas, john) {
       var p = puntaje(k);
       if (!(p > 0)) return;
       if (!top || p > top.p) { top = { p: p, c: k.cuenta }; empate = false; }
-      else if (p === top.p && top.c.numero !== k.cuenta.numero) empate = true;
+      else if (p === top.p && top.c.numero !== k.cuenta.numero) {
+        // 23/12: la misma persona con varias cuentas (misma cédula): la última que agendaste, no un empate
+        var ced = function (c) { return String(c.cedula || '').replace(/\D/g, '').replace(/^0+/, ''); };
+        if (ced(top.c) && ced(top.c) === ced(k.cuenta)) top = { p: p, c: k.cuenta };
+        else empate = true;
+      }
     });
     return top && !empate ? top.c : null;
   };
@@ -204,6 +214,12 @@ function buscarReferencia_(ref, cliente, suyas, john) {
       if (!n) return 0;
       var conApellido = familia && comun(k.cuenta, [apellido]) ? 1 : 0;
       if (!k.cerca && !conApellido && n < 2) return 0;                 // un nombre suelto de otro cliente: no
+      if (ref.quien === 'nombre') {
+        // 23/12: nombre y apellido dichos ("Ana Gil", "Lucia Gil"): manda cuántas palabras coinciden y que
+        // coincida el nombre de pila; la Marta Gil de su grupo no le gana a la Ana Gil de otro.
+        var pila = comun(k.cuenta, [ref.nombre[0]]) ? 3 : 0;
+        return n * 10 + pila + (k.cerca ? 5 : 0) + conApellido * 2;
+      }
       return (k.cerca ? 8 : 0) + n * 4 + conApellido * 2;             // primero las de su grupo
     });
   }
@@ -249,6 +265,8 @@ function eventosDeIntake_(filas) {
  * con dos cuentas separadas por un renglón en blanco da dos.
  */
 function piezasDeMensaje_(texto) {
+  var lista = listaNombresMontos_(texto);   // 23/12: "para Ana Gil 50, Rosa Mendez 50, Lucia Gil 50, Carla Diaz 25"
+  if (lista) return lista;
   var piezas = [], bloque = [];
   var cerrarBloque = function () {
     if (bloque.join('').trim()) {
@@ -276,6 +294,43 @@ function piezasDeMensaje_(texto) {
     else if (ref) piezas.push({ k: 'R', ref: ref });                // "120 usdt a mi cuenta", "el resto a mi viejo"
   });
   cerrarBloque();
+  return piezas;
+}
+
+/**
+ * 23/12 (un cliente: una transferencia para 4 personas): "por favor para Ana Gil , 50 Rosa Mendez 50, Lucia Gil 50,
+ * Carla Diaz 25". Nombre y apellido con su monto, varios en el mismo mensaje y sin datos de cuenta: cada persona se busca
+ * por nombre en tu AGENDA (como "transferir a Rosa Méndez"). El monto va después del nombre ("Ana Gil 50") o antes
+ * ("50 Ana Gil, 25 Carla Diaz"). Los "50" sin "mil" se ajustan con el total del comprobante, como "100 pesos".
+ * Piezas M + R por persona, o null si no es una lista así (menos de 2, un nombre de 1 palabra o un número de teléfono).
+ */
+function listaNombresMontos_(texto) {
+  var t = String(texto || '');
+  if (leerDatosPago_(t)) return null;
+  var re = /(\d{1,3}(?:[.,]\d{3})+|\d+(?:[.,]\d+)?)\s*(mil\b|k\b|lucas\b)?/gi, m, nums = [], tramos = [], desde = 0;
+  while ((m = re.exec(t))) {
+    if (m[1].replace(/\D/g, '').length >= 7) return null;                 // teléfono, cédula o cuenta
+    tramos.push(t.slice(desde, m.index));
+    nums.push(numeroMonto_(m[1], !!m[2]));
+    desde = m.index + m[0].length;
+  }
+  tramos.push(t.slice(desde));
+  if (nums.length < 2 || nums.some(function (v) { return !v; })) return null;
+  // del saludo solo cuenta lo que va después del último "para" / "a" ("Buen día Amigo por favor para Ana Gil")
+  var nombres = tramos.map(function (x) {
+    var l = sinTildes_(x).toLowerCase(), k = l.search(/\b(?:para|pa|a|al)\s+(?!.*\b(?:para|pa|a|al)\s)/);
+    return palabrasNombre_(k > 0 ? l.slice(k) : l).slice(-3);
+  });
+  // nombre antes de cada monto (tramos 0..n-1) o después (tramos 1..n)
+  var antes = nombres.slice(0, nums.length), despues = nombres.slice(1);
+  var ok = function (l) { return l.every(function (n) { return n.length >= 2; }); };
+  var elegidos = ok(antes) && !nombres[nums.length].length ? antes : ok(despues) && !nombres[0].length ? despues : null;
+  if (!elegidos) return null;
+  var piezas = [];
+  nums.forEach(function (v, i) {
+    piezas.push({ k: 'M', valor: v, unidad: 'ars', resto: false });
+    piezas.push({ k: 'R', ref: { quien: 'nombre', nombre: elegidos[i] } });
+  });
   return piezas;
 }
 
