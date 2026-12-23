@@ -918,6 +918,69 @@ def al_dia(candidatos, monto, pago, paginas=PAGINAS_AL_DIA):
     return vivos
 
 
+MAX_FRESCOS = 4          # cuántos anuncios nuevos de arriba de la lista se suman (con la descripción revisada)
+LEER_FRESCOS = 6         # cuántas descripciones se piden como máximo (a la vez)
+PRIORIDAD_ELEGIDO = 0.005   # el de la pre-orden va primero si su precio está a menos de 0,5 % del mejor (9_P2P.gs)
+
+
+def frescos(monto, pago, excluir=(), confianza=()):
+    """23/12: los mejores anuncios de la lista DE AHORA que sirven, como los elige la pre-orden (9_P2P.gs): aceptan
+    el monto y el método, y su descripción no rechaza pagos a terceros (motivo_descarte). Uno por trader.
+    Devuelve (candidatos, método); ([], None) si Binance no respondió o ninguno sirve."""
+    from concurrent.futures import ThreadPoolExecutor
+    try:
+        ads = buscar_anuncios(monto, pago, 20, 1, espera=6)
+    except Exception as e:   # noqa: BLE001
+        paso('no pude leer la lista de Binance (%s)' % e)
+        return [], None
+    vistos, elegibles = set(), []
+    for i, a in enumerate(ads):
+        if a['adNo'] in excluir or a['apodo'] in vistos:
+            continue
+        vistos.add(a['apodo'])
+        elegibles.append((i + 1, a))
+        if len(elegibles) >= LEER_FRESCOS:
+            break
+    if not elegibles:
+        return [], None
+    with ThreadPoolExecutor(max_workers=LEER_FRESCOS) as hilos:
+        pedidos = [hilos.submit(detalle_anuncio, a['adNo']) for _, a in elegibles]
+    nuevos, metodo = [], None
+    for (puesto, a), pedido in zip(elegibles, pedidos):
+        try:
+            d = pedido.result()
+            m = elegir_metodo(d, pago)
+        except Exception as e:   # noqa: BLE001  ya no está, no acepta el método o no respondió: se saltea
+            paso('%s no sirve: %s' % (a['apodo'], e))
+            continue
+        motivo = '' if a['adNo'] in confianza else motivo_descarte(d.get('descripcion', ''))
+        if motivo:
+            paso('%s no sirve: su anuncio dice "%s"' % (a['apodo'], motivo))
+            continue
+        metodo = metodo or m
+        nuevos.append({'adNo': a['adNo'], 'apodo': a['apodo'], 'precio': a['precio'], 'reserva': True,
+                       'nuevo': True, 'confianza': a['adNo'] in confianza, 'puesto': puesto})
+        if len(nuevos) >= MAX_FRESCOS:
+            break
+    return nuevos, metodo
+
+
+def con_frescos(vivos, monto, pago):
+    """Los que siguen de la pre-orden más los mejores de la lista de ahora, en el orden en que conviene tomarlos:
+    primero los de la pre-orden que estén a menos de PRIORIDAD_ELEGIDO del mejor precio, después todos por precio."""
+    nuevos, _ = frescos(monto, pago, {c['adNo'] for c in vivos}, {c['adNo'] for c in vivos if c.get('confianza')})
+    todos = vivos + nuevos
+    if not todos:
+        return []
+    mejor = max(c['precio'] for c in todos if c.get('precio')) if any(c.get('precio') for c in todos) else 0
+    primeros = [c for c in vivos if c.get('precio') and c['precio'] >= mejor * (1 - PRIORIDAD_ELEGIDO)]
+    resto = sorted((c for c in todos if c not in primeros), key=lambda c: -(c.get('precio') or 0))
+    lista = primeros + resto
+    paso('tomo el primero que aparezca de: %s' % ' · '.join(
+        '%s%s %s' % ('🆕 ' if c.get('nuevo') else '', c['apodo'], c.get('precio')) for c in lista))
+    return lista
+
+
 def tarjetas(ns):
     """(apodos, precios) de las tarjetas que se ven en la lista."""
     precios = [numero(n.t) for n in ns if PRECIO.match(n.t)]
@@ -995,13 +1058,13 @@ def refrescar_lista():
 def subir_hasta_arriba():
     """Sube la lista hasta ver las pestañas Comprar / Vender de arriba. True si llegó."""
     ancho, alto = tamano_pantalla()
-    for _ in range(8):
+    for _ in range(10):
         if que_es(nodos()) == 'p2p':
             return True
         adb('shell', 'input', 'swipe', str(ancho // 2), str(int(alto * .30)), str(ancho // 2),
             str(int(alto * .85)), '250')
         time.sleep(1)
-    return False
+    return que_es(nodos()) == 'p2p'
 
 
 def nombres(cs):
@@ -1010,29 +1073,31 @@ def nombres(cs):
 
 def buscar_con_binance(candidatos, metodo, monto, estado, ns):
     """Con los filtros puestos: pregunta a Binance dónde están los candidatos ahora (al_dia) y los busca en la lista.
-    - Si Binance dice que ninguno está: se frena YA (antes bajaba 15 pantallas para nada, 23/12 17:09).
-    - Si no los vio pero Binance dice que alguno sigue: sube, refresca y busca UNA vez más.
+    - Se suman los mejores anuncios de la lista de ahora que pasan el filtro (con_frescos): los de la pre-orden duran
+      minutos y el 23/12 se frenó dos veces porque ya no estaban.
+    - Si no ve a ninguno: sube, refresca y elige de nuevo UNA vez más.
     Devuelve lo hecho (para contar repeticiones); si tocó un Vender, ELEGIDO es ese candidato."""
     pago = metodo['id']
     vivos = al_dia(candidatos, monto, pago)
-    if vivos == []:
-        frenar('%s ya no %s en la lista de Binance (los tomó otro, se quedaron sin saldo o cambiaron el precio). '
-               'No bajé por la lista: pedí la pre-orden de nuevo' % (nombres(candidatos),
-                                                                    'está' if len(candidatos) == 1 else 'están'),
-               'lista', ns)
-    tolerancia = TOLERANCIA_AL_DIA if vivos else estado.get('tolerancia', TOLERANCIA_PRECIO)
+    if vivos is not None:
+        # 23/12: los anuncios duran minutos. En vez de cazar solo a los de la pre-orden, se suman los mejores de la
+        # lista de ahora (mismo filtro de descripción) y se toma el primero que aparezca arriba.
+        lista = con_frescos(vivos, monto, pago)
+        if not lista:
+            frenar('En la lista de Binance de ahora no hay ningún anuncio que sirva para %s Bs con %s (ni los de la '
+                   'pre-orden ni otros sin "solo titulares")' % (fmt_monto(monto), metodo['nombre']), 'lista', ns)
+        tolerancia = TOLERANCIA_AL_DIA
+    else:
+        lista, tolerancia = candidatos, estado.get('tolerancia', TOLERANCIA_PRECIO)
     try:
-        buscar_en_lista(vivos or candidatos, tolerancia)
+        buscar_en_lista(lista, tolerancia)
         return 'buscar a %s' % ELEGIDO['apodo']
     except NoEsta as e:
         motivo = str(e)
-    if estado.get('segunda pasada'):
-        frenar('%s (segunda pasada). Corré de nuevo con Rearmar' % motivo, 'lista')
-    otra = al_dia(candidatos, monto, pago)
-    if not otra:
-        frenar('%s%s' % (motivo, '. Binance dice que ya no están: pedí la pre-orden de nuevo' if otra == []
-                         else '. Corré de nuevo con Rearmar'), 'lista')
-    paso('%s, pero Binance dice que %s sigue: subo, refresco y busco una vez más' % (motivo, nombres(otra)))
+    if estado.get('segunda pasada') or vivos is None:
+        frenar('%s%s. Tocá Rearmar' % (motivo, ' (ya busqué dos veces)' if estado.get('segunda pasada') else ''),
+               'lista')
+    paso('%s: subo, refresco y elijo de nuevo con la lista de ahora' % motivo)
     estado['segunda pasada'] = True
     if not subir_hasta_arriba():
         frenar('%s y no pude volver arriba de la lista para buscar de nuevo' % motivo, 'lista')
@@ -1267,7 +1332,13 @@ def armar_candidatos(ad, alts, monto, pago, confianza=()):
     for p in problemas:
         paso('no sirve: %s' % p)
     if not candidatos:
-        raise Frenado('Ni el anuncio ni las reservas sirven: ' + ' · '.join(problemas))
+        # 23/12: el link ya estaba vencido (pasa con Rearmar o si se tardó en tocar Armar): se elige de la lista de ahora
+        nuevos, metodo = frescos(monto, pago)
+        if not nuevos:
+            raise Frenado('Ni el anuncio ni las reservas sirven (%s) y en la lista de ahora no hay ninguno que sirva'
+                          % ' · '.join(problemas))
+        paso('el link está vencido: elijo de la lista de ahora (%s)' % nombres(nuevos))
+        return nuevos, metodo, principal
     return candidatos, metodo, principal
 
 
@@ -1291,7 +1362,8 @@ def resumen(principal, elegido, monto, metodo, faltan, base):
                 if alerta else ''
         else:
             alerta, nota = True, ' ⚠️ No pude saber el precio del anuncio original para comparar.'
-        texto = '🔁 RESERVA (no estaba %s): %s%s' % (principal['apodo'], texto, nota)
+        texto = '%s (no estaba %s): %s%s' % ('🆕 ELEGIDO EN EL MOMENTO' if elegido.get('nuevo') else '🔁 RESERVA',
+                                             principal['apodo'], texto, nota)
     if faltan:
         alerta = True
         texto += ' ⚠️ No pude confirmar ' + ' ni '.join(faltan) + '.'

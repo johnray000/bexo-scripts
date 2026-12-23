@@ -366,9 +366,22 @@ L = Lista(app)
 r, _ = recorrer(L, cand())
 ver('ninguno el elegido, Tepagofast192 sí: lo toca enseguida', L.tocado == 'Tepagofast192' and L.deslices <= 1,
     (r, L.tocado, L.deslices))
+DESC = {'0': 'SOLO TITULARES, no acepto terceros'}
+b.detalle_anuncio = lambda ad: {'apodo': '', 'precio': 0, 'min': 0, 'max': 0, 'descripcion': DESC.get(ad, ''),
+                                'metodos': [{'id': 'BancoDeVenezuela', 'nombre': 'Banco de Venezuela'}]}
 L = Lista(app)
 r, _ = recorrer(L, cand()[:1] + cand()[2:])
-ver('ninguno sigue en Binance: frena sin bajar por la lista', 'ya no están' in r and L.deslices == 0, (r, L.deslices))
+ver('ninguno de la pre-orden sigue: toma el mejor de ahora que pasa el filtro (Otro0 dice solo titulares)',
+    L.tocado == 'Otro1' and b.ELEGIDO.get('nuevo') and L.deslices == 0, (r, L.tocado, L.deslices))
+texto, alerta = b.resumen({'apodo': 'TRADER_GOD_P2P', 'precio': 1087.0}, b.ELEGIDO, 112000.0, BV, [], 'x')
+ver('el aviso dice que lo eligió en el momento', 'ELEGIDO EN EL MOMENTO' in texto and 'TRADER_GOD_P2P' in texto, texto)
+DESC.update({str(i): 'solo titulares' for i in range(60)}, T='solo titulares')
+L = Lista(app)
+r, _ = recorrer(L, cand()[:1] + cand()[2:])
+ver('nadie sirve ahora (todos solo titulares): frena sin bajar', 'no hay ningún anuncio' in r and L.deslices == 0,
+    (r, L.deslices))
+DESC.clear()
+DESC['0'] = 'SOLO TITULARES'
 # la app muestra un instante la lista vieja (otro filtro) y la cambia: no se desliza hasta que se quede quieta
 vieja = [('Viejo%d' % i, 1100 - i) for i in range(10)]
 L = Lista(app, vieja, lecturas_viejas=1)
@@ -378,13 +391,14 @@ ver('lista que se estaba cargando: espera y encuentra a Tepagofast192 arriba', L
 # corta apenas pasa el precio: con Tepagofast192 en el puesto 40 a 1086,5, no baja hasta la pantalla 15
 libro40 = [_ad(str(i), 'Otro%d' % i, 1090 - i * 0.1) for i in range(60)]
 libro40[3] = _ad('T', 'Tepagofast192', 1089.7)
-app40 = [(a['advertiser']['nickName'], float(a['adv']['price'])) for a in libro40 if a['adv']['advNo'] != 'T']
+app40 = [('Fantasma%d' % i, p) for i, (_, p) in enumerate((a['advertiser']['nickName'], float(a['adv']['price']))
+                                                           for a in libro40)]   # la app muestra otros apodos
 L = Lista(app40)
 r, est = recorrer(L, cand(), libro=libro40)
-ver('no aparece en la app pero Binance dice que sigue: sube, refresca y vuelve a buscar',
+ver('no ve a ninguno: sube, refresca y vuelve a elegir',
     r == 'segunda pasada' and L.refrescos == 1 and L.y0 == 0 and L.deslices <= 7, (r, L.deslices, L.refrescos))
 r, _ = recorrer(L, cand(), est, libro=libro40)
-ver('segunda pasada sin verlo: frena (no da vueltas)', 'segunda pasada' in r, r)
+ver('segunda pasada sin verlo: frena (no da vueltas)', 'dos veces' in r, r)
 b.adb_bytes, b.time.sleep, b.adb = _bytes, _sleep, _adb
 b.tocar, b.nodos, b.frenar, b.tamano_pantalla = _tocar, _nodos, _frenar, _tam
 
