@@ -561,6 +561,11 @@ function htmlCuentasPend_(cliente, movId) {
   var esc = escHtml_;
   var ctas = cuentasDelCliente_(cliente);
   var opcion = function (c, marcada, recibida) {
+    if (c.deAgendaJohn) {   // de tu AGENDA (Registro Bexo): al elegirla pasa a la Agenda del bot
+      return '<label class="dt"><input type="radio" name="cta" data-m="' + esc(!pagaMercantil_(c) ? '' : c.tipo === 'PM' ? '📲 PM Mercantil' : '🏦 Transf Mercantil') +
+        '" value="' + esc(c.clave) + '"' + (marcada ? ' checked' : '') + '><div style="flex:1;min-width:0">' + bloqueDatos_(lineasCuenta_(c)) +
+        '<div class="s"><span class="ag">📒 de tu AGENDA · ' + esc(c.deAgendaJohn) + '</span></div></div></label>';
+    }
     var sello = c.estado === AG_AGENDADA
       ? '<span class="ag">✅ agendada · ' + c.veces + (c.veces === 1 ? ' vez' : ' veces') + '</span>'
       : '<span class="nu">🆕 nueva</span>';
@@ -578,6 +583,10 @@ function htmlCuentasPend_(cliente, movId) {
   var lista = (ctas.reciente ? [ctas.reciente] : []).concat(ctas.otras);
   if (sug.cuenta && !ctas.reciente) lista = [sug.cuenta].concat(ctas.otras.filter(function (c) { return c !== sug.cuenta; }));
   if (sug.cuenta && lista.indexOf(sug.cuenta) === -1) lista.unshift(sug.cuenta);
+  // 23/12: también las de su grupo en tu AGENDA de Registro Bexo (24_Reparto.gs), al final
+  var deJohn = [];
+  try { deJohn = cuentasAgendaDelCliente_(cliente, lista, agendaJohn_()); } catch (e) { logError_('AGENDA', e.message || e); }
+  lista = lista.concat(deJohn);
   var pend = [], resto = [];
   lista.forEach(function (c, i) {
     var o = opcion(c, c === sug.cuenta, c === ctas.reciente);
@@ -595,7 +604,8 @@ function htmlCuentasPend_(cliente, movId) {
   pend.push('<button type="button" class="b b2" id="usa">👉 Usar esta</button>' +
     '<div class="row"><button type="button" class="b bn" id="abin">✅ Binance</button>' +
     '<button type="button" class="b bm" id="amer">📲 Mercantil</button></div><p id="ru" class="ok"></p>');
-  if (!ctas.reciente && !ctas.otras.length) pend.unshift('<p class="av">Todavía no mandó datos de pago.</p>');
+  if (!ctas.reciente && !ctas.otras.length) pend.unshift('<p class="av">Todavía no mandó datos de pago.' +
+    (deJohn.length ? ' Abajo, las de tu AGENDA: marcá una y tocá Usar esta.' : '') + '</p>');
   return pend.join('');
 }
 
@@ -828,7 +838,15 @@ function elegirCuentaWeb(k, id, clave, texto, accion) {
     nueva = true;
   } else if (clave) {
     cuenta = leerAgenda_().filter(function (x) { return x.clave === clave; })[0] || null;
-    if (!cuenta) return { ok: false, msg: 'Esa cuenta ya no está en la Agenda. Recargá la página.' };
+    if (!cuenta) {
+      // 23/12: una de tu AGENDA (Registro Bexo): pasa a la Agenda del bot como de este cliente
+      var dj = agendaJohn_().filter(function (x) { return x.cuenta.clave === clave; }).slice(-1)[0];
+      if (!dj) return { ok: false, msg: 'Esa cuenta ya no está en la Agenda. Recargá la página.' };
+      var lk = LockService.getScriptLock();
+      if (!lk.tryLock(15000)) return { ok: false, msg: 'Ocupado, probá de nuevo en unos segundos.' };
+      try { cuenta = guardarCuenta_(cliente, dj.cuenta, 'mensaje'); } finally { lk.releaseLock(); }
+      nueva = true;
+    }
   } else {
     return { ok: false, msg: 'Marcá una cuenta o pegá los datos.' };
   }
