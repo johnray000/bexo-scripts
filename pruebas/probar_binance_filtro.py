@@ -119,5 +119,25 @@ ver('sin ntfy, sí la de Termux', len(termux) == 1 and 'termux-notification' in 
 bexo_ntfy.tema, b.subprocess.run = _tema, _run
 bexo_ntfy.publicar.__globals__['_enviar'] = _enviar
 
+# 23/12: el panel abrió sin interruptores y con 2 métodos elegidos de antes (Banco de Venezuela + Mercantil)
+_tocar, _nodos, _frenar, _tam = b.tocar, b.nodos, b.frenar, b.tamano_pantalla
+b.tamano_pantalla = lambda: (1080, 2400)
+b.frenar = lambda motivo, nombre='', ns=None: (_ for _ in ()).throw(b.Frenado(motivo))
+toques = []
+b.tocar = lambda que, x, y: toques.append(que)
+sin = pantalla('Método(s) de pago', '(2 seleccionado/s)')
+ver('sin interruptores: no frena, sigue', b.poner_interruptores(sin, b.INTERRUPTORES) is sin and not toques)
+ver('primera vuelta sin interruptores: tampoco frena', b.poner_interruptor(sin, b.PRIMERA_VUELTA, False) is sin)
+despues = [pantalla('Método(s) de pago', 'Todo'), pantalla('Método(s) de pago', '(1 seleccionado/s)')]
+b.nodos = lambda: despues.pop(0)
+try:
+    b.poner_metodo(sin, merc, {'pago antes': 'Banco de Venezuela'})
+    r = 'ok'
+except b.Frenado as e:
+    r = str(e)
+ver('2 métodos elegidos: toca Todo y después solo Mercantil', r == 'ok' and toques[:1] == ['Todo (había 2 método(s) elegido(s))'] and
+    toques[-1] == 'el método Mercantil', '%s %s' % (r, toques))
+b.tocar, b.nodos, b.frenar, b.tamano_pantalla = _tocar, _nodos, _frenar, _tam
+
 print('%d de %d bien' % (bien, n))
 sys.exit(0 if bien == n else 1)

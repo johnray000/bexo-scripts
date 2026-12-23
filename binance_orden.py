@@ -556,13 +556,24 @@ def interruptor(ns, texto):
     return llave[0] if llave else None
 
 
+def sin_interruptores(ns):
+    """23/12: a veces el panel Filtrar abre sin la sección de interruptores (arriba de todo está Monto). Entonces no
+    hay nada que apagar y se sigue, en vez de frenar."""
+    return not any(n.clase == 'Switch' for n in ns)
+
+
 def poner_interruptores(ns, quiero):
-    """Deja varios interruptores como se quiere: toca los que estén mal y comprueba todo con UNA sola lectura."""
+    """Deja varios interruptores como se quiere: toca los que estén mal y comprueba todo con UNA sola lectura.
+    Si el panel no tiene interruptores, sigue sin tocar nada."""
+    if sin_interruptores(ns):
+        paso('el panel Filtrar no tiene interruptores: sigo')
+        return ns
     tocados = []
     for texto, valor in quiero.items():
         llave = interruptor(ns, texto)
         if llave is None:
-            frenar('En el panel Filtrar no veo el interruptor "%s"' % texto, 'filtrar', ns)
+            paso('no veo el interruptor "%s": sigo' % texto)
+            continue
         if llave.prendido != valor:
             tocar('%s "%s"' % ('prender' if valor else 'apagar', texto), llave.x, llave.y)
             tocados.append(texto)
@@ -579,8 +590,9 @@ def poner_interruptores(ns, quiero):
 def poner_interruptor(ns, texto, quiero):
     """Deja el interruptor como se quiere, comprobando el toque. Devuelve la pantalla leída de nuevo."""
     llave = interruptor(ns, texto)
-    if llave is None:
-        frenar('En el panel Filtrar no veo el interruptor "%s"' % texto, 'filtrar', ns)
+    if llave is None:   # 23/12: sin la sección de interruptores no hay nada que apagar
+        paso('no veo el interruptor "%s": sigo' % texto)
+        return ns
     if llave.prendido == quiero:
         return ns
     tocar('%s "%s"' % ('prender' if quiero else 'apagar', texto), llave.x, llave.y)
@@ -666,8 +678,17 @@ def poner_metodo(ns, metodo, estado):
         if elegidos == 1 and (es_metodo(etiqueta or '', metodo) or es_metodo(estado.get('pago antes', ''), metodo)):
             paso('método: %s ya está elegido' % metodo['nombre'])
             return ns
-        frenar('En el filtro hay %d método(s) elegido(s) ("%s") y la lista decía "%s": dejalo en Todo a mano' %
-               (elegidos, etiqueta, estado.get('pago antes', '')), 'filtrar', ns)
+        # 23/12: quedaron otros elegidos de antes (Banco de Venezuela + Mercantil): se toca "Todo" para limpiar
+        # y después se elige solo el de la pre-orden
+        todo = [n for n in botones_metodo(ns) if norm(n.t) == 'todo']
+        if not todo:
+            frenar('En el filtro hay %d método(s) elegido(s) ("%s") y no encontré "Todo" para limpiarlos: dejalo en '
+                   'Todo a mano y tocá Rearmar' % (elegidos, etiqueta), 'filtrar', ns)
+        tocar('Todo (había %d método(s) elegido(s))' % elegidos, todo[0].x, todo[0].y)
+        ns = nodos()
+        if seleccionados(ns):
+            frenar('Toqué "Todo" y siguen %d método(s) elegido(s): dejalo en Todo a mano y tocá Rearmar' %
+                   seleccionados(ns), 'filtrar', ns)
     for vez in range(2):
         boton = [n for n in botones_metodo(ns) if es_metodo(n.t, metodo)][0]
         tocar('el método %s' % boton.t, boton.x, boton.y)
