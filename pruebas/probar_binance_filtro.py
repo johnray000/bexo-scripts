@@ -128,15 +128,138 @@ b.tocar = lambda que, x, y: toques.append(que)
 sin = pantalla('Método(s) de pago', '(2 seleccionado/s)')
 ver('sin interruptores: no frena, sigue', b.poner_interruptores(sin, b.INTERRUPTORES) is sin and not toques)
 ver('primera vuelta sin interruptores: tampoco frena', b.poner_interruptor(sin, b.PRIMERA_VUELTA, False) is sin)
-despues = [pantalla('Método(s) de pago', 'Todo'), pantalla('Método(s) de pago', '(1 seleccionado/s)')]
-b.nodos = lambda: despues.pop(0)
-try:
-    b.poner_metodo(sin, merc, {'pago antes': 'Banco de Venezuela'})
-    r = 'ok'
-except b.Frenado as e:
-    r = str(e)
-ver('2 métodos elegidos: toca Todo y después solo Mercantil', r == 'ok' and toques[:1] == ['Todo (había 2 método(s) elegido(s))'] and
-    toques[-1] == 'el método Mercantil', '%s %s' % (r, toques))
+
+
+# 23/12, 11:39: Mercantil quedó de la orden anterior y se sumó a Pago Movil. Un panel de mentira que se porta como el
+# teléfono: cada toque marca o desmarca, "Todo" borra, y la pantalla se dibuja en píxeles con los bordes medidos.
+class Panel:
+    ANCHO, ALTO = 1080, 2400
+    BOTONES = ['Todo', 'Mercantil', 'Pago Movil', 'Banesco', 'Banco de Venezuela', 'Provincial']
+
+    def __init__(self, marcados=(), oculto=0, etiqueta='bien', todo_falla=0, ciego=False, muertos=(), mudos=0,
+                 mezcla=False, corrido=0, claro=False):
+        self.m, self.oculto, self.etiqueta = set(marcados), oculto, etiqueta
+        self.todo_falla, self.ciego, self.muertos, self.mudos = todo_falla, ciego, muertos, mudos
+        self.mezcla, self.corrido, self.claro = mezcla, corrido, claro
+        self.orden, self.toques = list(self.BOTONES), []
+
+    def lugar(self, i):
+        return (284, 795)[i % 2], 1091 + self.corrido + 115 * (i // 2)
+
+    def nodos(self):
+        cuantos = len(self.m) + self.oculto
+        ns = [N('Método(s) de pago', 228, 974 + self.corrido, 'TextView', '', False, None)]
+        if cuantos and self.etiqueta == 'bien':
+            ns.append(N('(%d seleccionado/s)' % cuantos, 603, 974 + self.corrido, 'TextView', '', False, None))
+        ns.append(N('Todo', 933, 972 + self.corrido, 'TextView', '', True, None))
+        ns += [N(t, *self.lugar(i), 'Button', '', True, None) for i, t in enumerate(self.orden)]
+        return ns + [N('País/región', 150, 1528 + self.corrido, 'TextView', '', False, None),
+                     N('(1 seleccionado/s)', 500, 1528 + self.corrido, 'TextView', '', False, None),
+                     N('Restablecer', 284, 2200, 'Button', '', True, None),
+                     N('Confirmar', 795, 2200, 'Button', '', True, None)]
+
+    def tocar(self, que, x, y):
+        t = [t for i, t in enumerate(self.orden) if self.lugar(i) == (x, y)]
+        assert t, 'tocó fuera de los botones: %s (%d, %d)' % (que, x, y)
+        self.toques.append(t[0])
+        if self.mudos:                      # el toque no agarró
+            self.mudos -= 1
+        elif t[0] == 'Todo':
+            if self.todo_falla:
+                self.todo_falla -= 1
+            else:
+                self.m, self.oculto = set(), 0
+        elif t[0] not in self.muertos:
+            self.m ^= {t[0]}
+        if self.etiqueta == 'tarda':        # 17:21: la etiqueta avisa recién después de tocar algo
+            self.etiqueta = 'bien'
+        if self.mezcla:                     # la app pasa los marcados adelante
+            self.orden = ['Todo'] + sorted(self.BOTONES[1:], key=lambda b_: b_ not in self.m)
+
+    def foto(self, *a, **k):
+        if self.ciego:
+            return b''
+        fondo, comun, marcado = ((255, 255, 255), (234, 236, 239), (30, 35, 41)) if self.claro else \
+            ((32, 38, 48), (51, 59, 71), (234, 236, 239))
+        d = bytearray(bytes(fondo + (255,)) * (self.ANCHO * self.ALTO))
+        for i, t in enumerate(self.orden):
+            x, y = self.lugar(i)
+            si = t in self.m or (t == 'Todo' and not self.m)
+            for lado in (-45, -44, -43, 42, 43, 44):
+                ini = ((y + lado) * self.ANCHO + x - 242) * 4
+                d[ini:ini + 484 * 4] = bytes((marcado if si else comun) + (255,)) * 484
+        return b''.join(v.to_bytes(4, 'little') for v in (self.ANCHO, self.ALTO, 1, 0)) + bytes(d)
+
+
+_bytes, _sleep, _adb = b.adb_bytes, b.time.sleep, b.adb
+b.time.sleep = lambda s: None
+PM = {'id': 'PagoMovil', 'nombre': 'Pago Movil'}
+
+
+def elegir(metodo=PM, **k):
+    p = Panel(**k)
+    b.tocar, b.nodos, b.adb_bytes = p.tocar, p.nodos, p.foto
+    try:
+        b.poner_metodo(p.nodos(), metodo)
+        return p, 'ok'
+    except b.Frenado as e:
+        return p, str(e)
+
+
+for nombre, k in (
+        ('ninguno elegido', {}),
+        ('ya estaba Pago Movil: no lo toca', dict(marcados=['Pago Movil'])),
+        ('11:39: Mercantil de antes, con etiqueta', dict(marcados=['Mercantil'])),
+        ('11:39: Mercantil de antes y la etiqueta no avisa', dict(marcados=['Mercantil'], etiqueta='tarda')),
+        ('Mercantil + Pago Movil juntos (la captura)', dict(marcados=['Mercantil', 'Pago Movil'])),
+        ('Mercantil + Pago Movil y la etiqueta no avisa', dict(marcados=['Mercantil', 'Pago Movil'], etiqueta='tarda')),
+        ('17:21: Pago Movil elegido sin que la etiqueta avise', dict(marcados=['Pago Movil'], etiqueta='tarda')),
+        ('la etiqueta no avisa nunca', dict(marcados=['Mercantil'], etiqueta='nunca')),
+        ('tres de antes', dict(marcados=['Mercantil', 'Banesco', 'Provincial'])),
+        ('"Todo" no borra: los destilda uno por uno', dict(marcados=['Mercantil', 'Banesco'], todo_falla=9)),
+        ('"Todo" no borra y Pago Movil ya estaba', dict(marcados=['Mercantil', 'Pago Movil'], todo_falla=9)),
+        ('uno elegido que no se ve entre los botones', dict(oculto=1)),
+        ('Pago Movil y otro que no se ve', dict(marcados=['Pago Movil'], oculto=1)),
+        ('un toque que no agarra', dict(marcados=['Mercantil'], mudos=1)),
+        ('la app reordena los botones', dict(marcados=['Banco de Venezuela'], mezcla=True)),
+        ('modo claro', dict(marcados=['Mercantil'], claro=True)),
+        ('sin poder ver la pantalla, Mercantil de antes', dict(marcados=['Mercantil'], ciego=True)),
+        ('sin poder ver la pantalla, sin etiqueta', dict(marcados=['Mercantil'], ciego=True, etiqueta='tarda')),
+        ('sin poder ver la pantalla, Pago Movil ya estaba', dict(marcados=['Pago Movil'], ciego=True))):
+    p, r = elegir(**k)
+    ver('método · ' + nombre, r == 'ok' and p.m == {'Pago Movil'} and not p.oculto, '%s %s' % (r, p.toques))
+    if nombre.startswith('ya estaba'):
+        ver('método · ya estaba: cero toques', p.toques == [])
+p, r = elegir(merc, marcados=['Pago Movil'])
+ver('método · al revés: quería Mercantil y estaba Pago Movil', r == 'ok' and p.m == {'Mercantil'}, p.toques)
+for nombre, k in (('Mercantil no se deja destildar', dict(marcados=['Mercantil'], todo_falla=9, muertos=['Mercantil'])),
+                  ('Pago Movil no se deja elegir', dict(muertos=['Pago Movil'])),
+                  ('uno escondido que no se borra', dict(oculto=1, todo_falla=9)),
+                  ('a ciegas y "Todo" no borra', dict(marcados=['Mercantil'], ciego=True, todo_falla=9))):
+    p, r = elegir(**k)
+    ver('método · frena sin confirmar: ' + nombre, 'No confirmé el filtro' in r, r)
+
+# todas las combinaciones de marcados, con y sin etiqueta: termina SIEMPRE con uno solo, el correcto
+import itertools  # noqa: E402
+mal = [(c, e, z) for k in range(4) for c in itertools.combinations(Panel.BOTONES[1:], k)
+       for e in ('bien', 'tarda', 'nunca') for z in (0, 9)
+       for p, r in [elegir(marcados=c, etiqueta=e, todo_falla=z)] if r != 'ok' or p.m != {'Pago Movil'}]
+ver('método · todas las combinaciones de hasta 3 marcados', not mal, mal[:3])
+
+# la sección cortada abajo: baja hasta verla entera antes de tocar
+p = Panel(marcados=['Banco de Venezuela'], corrido=850)
+b.tocar, b.nodos, b.adb_bytes = p.tocar, p.nodos, p.foto
+
+
+def _bajar(*a, **k):
+    if a[:3] == ('shell', 'input', 'swipe'):
+        p.corrido -= int(a[4]) - int(a[6])
+
+
+b.adb = _bajar
+b.poner_metodo(p.nodos(), PM)
+ver('método · baja hasta ver toda la sección', p.m == {'Pago Movil'} and p.corrido < 600, (p.corrido, p.toques))
+b.adb_bytes, b.time.sleep, b.adb = _bytes, _sleep, _adb
 b.tocar, b.nodos, b.frenar, b.tamano_pantalla = _tocar, _nodos, _frenar, _tam
 
 # 23/12: al armar, los datos de la cuenta destino quedan en el portapapeles (pedidos al Apps Script, no por ntfy)

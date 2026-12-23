@@ -31,7 +31,7 @@ import urllib.request
 import xml.etree.ElementTree as ET
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from okx_ordenes import adb, bloqueado, conectar, tamano_pantalla  # noqa: E402
+from okx_ordenes import adb, adb_bytes, bloqueado, conectar, tamano_pantalla  # noqa: E402
 import bexo_ntfy  # noqa: E402
 
 DESCARGAS = os.path.expanduser('~/storage/downloads')
@@ -577,7 +577,6 @@ def en_p2p(ns, metodo, monto, estado):
         if not embudo:
             frenar('No encontré el embudo (filtro general) a la derecha de los filtros', 'filtros', ns)
         estado['filtro completo'] = False
-        estado['pago antes'] = chip_pago.t          # el panel no muestra cuál método está elegido: se recuerda acá
         tocar('el embudo (filtro general)', embudo[0].x, embudo[0].y)
         return 'embudo'
     paso('filtros: Vender · USDT · VES · %s · %s' % (chip_monto.t, chip_pago.t))
@@ -648,7 +647,7 @@ def en_filtrar(ns, monto, metodo, estado):
         return 'filtro (primera vuelta)'
     ns = poner_interruptores(ns, INTERRUPTORES)
     ns = poner_monto(ns, monto, 'filtrar')
-    ns = poner_metodo(ns, metodo, estado)
+    ns = poner_metodo(ns, metodo)
     ok = con(ns, 'Confirmar')
     if not ok:
         frenar('No encontré Confirmar en el panel Filtrar', 'filtrar', ns)
@@ -675,12 +674,13 @@ def etiqueta_metodo(ns):
 
 
 def seleccionados(ns):
-    """Cuántos métodos hay elegidos. El xml no marca los botones (ni selected ni checked): la única señal es la
-    etiqueta junto a "Método de Pago": "(1 seleccionado/s)" (16:34), "Todo" (17:21) u otro texto = hay uno elegido.
-    None si no hay ninguno."""
+    """Cuántos métodos dice la app que hay elegidos, por la etiqueta junto a "Método de Pago": "(1 seleccionado/s)"
+    (16:34), "Todo" (17:21) u otro texto = hay uno. None si no hay ninguno. No dice cuáles son, y a veces no avisa
+    (17:21 y 23/12): para eso está marcados()."""
+    tit = titulo_metodo(ns)
     for n in ns:
         m = re.search(r'\((\d+) seleccionado', n.t)
-        if m:
+        if m and tit and abs(n.y - tit[0].y) < 40:      # la de esta sección: País/región puede tener la suya
             return int(m.group(1))
     e = etiqueta_metodo(ns)
     return 1 if e and e != 'Todo' else None
@@ -695,45 +695,145 @@ def botones_metodo(ns):
     return [n for n in ns if tit[0].y + 40 < n.y < hasta - 20 and n.clic and n.t]
 
 
-def poner_metodo(ns, metodo, estado):
-    """Baja hasta "Método de Pago" (abajo de todo en el panel) y deja elegido SOLO el método de la pre-orden."""
-    ancho, alto = tamano_pantalla()
-    for _ in range(4):
-        if any(es_metodo(n.t, metodo) for n in botones_metodo(ns)):
+def leer_pantalla():
+    """La pantalla en píxeles: (ancho, alto, dónde empiezan, bytes RGBA). None si ADB no la da entera."""
+    for _ in range(2):
+        try:
+            d = adb_bytes('exec-out', 'screencap', espera=20)
+        except (OSError, subprocess.TimeoutExpired):
+            d = b''
+        if len(d) > 16:
+            ancho, alto = int.from_bytes(d[:4], 'little'), int.from_bytes(d[4:8], 'little')
+            cabecera = len(d) - ancho * alto * 4        # 12 o 16 bytes según la versión de Android
+            if cabecera in (12, 16):
+                return ancho, alto, cabecera, d
+    return None
+
+
+def boton_marcado(foto, x, y):
+    """Mira el borde del botón que tiene su centro en (x, y): True si está marcado (borde blanco), False si no (borde
+    apenas más claro que el fondo) y None si no se ve claro. Medido en las capturas del 23/12: el borde queda a 45 px
+    del centro y se despega del fondo ~197 si está marcado y ~21 si no."""
+    ancho, alto, cabecera, d = foto
+    k = ancho / 1080
+    votos = []
+    for dx in (-150, -100, 100, 150):
+        for lado in (-1, 1):
+            tira = []
+            for dy in range(int(30 * k), int(56 * k) + 1):
+                px, py = int(x + dx * k), y + lado * dy
+                if not (0 <= px < ancho and 0 <= py < alto):
+                    return None
+                i = cabecera + (py * ancho + px) * 4
+                tira.append((d[i] + d[i + 1] + d[i + 2]) // 3)
+            fondo = sorted(tira)[len(tira) // 2]
+            borde = max(abs(v - fondo) for v in tira)
+            votos.append(True if borde >= 120 else False if 8 <= borde <= 70 else None)
+    for valor in (True, False):
+        if votos.count(valor) >= 7:
+            return valor
+    return None
+
+
+def marcados(ns):
+    """Los textos de los botones de "Método de Pago" que se ven marcados en la pantalla (sin contar "Todo").
+    None si algún botón no se pudo leer: ahí no se adivina."""
+    foto = leer_pantalla()
+    botones = botones_metodo(ns)
+    if not foto or not botones:
+        return None
+    estados = [(n.t, boton_marcado(foto, n.x, n.y)) for n in botones]
+    if any(e is None for _, e in estados):
+        paso('no leo bien el borde de: %s' % ', '.join(t for t, e in estados if e is None))
+        return None
+    return [t for t, e in estados if e and norm(t) != 'todo']
+
+
+def leer_metodos(ns):
+    """(pantalla, marcados, cuántos dice la etiqueta). Si lo que se ve y la etiqueta no coinciden, espera y lee de
+    nuevo (puede estar a mitad de un cambio)."""
+    for vez in range(3):
+        if vez:
+            time.sleep(0.6)
+            ns = nodos()
+        marc, cuantos = marcados(ns), seleccionados(ns) or 0
+        if marc is not None and len(marc) == cuantos:
             break
-        adb('shell', 'input', 'swipe', str(ancho // 2), str(int(alto * .70)), str(ancho // 2), str(int(alto * .35)),
-            '400')
+    paso('métodos marcados: %s · la etiqueta dice %d' %
+         ('no los pude ver' if marc is None else ', '.join(marc) or 'ninguno', cuantos))
+    return ns, marc, cuantos
+
+
+def seccion_entera(ns):
+    """Se ve la sección "Método de Pago" completa: abajo de sus botones ya aparece "País/región"."""
+    abajo = [n.y for n in con(ns, 'Restablecer')] or [10 ** 5]
+    return any(n.y < abajo[0] - 60 for n in con(ns, 'País/región'))
+
+
+def tocar_boton_metodo(ns, texto, que):
+    """Toca un botón de la sección por su texto, con la posición recién leída (la app los cambia de lugar)."""
+    boton = [n for n in botones_metodo(ns) if norm(n.t) == norm(texto)]
+    if not boton:
+        frenar('No encontré el botón "%s" en Método de Pago' % texto, 'filtrar', ns)
+    tocar(que, boton[0].x, boton[0].y)
+    return nodos()
+
+
+def poner_metodo(ns, metodo):
+    """Baja hasta "Método de Pago" (abajo de todo en el panel) y deja elegido SOLO el método de la pre-orden.
+
+    23/12: Mercantil había quedado de la orden anterior y se sumó a Pago Movil. El xml no dice cuáles están elegidos y
+    la etiqueta a veces no avisa, así que no se supone nada: se mira en la pantalla cuáles están marcados, se corrige
+    y se vuelve a mirar. Solo sigue a Confirmar cuando el único marcado es el de la pre-orden."""
+    ancho, alto = tamano_pantalla()
+    for _ in range(6):
+        visible = any(es_metodo(n.t, metodo) for n in botones_metodo(ns))
+        if visible and seccion_entera(ns):
+            break
+        baja = .15 if visible else .35              # si ya se ve, de a poco: falta el final de la sección
+        adb('shell', 'input', 'swipe', str(ancho // 2), str(int(alto * .70)), str(ancho // 2),
+            str(int(alto * (.70 - baja))), '400')
         time.sleep(1.2)
         ns = nodos()
-    else:
+    nombre = [n.t for n in botones_metodo(ns) if es_metodo(n.t, metodo)]
+    if not nombre:
         frenar('No encontré "%s" en la sección Método de Pago del filtro' % metodo['nombre'], 'filtrar', ns)
-    elegidos, etiqueta = seleccionados(ns), etiqueta_metodo(ns)
-    if elegidos:
-        if elegidos == 1 and (es_metodo(etiqueta or '', metodo) or es_metodo(estado.get('pago antes', ''), metodo)):
-            paso('método: %s ya está elegido' % metodo['nombre'])
+    nombre, limpio = nombre[0], False
+    for _ in range(7):
+        ns, marc, cuantos = leer_metodos(ns)
+        if marc is None:
+            return poner_metodo_sin_ver(ns, nombre)
+        otros = [t for t in marc if not es_metodo(t, metodo)]
+        if marc and not otros and (cuantos == 1 or (limpio and not cuantos)):
+            paso('método: solo %s está marcado' % nombre)
             return ns
-        # 23/12: quedaron otros elegidos de antes (Banco de Venezuela + Mercantil): se toca "Todo" para limpiar
-        # y después se elige solo el de la pre-orden
-        todo = [n for n in botones_metodo(ns) if norm(n.t) == 'todo']
-        if not todo:
-            frenar('En el filtro hay %d método(s) elegido(s) ("%s") y no encontré "Todo" para limpiarlos: dejalo en '
-                   'Todo a mano y tocá Rearmar' % (elegidos, etiqueta), 'filtrar', ns)
-        tocar('Todo (había %d método(s) elegido(s))' % elegidos, todo[0].x, todo[0].y)
-        ns = nodos()
+        if not limpio and (otros or cuantos != len(marc)):
+            # otro método de antes, o uno elegido que no está entre los botones: "Todo" borra todo
+            ns = tocar_boton_metodo(ns, 'Todo', 'Todo (estaba marcado: %s)' % (', '.join(marc) or 'uno que no se ve'))
+            limpio = True
+        elif otros:                                 # "Todo" no lo sacó: se destilda ese
+            ns = tocar_boton_metodo(ns, otros[0], '%s, para destildarlo' % otros[0])
+        elif not marc:
+            ns = tocar_boton_metodo(ns, nombre, 'el método %s' % nombre)
+        else:                                       # el nuestro está, pero la etiqueta cuenta otro que no se ve
+            break
+    frenar('No pude dejar marcado solo %s (marcados: %s; la app dice %d). No confirmé el filtro: dejá solo %s, tocá '
+           'Confirmar y después Rearmar' % (nombre, ', '.join(marc) or 'ninguno', cuantos, nombre), 'filtrar', ns)
+
+
+def poner_metodo_sin_ver(ns, nombre):
+    """Cuando no se puede mirar la pantalla: se borra con "Todo", se comprueba que la etiqueta diga que no hay ninguno
+    y recién ahí se toca el nuestro, que tiene que quedar como el único. Si algo no cierra, frena."""
+    paso('no puedo ver los marcados: borro con Todo y elijo %s de cero' % nombre)
+    for _ in range(2):
+        ns = tocar_boton_metodo(ns, 'Todo', 'Todo')
         if seleccionados(ns):
-            frenar('Toqué "Todo" y siguen %d método(s) elegido(s): dejalo en Todo a mano y tocá Rearmar' %
-                   seleccionados(ns), 'filtrar', ns)
-    for vez in range(2):
-        boton = [n for n in botones_metodo(ns) if es_metodo(n.t, metodo)][0]
-        tocar('el método %s' % boton.t, boton.x, boton.y)
-        ns = nodos()
+            continue
+        ns = tocar_boton_metodo(ns, nombre, 'el método %s' % nombre)
         if seleccionados(ns) == 1:
             return ns
-        # 17:21: estaba elegido sin que se notara y el toque lo desmarcó (volvió a "Todo"): se toca otra vez
-        if etiqueta_metodo(ns) != 'Todo' or vez:
-            break
-        paso('el toque desmarcó %s (estaba elegido): lo toco de nuevo' % boton.t)
-    frenar('Toqué %s y no quedó elegido' % boton.t, 'filtrar', ns)
+    frenar('No pude comprobar que solo %s esté elegido. No confirmé el filtro: dejá solo %s, tocá Confirmar y después '
+           'Rearmar' % (nombre, nombre), 'filtrar', ns)
 
 
 def en_monto(ns, monto):
