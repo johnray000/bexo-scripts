@@ -371,8 +371,11 @@ const desc = x => !x ? 'nada' : x.tipo === 'una' ? 'una ' + corta(x.cuenta) : x.
   ver('página: sin repetir las que ya están en la Agenda del bot', ctx.cuentasAgendaDelCliente_(CLI, [{ numero: SUYA }],
       ctx.cuentasAgendaJohn_(filasJohn)).map(c => c.numero.slice(-4)).join() === '7777');
   const html = ctx.htmlCuentasPend_(CLI, 'MOV-1');
-  ver('página: muestra la de tu AGENDA con su grupo y sin "eliminar"', /📒 de tu AGENDA · pedro gil/.test(html) &&
-      html.indexOf('TR:' + SUYA) !== -1 && !/data-c="TR:01050000000000006666"/.test(html), html.slice(0, 300));
+  ver('página: la de tu AGENDA se ve como las demás (agendada, con "eliminar")', !/de tu AGENDA/.test(html) &&
+      /✅ agendada/.test(html) && /class="del" data-c="TR:01020000000000007777"/.test(html), html.slice(0, 300));
+  const el = ctx.eliminarCuentaWeb('clave123', 'MOV-1', 'TR:01020000000000007777');
+  ver('"eliminar" una de tu AGENDA: deja de salir para este cliente (tu planilla no se toca)', el.ok &&
+      el.html.indexOf('7777') === -1 && el.html.indexOf('6666') !== -1, el.msg);
   const e = ctx.elegirCuentaWeb('clave123', 'MOV-1', 'TR:' + SUYA, '', '');
   ver('"Usar esta" con una de tu AGENDA: queda elegida y pasa a la Agenda del bot', e.ok && R.props['CTA_ELEGIDA_MOV-1'] === 'TR:' + SUYA &&
       R.agenda.some(c => c.numero === SUYA && c.clientes.indexOf(CLI) !== -1), e.msg);

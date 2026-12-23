@@ -561,12 +561,8 @@ function htmlCuentasPend_(cliente, movId) {
   var esc = escHtml_;
   var ctas = cuentasDelCliente_(cliente);
   var opcion = function (c, marcada, recibida) {
-    if (c.deAgendaJohn) {   // de tu AGENDA (Registro Bexo): al elegirla pasa a la Agenda del bot
-      return '<label class="dt"><input type="radio" name="cta" data-m="' + esc(!pagaMercantil_(c) ? '' : c.tipo === 'PM' ? '📲 PM Mercantil' : '🏦 Transf Mercantil') +
-        '" value="' + esc(c.clave) + '"' + (marcada ? ' checked' : '') + '><div style="flex:1;min-width:0">' + bloqueDatos_(lineasCuenta_(c)) +
-        '<div class="s"><span class="ag">📒 de tu AGENDA · ' + esc(c.deAgendaJohn) + '</span></div></div></label>';
-    }
-    var sello = c.estado === AG_AGENDADA
+    // las de tu AGENDA (Registro Bexo) se ven como las demás: agendadas, con "eliminar" (john, 23/12)
+    var sello = c.deAgendaJohn ? '<span class="ag">✅ agendada</span>' : c.estado === AG_AGENDADA
       ? '<span class="ag">✅ agendada · ' + c.veces + (c.veces === 1 ? ' vez' : ' veces') + '</span>'
       : '<span class="nu">🆕 nueva</span>';
     // data-m: qué dice el botón de Mercantil con esta marcada (15/12: PM o Transf)
@@ -585,7 +581,7 @@ function htmlCuentasPend_(cliente, movId) {
   if (sug.cuenta && lista.indexOf(sug.cuenta) === -1) lista.unshift(sug.cuenta);
   // 23/12: también las de su grupo en tu AGENDA de Registro Bexo (24_Reparto.gs), al final
   var deJohn = [];
-  try { deJohn = cuentasAgendaDelCliente_(cliente, lista, agendaJohn_()); } catch (e) { logError_('AGENDA', e.message || e); }
+  try { deJohn = cuentasAgendaDelCliente_(cliente, lista, agendaJohn_(), ocultasAgenda_(cliente)); } catch (e) { logError_('AGENDA', e.message || e); }
   lista = lista.concat(deJohn);
   var pend = [], resto = [];
   lista.forEach(function (c, i) {
@@ -605,7 +601,7 @@ function htmlCuentasPend_(cliente, movId) {
     '<div class="row"><button type="button" class="b bn" id="abin">✅ Binance</button>' +
     '<button type="button" class="b bm" id="amer">📲 Mercantil</button></div><p id="ru" class="ok"></p>');
   if (!ctas.reciente && !ctas.otras.length) pend.unshift('<p class="av">Todavía no mandó datos de pago.' +
-    (deJohn.length ? ' Abajo, las de tu AGENDA: marcá una y tocá Usar esta.' : '') + '</p>');
+    (deJohn.length ? ' Abajo, las que tenés agendadas: marcá una y tocá Usar esta.' : '') + '</p>');
   return pend.join('');
 }
 
@@ -801,7 +797,16 @@ function eliminarCuentaWeb(k, id, clave) {
   if (!r) throw new Error('No encontré ese comprobante');
   var cliente = String(r.datos[C.NOMBRE - 1] || r.datos[C.TELEFONO - 1]);
   var c = leerAgenda_().filter(function (x) { return x.clave === clave; })[0];
-  if (!c) return { ok: false, msg: 'Esa cuenta ya no estaba en la Agenda.', html: htmlCuentasPend_(cliente, id) };
+  if (!c) {
+    // 23/12: una de tu AGENDA (Registro Bexo): no se toca tu planilla, solo deja de salir para este cliente
+    var dj = agendaJohn_().filter(function (x) { return x.cuenta.clave === clave; })[0];
+    if (!dj) return { ok: false, msg: 'Esa cuenta ya no estaba en la Agenda.', html: htmlCuentasPend_(cliente, id) };
+    ocultarAgenda_(cliente, clave);
+    if (propsBot_().getProperty('CTA_ELEGIDA_' + id) === clave) propsBot_().deleteProperty('CTA_ELEGIDA_' + id);
+    c = dj.cuenta;
+    return { ok: true, msg: 'Eliminada: ' + (c.tipo === 'PM' ? 'PM' : 'Transf') + ' ' + (BANCOS_VE[c.banco] || c.banco) + ' …' +
+             String(c.numero).slice(-4) + '.', html: htmlCuentasPend_(cliente, id) };
+  }
   var lock = LockService.getScriptLock();
   if (!lock.tryLock(15000)) return { ok: false, msg: 'Ocupado, probá de nuevo en unos segundos.' };
   try { eliminarCuentaAgenda_(cliente, clave); } finally { lock.releaseLock(); }
