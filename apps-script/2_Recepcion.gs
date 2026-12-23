@@ -22,6 +22,7 @@ function doPost(e) {
     const data = JSON.parse(e.postData.contents);
     if (data.diagnostico) return diagnosticoPlanilla_(data);
     if (data.pagoMovil) return datosPagoMovil_(data);
+    if (data.datosCuenta) return datosCuentaWeb_(data);           // binance_orden.py los copia al portapapeles (21_Ntfy.gs)
     if (data.reenviarTarjeta) return reenviarTarjetaWeb_(data);   // telefono/reenviar_tarjeta.py (21_Ntfy.gs)            // mercantil_pago.py pide los datos (21_Ntfy.gs)
     if (data.movimientosUY) return recibirMovimientosUY_(data);
     if (data.movsMercantil) return recibirMovsMercantil_(data);     // mercantil_movimientos.py (27_CotejoMercantil.gs)

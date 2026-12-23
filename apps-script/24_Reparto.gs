@@ -625,7 +625,13 @@ function analizarTelefono_(tel) {
   var buscar = function (ref) {                                   // se lee solo si el cliente nombra una cuenta
     if (!suyas) { var cs = cuentasDelCliente_(cliente); suyas = (cs.reciente ? [cs.reciente] : []).concat(cs.otras); }
     if (!john) john = agendaJohn_();
-    return buscarReferencia_(ref, cliente, suyas, john);
+    var c = buscarReferencia_(ref, cliente, suyas, john);
+    // 23/12 (en la AGENDA solo "lucia"): el nombre es obligatorio en los datos. Si la cuenta tiene menos
+    // nombre que el que dijo el cliente ("Lucia Gil"), va el del cliente.
+    if (c && ref.quien === 'nombre' && palabrasNombre_(c.titular).length < ref.nombre.length) {
+      c = Object.assign({}, c, { titular: mayusculaInicial_(ref.nombre.join(' ')) });
+    }
+    return c;
   };
   return analizarEventos_(ev, fotosDeComprobantes_(ev, comps), montos, tasasReparto_(ev), buscar);
 }

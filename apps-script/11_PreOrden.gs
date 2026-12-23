@@ -499,7 +499,9 @@ function paginaPreOrden_(p) {
     'm.oninput=function(){var v=Number(m.value)||0;$("mv").textContent=f(v);$("calc").textContent="= "+f(v)+" ARS × "+tt;$("bs").textContent=f(v>0?Math.ceil(Math.round(v*t*100)/10000)*100:0);};' +
     'function sel(){return A?["",""]:[(document.querySelector("input[name=cta]:checked")||{}).value||"",($("tx")||{}).value||""];}' +
     // 24_Reparto.gs: botones de cada pago y "No dividir"
-    'function parte(b,n,acc){$("rp").textContent="...";run(b,"parteWeb",[K,MOV,n,acc],function(x){msg("");' +
+    // 23/12: ✅ Binance copia los datos de esa cuenta (los mismos de COPIAR) para pegarlos en el chat de la orden
+    'function cpDe(el){var d=el&&el.closest(".dt"),c=d&&d.querySelector(".cp");if(c)cp(c.getAttribute("data-v"));return !!c;}' +
+    'function parte(b,n,acc){if(acc==="binance")cpDe(b);$("rp").textContent="...";run(b,"parteWeb",[K,MOV,n,acc],function(x){msg("");' +
     '$("rp").className=x.ok?"ok":"ok err";$("rp").textContent=x.msg;});}' +
     'function noDividir(b){run(b,"quitarRepartoWeb",[K,MOV],function(x){msg(x.msg);b.style.display="none";});}' +
     'function modo(a){A=a;$("pend").style.display=a?"none":"";$("conf").style.display=a?"":"none";' +
@@ -531,7 +533,7 @@ function paginaPreOrden_(p) {
     'function usar(b,acc){var s=sel();$("ru").className="ok";$("ru").textContent="...";' +
     'run(b,"elegirCuentaWeb",[K,MOV,s[0],s[1],acc],function(x){msg("");if(x.html){$("pend").innerHTML=x.html;enlazar();}' +
     '$("ru").className=x.ok?"ok":"ok err";$("ru").textContent=x.msg;});}' +
-    'function enlazar(){$("usa").onclick=function(){usar(this,"");};$("abin").onclick=function(){usar(this,"binance");};' +
+    'function enlazar(){$("usa").onclick=function(){usar(this,"");};$("abin").onclick=function(){cpDe(document.querySelector("input[name=cta]:checked"));usar(this,"binance");};' +
     '$("amer").onclick=function(){usar(this,"mercantil");};' +
     // 15/12: el botón de Mercantil dice PM o Transf según la marcada; con datos pegados, "Mercantil" a secas
     'var tx=$("tx");document.querySelectorAll("input[name=cta]").forEach(function(r){r.onchange=lblMer;});if(tx)tx.oninput=lblMer;lblMer();}' +

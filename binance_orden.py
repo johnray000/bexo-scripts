@@ -127,6 +127,40 @@ def de_confianza(link):
     return {x for x in (q.get('conf') or [''])[0].split(',') if x.isdigit()}
 
 
+ENV_PLANILLA = os.path.expanduser('~/.subir-ordenes.env')   # WEBAPP_URL y ORDENES_TOKEN (como subir_ordenes.py)
+
+
+def copiar_datos(link, env=ENV_PLANILLA, abrir=None, correr=None):
+    """23/12 (john): los datos de la cuenta destino quedan en el portapapeles, listos para pegar en el chat de la orden.
+    Se piden al Apps Script (doPost {datosCuenta}, con el token), nunca viajan por ntfy. True si los copió; si algo
+    falla, sigue sin copiar (no frena la orden)."""
+    q = urllib.parse.parse_qs(urllib.parse.urlparse(link.strip()).query)
+    mov, parte = (q.get('mov') or [''])[0], (q.get('parte') or [''])[0]
+    if not mov:
+        return False
+    try:
+        cfg = {}
+        with open(env) as f:
+            for linea in f:
+                if '=' in linea and not linea.startswith('#'):
+                    k, v = linea.split('=', 1)
+                    cfg[k.strip()] = v.strip().strip('"').strip("'")
+        cuerpo = json.dumps({'datosCuenta': mov + ('#' + parte if parte.isdigit() else ''),
+                             'token': cfg['ORDENES_TOKEN']}).encode()
+        req = urllib.request.Request(cfg['WEBAPP_URL'], data=cuerpo, headers={'Content-Type': 'application/json'})
+        with (abrir or urllib.request.urlopen)(req, timeout=30) as resp:
+            d = json.loads(resp.read().decode())
+        if not d.get('ok') or not d.get('texto'):
+            paso('no copié los datos: %s' % (d.get('error') or 'sin texto'))
+            return False
+        (correr or subprocess.run)(['termux-clipboard-set'], input=d['texto'], text=True, timeout=10, check=False)
+        paso('datos de la cuenta en el portapapeles')
+        return True
+    except (OSError, ValueError, KeyError, subprocess.SubprocessError) as e:
+        paso('no copié los datos: %s' % e)
+        return False
+
+
 def secuencia_de(link):
     """El id de la notificación de este recorrido: seq= del Apps Script, o mov=, o el anuncio."""
     q = urllib.parse.parse_qs(urllib.parse.urlparse(link.strip()).query)
@@ -1080,6 +1114,8 @@ def recorrido(link):
     base = guardar('listo')
     faltan = [x for x, ok in (('el monto', monto_ok), ('el método', metodo_ok), ('la casilla', casilla_ok)) if not ok]
     texto, alerta = resumen(principal, ELEGIDO, monto, metodo, faltan, base)
+    if copiar_datos(link):
+        texto += ' 📋 Datos copiados: pegalos en el chat.'
     # alta (4): aparece arriba de la pantalla con una vibración corta (la 5 de ntfy vibra largo y repetido)
     avisar('Binance: %s' % ('⚠️ REVISÁ la orden' if alerta else 'ORDEN LISTA ✅ · tocá Realizar Orden'), texto, 4,
            botones=True)

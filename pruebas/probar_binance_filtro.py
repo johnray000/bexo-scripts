@@ -139,5 +139,25 @@ ver('2 métodos elegidos: toca Todo y después solo Mercantil', r == 'ok' and to
     toques[-1] == 'el método Mercantil', '%s %s' % (r, toques))
 b.tocar, b.nodos, b.frenar, b.tamano_pantalla = _tocar, _nodos, _frenar, _tam
 
+# 23/12: al armar, los datos de la cuenta destino quedan en el portapapeles (pedidos al Apps Script, no por ntfy)
+import io, json as _json, tempfile as _tf  # noqa: E401,E402
+_env = _tf.NamedTemporaryFile('w', delete=False)
+_env.write('WEBAPP_URL=https://script.google.com/macros/s/X/exec\nORDENES_TOKEN=tok\n')
+_env.close()
+pedidos, copiado = [], []
+class _R(io.BytesIO):
+    def __enter__(self): return self
+    def __exit__(self, *a): return False
+def _abrir(req, timeout=0):
+    pedidos.append(_json.loads(req.data))
+    return _R(_json.dumps({'ok': True, 'texto': '01020000000000004444\nAna Gil\n30000001\n0102 Venezuela\nTransfer'}).encode())
+LP = 'https://c2c.binance.com/es-LA/adv?code=1&monto=5000&pago=PagoMovil&mov=MOV-9&parte=3&seq=rec-MOV-9-3'
+ok = b.copiar_datos(LP, _env.name, _abrir, lambda cmd, **k: copiado.append((cmd, k.get('input'))))
+ver('copia los datos del pago 3 al portapapeles', ok and pedidos[-1] == {'datosCuenta': 'MOV-9#3', 'token': 'tok'} and
+    copiado[-1][0] == ['termux-clipboard-set'] and 'Ana Gil' in copiado[-1][1], (pedidos, copiado))
+ver('sin mov= (link a mano) no pide nada', b.copiar_datos(LP.replace('&mov=MOV-9', ''), _env.name, _abrir) is False)
+ver('si la planilla no responde, sigue sin copiar', b.copiar_datos(LP, _env.name, lambda *a, **k: (_ for _ in ()).throw(OSError('sin red'))) is False)
+os.unlink(_env.name)
+
 print('%d de %d bien' % (bien, n))
 sys.exit(0 if bien == n else 1)

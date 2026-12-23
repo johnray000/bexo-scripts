@@ -418,7 +418,7 @@ function armarDesdeNtfy_(id, parte) {
     }
     // al teléfono va con el id y el botón FIN, para los avisos finales del recorrido ("🔁 Rearmar" / "✅ FIN")
     if (!mandarAlTelefono_(link + (link.indexOf('?') === -1 ? '?' : '&') + 'mov=' + encodeURIComponent(id) +
-                           '&fin=' + encodeURIComponent(urlFin_(id)) + '&seq=' + sec)) {
+                           '&fin=' + encodeURIComponent(urlFin_(id)) + '&seq=' + sec + (parte ? '&parte=' + parte : ''))) {
       avisarNtfy_('No pude avisarle al teléfono', 'ntfy no aceptó el comando', { secuencia: sec, prioridad: 4, tags: ['warning'] });
       return 'ntfy falló';
     }
@@ -527,6 +527,34 @@ function pagarPmDesdeNtfy_(id, parte) {
     logError_('NTFY_PM', id + ' | ' + (e.message || e));
     avisarNtfy_('Error al armar el pago por Mercantil', String(e.message || e).slice(0, 200), { secuencia: sec, prioridad: 4, tags: ['warning'] });
     return 'error';
+  }
+}
+
+/**
+ * 23/12: doPost {datosCuenta: "MOV-…" o "MOV-…#2", token}: los datos de la cuenta destino en líneas (como COPIAR de la
+ * página), para que binance_orden.py los deje en el portapapeles al armar la orden. Por el Apps Script, nunca por ntfy.
+ */
+function datosCuentaWeb_(data) {
+  var salida = function (obj) {
+    return ContentService.createTextOutput(JSON.stringify(obj)).setMimeType(ContentService.MimeType.JSON);
+  };
+  var token = propsBot_().getProperty('ORDENES_TOKEN');
+  if (!token || data.token !== token) return salida({ error: 'no autorizado' });
+  try {
+    var pedido = String(data.datosCuenta).split('#'), id = pedido[0], parte = Number(pedido[1]) || 0;
+    var c = null;
+    if (parte) {
+      var pa = parteReparto_(id, parte);                      // 24_Reparto.gs
+      c = pa && pa.cuenta;
+    } else {
+      var f = filaPorId_(hojaMovimientos_(), id);
+      if (f) c = destinoDelCliente_(String(f.datos[C.NOMBRE - 1] || f.datos[C.TELEFONO - 1]), id).cuenta;
+    }
+    if (!c) return salida({ error: 'sin cuenta' });
+    return salida({ ok: true, texto: lineasCuenta_(c).join('\n') });
+  } catch (e) {
+    logError_('DATOS_CUENTA', e.message || e);
+    return salida({ error: String(e.message || e) });
   }
 }
 
