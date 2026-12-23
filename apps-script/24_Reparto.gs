@@ -258,8 +258,9 @@ function buscarReferencia_(ref, cliente, suyas, john) {
  * pre-orden: las de sus grupos (el grupo con su nombre, "pedro gil" para Bexo Pedro Gil, o el grupo donde
  * está una cuenta suya). Sin las que ya están en la Agenda del bot. Las últimas que agendaste primero.
  */
-function cuentasAgendaDelCliente_(cliente, suyas, john) {
+function cuentasAgendaDelCliente_(cliente, suyas, john, ocultas) {
   var yo = palabrasCliente_(cliente), mias = {}, grupos = {}, vistas = {}, r = [];
+  (ocultas || []).forEach(function (k) { vistas[k] = 1; });   // las que eliminaste en la página
   (suyas || []).forEach(function (c) { mias[c.numero] = 1; });
   (john || []).forEach(function (x) {
     if (!x.grupo) return;
@@ -272,6 +273,19 @@ function cuentasAgendaDelCliente_(cliente, suyas, john) {
     r.push(Object.assign({}, x.cuenta, { deAgendaJohn: x.grupo }));
   });
   return r;
+}
+
+/** Las cuentas de tu AGENDA que eliminaste en la página de este cliente (propiedad AGENDA_OCULTAS). */
+function ocultasAgenda_(cliente) {
+  try { return (JSON.parse(propsBot_().getProperty('AGENDA_OCULTAS') || '{}'))[cliente] || []; } catch (e) { return []; }
+}
+
+function ocultarAgenda_(cliente, clave) {
+  var todas = {};
+  try { todas = JSON.parse(propsBot_().getProperty('AGENDA_OCULTAS') || '{}'); } catch (e) { todas = {}; }
+  var l = todas[cliente] = todas[cliente] || [];
+  if (l.indexOf(clave) === -1) l.push(clave);
+  propsBot_().setProperty('AGENDA_OCULTAS', JSON.stringify(todas));
 }
 
 /** Cómo se dice la cuenta nombrada en un aviso: "su viejo Ramon", "su cuenta". */
