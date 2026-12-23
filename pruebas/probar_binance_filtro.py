@@ -282,5 +282,111 @@ ver('sin mov= (link a mano) no pide nada', b.copiar_datos(LP.replace('&mov=MOV-9
 ver('si la planilla no responde, sigue sin copiar', b.copiar_datos(LP, _env.name, lambda *a, **k: (_ for _ in ()).throw(OSError('sin red'))) is False)
 os.unlink(_env.name)
 
+# 23/12 17:09: "No encontré a TRADER_GOD_P2P, Tepagofast192, Chuty2212 en 15 pantallas". Ahora: antes de bajar se
+# pregunta a Binance dónde están; si ninguno está se frena sin bajar; la primera pantalla se lee quieta; si no los ve
+# y Binance dice que siguen, sube, refresca y busca una vez más.
+def _ad(adno, apodo, precio):
+    return {'adv': {'advNo': adno, 'price': str(precio), 'minSingleTransAmount': '1000',
+                    'dynamicMaxSingleTransAmount': '9000000', 'tradeMethods': [{'identifier': 'BancoDeVenezuela'}]},
+            'advertiser': {'nickName': apodo}}
+
+
+BV = {'id': 'BancoDeVenezuela', 'nombre': 'Banco de Venezuela'}
+LIBRO = [_ad(str(i), 'Otro%d' % i, 1090 - i * 0.1) for i in range(60)]
+LIBRO[3] = _ad('T', 'Tepagofast192', 1086.5)
+b._pagina_api = lambda monto, pago, filas=20, pagina=1, espera=15: LIBRO[(pagina - 1) * 20:pagina * 20]
+cand = lambda: [{'adNo': 'G', 'apodo': 'TRADER_GOD_P2P', 'precio': 1087.0, 'reserva': False},
+                {'adNo': 'T', 'apodo': 'Tepagofast192', 'precio': 1080.0, 'reserva': True},
+                {'adNo': 'C', 'apodo': 'Chuty2212', 'precio': 1085.0, 'reserva': True}]
+cs = cand()
+vivos = b.al_dia(cs, 112000.0, 'BancoDeVenezuela')
+ver('al_dia: solo sigue Tepagofast192, en el puesto 4 y con el precio de ahora',
+    [c['apodo'] for c in vivos] == ['Tepagofast192'] and vivos[0]['puesto'] == 4 and vivos[0]['precio'] == 1086.5
+    and cs[0]['puesto'] is None, [(c['apodo'], c.get('puesto'), c['precio']) for c in cs])
+b._pagina_api = lambda *a, **k: (_ for _ in ()).throw(OSError('sin red'))
+ver('al_dia: sin respuesta de Binance devuelve None (busca como antes)', b.al_dia(cand(), 112000.0, 'BV') is None)
+ver('al_dia: candidatos sin adNo (pruebas viejas) no pregunta', b.al_dia([{'apodo': 'x', 'precio': 1}], 1.0, 'BV') is None)
+
+
+class Lista:
+    """La lista de P2P: tarjetas (apodo, precio) de 456 px; se ven las que entran entre 240 y 2160."""
+    def __init__(self, tarjetas, vieja=None, lecturas_viejas=0):
+        self.t, self.vieja, self.viejas, self.y0 = tarjetas, vieja, lecturas_viejas, 0
+        self.lecturas, self.deslices, self.tocado, self.refrescos = 0, 0, None, 0
+
+    def nodos(self, *a, **k):
+        self.lecturas += 1
+        if self.viejas and self.lecturas <= self.viejas:
+            tarj = self.vieja
+        else:
+            tarj = self.t
+        ns = [N('Comprar', 150, 120, 'TextView', '', True, None), N('Vender', 350, 120, 'TextView', '', True, None),
+              N('Rápido', 220, 60, 'TextView', '', True, None)] if self.y0 == 0 else []
+        for i, (ap, pr) in enumerate(tarj):
+            y = 300 + i * 456 - self.y0
+            if 240 <= y and y + 330 < 2160:
+                ns += [N(ap, 175, y, 'TextView', '', False, None),
+                       N('{:,.3f}'.format(pr), 300, y + 150, 'TextView', '', False, None),
+                       N('Vender', 942, y + 330, 'TextView', '', True, None)]
+        return ns
+
+    def adb(self, *a, **k):
+        if a[:3] == ('shell', 'input', 'swipe'):
+            d = int(a[4]) - int(a[6])
+            if d < 0 and self.y0 == 0:
+                self.refrescos += 1
+            self.y0 = max(0, self.y0 + d)
+            self.deslices += d > 0
+        return ''
+
+    def tocar(self, que, x, y, en_orden_ok=False):
+        ns = self.nodos()
+        self.lecturas -= 1
+        ap = [n for n in ns if n.clase == 'TextView' and not n.clic and n.y < y and 0 < y - n.y < 400 and
+              not b.PRECIO.match(n.t)]
+        self.tocado = ap[-1].t if ap else '?'
+
+
+def recorrer(lista, cs, estado=None, libro=None):
+    b.adb, b.nodos, b.tocar = lista.adb, lista.nodos, lista.tocar
+    b.frenar = lambda motivo, nombre='', ns=None: (_ for _ in ()).throw(b.Frenado(motivo))
+    b.tamano_pantalla = lambda: (1080, 2400)
+    b.time.sleep = lambda s: None
+    b.EN_ORDEN, b.ELEGIDO = False, None
+    b._pagina_api = lambda monto, pago, filas=20, pagina=1, espera=15: (libro or LIBRO)[(pagina - 1) * 20:pagina * 20]
+    estado = {} if estado is None else estado
+    try:
+        return b.buscar_con_binance(cs, BV, 112000.0, estado, []), estado
+    except b.Frenado as e:
+        return 'frenado: %s' % e, estado
+
+
+app = [(a['advertiser']['nickName'], float(a['adv']['price'])) for a in LIBRO]
+L = Lista(app)
+r, _ = recorrer(L, cand())
+ver('ninguno el elegido, Tepagofast192 sí: lo toca enseguida', L.tocado == 'Tepagofast192' and L.deslices <= 1,
+    (r, L.tocado, L.deslices))
+L = Lista(app)
+r, _ = recorrer(L, cand()[:1] + cand()[2:])
+ver('ninguno sigue en Binance: frena sin bajar por la lista', 'ya no están' in r and L.deslices == 0, (r, L.deslices))
+# la app muestra un instante la lista vieja (otro filtro) y la cambia: no se desliza hasta que se quede quieta
+vieja = [('Viejo%d' % i, 1100 - i) for i in range(10)]
+L = Lista(app, vieja, lecturas_viejas=1)
+r, _ = recorrer(L, cand())
+ver('lista que se estaba cargando: espera y encuentra a Tepagofast192 arriba', L.tocado == 'Tepagofast192' and
+    L.deslices <= 1, (r, L.tocado, L.deslices, L.lecturas))
+# corta apenas pasa el precio: con Tepagofast192 en el puesto 40 a 1086,5, no baja hasta la pantalla 15
+libro40 = [_ad(str(i), 'Otro%d' % i, 1090 - i * 0.1) for i in range(60)]
+libro40[3] = _ad('T', 'Tepagofast192', 1089.7)
+app40 = [(a['advertiser']['nickName'], float(a['adv']['price'])) for a in libro40 if a['adv']['advNo'] != 'T']
+L = Lista(app40)
+r, est = recorrer(L, cand(), libro=libro40)
+ver('no aparece en la app pero Binance dice que sigue: sube, refresca y vuelve a buscar',
+    r == 'segunda pasada' and L.refrescos == 1 and L.y0 == 0 and L.deslices <= 7, (r, L.deslices, L.refrescos))
+r, _ = recorrer(L, cand(), est, libro=libro40)
+ver('segunda pasada sin verlo: frena (no da vueltas)', 'segunda pasada' in r, r)
+b.adb_bytes, b.time.sleep, b.adb = _bytes, _sleep, _adb
+b.tocar, b.nodos, b.frenar, b.tamano_pantalla = _tocar, _nodos, _frenar, _tam
+
 print('%d de %d bien' % (bien, n))
 sys.exit(0 if bien == n else 1)

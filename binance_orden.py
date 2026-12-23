@@ -862,24 +862,97 @@ def poner_monto(ns, monto, tipo):
 PRECIO = re.compile(r'^\d{1,3}(,\d{3})*\.\d{2,3}$')   # "1,058.000": el precio grande de cada tarjeta
 PANTALLAS_LISTA = 15
 TOLERANCIA_PRECIO = 0.003   # el precio del anuncio puede moverse un poco entre la API y la app
+# 23/12: con el precio recién pedido a Binance (al_dia, segundos antes de bajar) alcanza mucho menos margen. Con 0,3 %
+# (~3 Bs, unos 35 anuncios en VES) el 23/12 17:09 bajó 15 pantallas (~75 s) mucho después de pasar los precios.
+TOLERANCIA_AL_DIA = 0.0015
+PAGINAS_AL_DIA = 3          # 3 × 20 anuncios: lo que entra en ~15 pantallas de la lista
+# Cada pantalla de la lista: deslizar SUBIR de la pantalla, despacio (sin inercia: el 15/11 16:42 un gesto rápido se
+# salteó tarjetas). La lista visible va de ~10 % a ~90 % del alto y una tarjeta (apodo → Vender) ocupa ~14 %: con 58 %
+# cada tarjeta entra entera en alguna pantalla (antes 50 %: más pantallas para lo mismo).
+DESLIZAR = (.82, .24)
+ESPERA_LISTA = 0.6          # después de deslizar (antes 1,5 s): el gesto es lento y la lectura igual espera a que pare
 
 
 ELEGIDO = None   # el candidato cuyo Vender se tocó (el anuncio de la pre-orden o una reserva)
 AVISO_RESERVA = 0.01   # si la reserva tiene un precio más de 1 % peor que el elegido, se avisa con ⚠️
 
 
+class NoEsta(Exception):
+    """buscar_en_lista no encontró a ningún candidato (sin guardar la pantalla: decide llegar_a_la_orden)."""
+
+
+def al_dia(candidatos, monto, pago, paginas=PAGINAS_AL_DIA):
+    """23/12: justo antes de bajar por la lista, pregunta a Binance (la misma búsqueda que la lista de la app) dónde
+    está AHORA cada candidato. Pone en cada uno 'precio' (el de ahora) y 'puesto' (1 = arriba de todo), o 'puesto'
+    None si ya no aparece. Devuelve los que siguen en la lista; None si Binance no respondió (se sigue como antes)."""
+    if not all(c.get('adNo') for c in candidatos):
+        return None
+    ads = []
+    try:
+        for pagina in range(1, paginas + 1):
+            datos = _pagina_api(monto, pago, 20, pagina, espera=6)
+            ads += _filtrar(datos, monto, pago)
+            buscados = {c['adNo'] for c in candidatos} - {a['adNo'] for a in ads}
+            if len(datos) < 20 or not buscados:
+                break
+    except Exception as e:   # noqa: BLE001  sin respuesta: no se sabe, se busca como siempre
+        paso('no pude preguntar a Binance dónde están (%s): busco igual' % e)
+        return None
+    if not ads:
+        return None
+    piso_api = ads[-1]['precio']
+    vivos = []
+    for c in candidatos:
+        puesto = next((i + 1 for i, a in enumerate(ads) if a['adNo'] == c['adNo']), None)
+        if puesto:
+            c['precio'], c['puesto'] = ads[puesto - 1]['precio'], puesto
+            vivos.append(c)
+        elif c.get('precio') and c['precio'] < piso_api and len(ads) >= 20 * paginas:
+            c['puesto'] = 0            # más abajo de lo que se pidió: no se sabe, se lo sigue buscando
+            vivos.append(c)
+        else:
+            c['puesto'] = None
+    paso('Binance ahora: %s' % ' · '.join('%s %s' % (c['apodo'], 'puesto %d a %s' % (c['puesto'], c['precio'])
+                                                       if c['puesto'] else 'más abajo' if c['puesto'] == 0
+                                                       else 'YA NO ESTÁ') for c in candidatos))
+    return vivos
+
+
+def tarjetas(ns):
+    """(apodos, precios) de las tarjetas que se ven en la lista."""
+    precios = [numero(n.t) for n in ns if PRECIO.match(n.t)]
+    vendedores = [n for n in con(ns, 'Vender') if n.x > 700]   # los de las tarjetas (la pestaña está a la izquierda)
+    quienes = [n.t for n in ns if not n.rid and len(n.t) > 1 and n.clase == 'TextView' and n.t not in
+               ('Vender', 'Comprar') and any(0 < v.y - n.y < 520 for v in vendedores)]
+    return quienes, precios
+
+
+def lista_quieta():
+    """La primera pantalla de la lista, recién confirmado el filtro. 23/12: la app puede mostrar todavía la lista
+    anterior y cambiarla un instante después; si se desliza en ese momento, las primeras tarjetas de la lista nueva
+    no se miran nunca. Se lee hasta que dos lecturas seguidas muestren las mismas tarjetas (y alguna tarjeta)."""
+    ns = nodos()
+    for _ in range(3):
+        time.sleep(0.8)
+        otra = nodos()
+        if tarjetas(otra)[0] and tarjetas(otra) == tarjetas(ns):
+            return otra
+        paso('la lista se está cargando: espero')
+        ns = otra
+    return ns
+
+
 def buscar_en_lista(candidatos, tolerancia=TOLERANCIA_PRECIO):
     """candidatos: [{'apodo', 'precio', ...}] en orden de preferencia (el anuncio de la pre-orden primero, después las
-    reservas). Baja DESPACIO (sin inercia: el 15/11 16:42 un gesto rápido se salteó tarjetas), anota a quién vio en
-    cada pantalla y toca el Vender del mejor candidato que aparezca. Si aparece una reserva pero un preferido podría
-    estar más abajo (precio menor), sigue bajando. La lista va de mayor a menor precio: cuando ya pasó el precio de
-    todos los candidatos sin verlos, se frena."""
+    reservas). Baja DESPACIO (ver DESLIZAR), anota a quién vio en cada pantalla y toca el Vender del mejor candidato
+    que aparezca. Si aparece una reserva pero un preferido podría estar más abajo (precio menor), sigue bajando. La
+    lista va de mayor a menor precio: cuando ya pasó el precio de todos los candidatos sin verlos, NoEsta."""
     global EN_ORDEN, ELEGIDO
     ancho, alto = tamano_pantalla()
     piso = min([c['precio'] for c in candidatos if c.get('precio')] or [0])
     vista = None                       # una reserva vista mientras se esperaba a un preferido
     for i in range(PANTALLAS_LISTA):
-        ns = nodos()
+        ns = lista_quieta() if i == 0 else nodos()
         visibles = []
         for k, c in enumerate(candidatos):
             for fila in (n for n in ns if compacto(n.t) == compacto(c['apodo'])):
@@ -892,29 +965,79 @@ def buscar_en_lista(candidatos, tolerancia=TOLERANCIA_PRECIO):
             pendientes = [p['apodo'] for p in candidatos[:k]
                           if p.get('precio') and c.get('precio') and p['precio'] < c['precio'] * (1 - TOLERANCIA_PRECIO)]
             if not pendientes:
-                tocar('Vender de %s%s' % (c['apodo'], ' (reserva)' if k else ''), boton.x, boton.y)
+                tocar('Vender de %s%s' % (c['apodo'], ' (reserva)' if c.get('reserva') else ''), boton.x, boton.y)
                 EN_ORDEN, ELEGIDO = True, c
                 return c
             vista = vista or c['apodo']
             paso('veo a %s (reserva), pero %s puede estar más abajo: sigo' % (c['apodo'], ', '.join(pendientes)))
-        precios = [numero(n.t) for n in ns if PRECIO.match(n.t)]
-        vendedores = [n for n in con(ns, 'Vender') if n.x > 700]   # los de las tarjetas (la pestaña está a la izquierda)
-        quienes = [n.t for n in ns if not n.rid and len(n.t) > 1 and n.clase == 'TextView' and n.t not in
-                   ('Vender', 'Comprar') and any(0 < v.y - n.y < 520 for v in vendedores)]
+        quienes, precios = tarjetas(ns)
         paso('lista %d: %s · precios %s' % (i + 1, ', '.join(quienes) or '(nadie)',
                                             '%s a %s' % (fmt_monto(max(precios)), fmt_monto(min(precios)))
                                             if precios else '-'))
         if piso and precios and max(precios) < piso * (1 - tolerancia):
-            nombres = ', '.join(c['apodo'] for c in candidatos)
-            frenar('Pasé el precio de %s sin verlos: la lista ya va por %s. Los tomó otro o cambiaron%s' %
-                   (nombres, fmt_monto(max(precios)), ' (vi a %s más arriba: corré de nuevo)' % vista if vista else ''),
-                   'lista', ns)
-        # despacio (1,5 s) y la mitad de la pantalla: sin inercia, cada pantalla se superpone con la anterior
-        adb('shell', 'input', 'swipe', str(ancho // 2), str(int(alto * .80)), str(ancho // 2),
-            str(int(alto * .30)), '1500')
-        time.sleep(1.5)
-    frenar('No encontré a %s en %d pantallas de la lista' %
-           (', '.join(c['apodo'] for c in candidatos), PANTALLAS_LISTA), 'lista')
+            raise NoEsta('Pasé el precio de %s sin verlos: la lista ya va por %s%s' %
+                         (', '.join(c['apodo'] for c in candidatos), fmt_monto(max(precios)),
+                          ' (vi a %s más arriba)' % vista if vista else ''))
+        adb('shell', 'input', 'swipe', str(ancho // 2), str(int(alto * DESLIZAR[0])), str(ancho // 2),
+            str(int(alto * DESLIZAR[1])), '1500')
+        time.sleep(ESPERA_LISTA)
+    raise NoEsta('No encontré a %s en %d pantallas de la lista' %
+                 (', '.join(c['apodo'] for c in candidatos), PANTALLAS_LISTA))
+
+
+def refrescar_lista():
+    ancho, alto = tamano_pantalla()
+    paso('refresco la lista (arrastre hacia abajo)')
+    adb('shell', 'input', 'swipe', str(ancho // 2), str(int(alto * .30)), str(ancho // 2), str(int(alto * .75)), '800')
+    time.sleep(3)
+
+
+def subir_hasta_arriba():
+    """Sube la lista hasta ver las pestañas Comprar / Vender de arriba. True si llegó."""
+    ancho, alto = tamano_pantalla()
+    for _ in range(8):
+        if que_es(nodos()) == 'p2p':
+            return True
+        adb('shell', 'input', 'swipe', str(ancho // 2), str(int(alto * .30)), str(ancho // 2),
+            str(int(alto * .85)), '250')
+        time.sleep(1)
+    return False
+
+
+def nombres(cs):
+    return ', '.join(c['apodo'] for c in cs)
+
+
+def buscar_con_binance(candidatos, metodo, monto, estado, ns):
+    """Con los filtros puestos: pregunta a Binance dónde están los candidatos ahora (al_dia) y los busca en la lista.
+    - Si Binance dice que ninguno está: se frena YA (antes bajaba 15 pantallas para nada, 23/12 17:09).
+    - Si no los vio pero Binance dice que alguno sigue: sube, refresca y busca UNA vez más.
+    Devuelve lo hecho (para contar repeticiones); si tocó un Vender, ELEGIDO es ese candidato."""
+    pago = metodo['id']
+    vivos = al_dia(candidatos, monto, pago)
+    if vivos == []:
+        frenar('%s ya no %s en la lista de Binance (los tomó otro, se quedaron sin saldo o cambiaron el precio). '
+               'No bajé por la lista: pedí la pre-orden de nuevo' % (nombres(candidatos),
+                                                                    'está' if len(candidatos) == 1 else 'están'),
+               'lista', ns)
+    tolerancia = TOLERANCIA_AL_DIA if vivos else estado.get('tolerancia', TOLERANCIA_PRECIO)
+    try:
+        buscar_en_lista(vivos or candidatos, tolerancia)
+        return 'buscar a %s' % ELEGIDO['apodo']
+    except NoEsta as e:
+        motivo = str(e)
+    if estado.get('segunda pasada'):
+        frenar('%s (segunda pasada). Corré de nuevo con Rearmar' % motivo, 'lista')
+    otra = al_dia(candidatos, monto, pago)
+    if not otra:
+        frenar('%s%s' % (motivo, '. Binance dice que ya no están: pedí la pre-orden de nuevo' if otra == []
+                         else '. Corré de nuevo con Rearmar'), 'lista')
+    paso('%s, pero Binance dice que %s sigue: subo, refresco y busco una vez más' % (motivo, nombres(otra)))
+    estado['segunda pasada'] = True
+    if not subir_hasta_arriba():
+        frenar('%s y no pude volver arriba de la lista para buscar de nuevo' % motivo, 'lista')
+    refrescar_lista()
+    return 'segunda pasada'
 
 
 def llegar_a_la_orden(candidatos, metodo, monto):
@@ -968,17 +1091,13 @@ def llegar_a_la_orden(candidatos, metodo, monto):
             hecho = 'salir de una orden vieja'
         elif p == 'p2p' and estado.get('refrescar'):
             del estado['refrescar']
-            paso('refresco la lista (arrastre hacia abajo)')
-            adb('shell', 'input', 'swipe', str(ancho // 2), str(int(alto * .30)), str(ancho // 2),
-                str(int(alto * .75)), '800')
-            time.sleep(3)
-            estado['tolerancia'] = 0.02    # el precio cambió: más margen para cortar la búsqueda
+            refrescar_lista()
+            estado['tolerancia'] = 0.02    # el precio cambió: más margen para cortar la búsqueda (si Binance no dice)
             hecho = 'refrescar'
         elif p == 'p2p':
             hecho = en_p2p(ns, metodo, monto, estado)
             if hecho == 'listo':
-                buscar_en_lista(candidatos, estado.get('tolerancia', TOLERANCIA_PRECIO))
-                hecho = 'buscar a %s' % ELEGIDO['apodo']
+                hecho = buscar_con_binance(candidatos, metodo, monto, estado, ns)
         elif p == 'p2p bajada':
             paso('la lista está bajada: la subo hasta arriba')
             adb('shell', 'input', 'swipe', str(ancho // 2), str(int(alto * .30)), str(ancho // 2),
@@ -1110,10 +1229,14 @@ def armar_candidatos(ad, alts, monto, pago, confianza=()):
     confianza: los adNo de traders con órdenes con vos (de_confianza): esos no se descartan por su descripción."""
     candidatos, metodo, problemas = [], None, []
     principal = {'apodo': 'el anuncio %s' % ad, 'precio': None}
+    # 23/12: los tres a la vez (antes uno tras otro: ~1 s cada uno antes de abrir la app)
+    from concurrent.futures import ThreadPoolExecutor
+    with ThreadPoolExecutor(max_workers=4) as hilos:
+        pedidos = [hilos.submit(detalle_anuncio, adno) for adno in [ad] + alts]
     for i, adno in enumerate([ad] + alts):
         quien = 'anuncio' if i == 0 else 'reserva %d' % i
         try:
-            d = detalle_anuncio(adno)
+            d = pedidos[i].result()
         except Frenado as e:
             problemas.append('%s: %s' % (quien, e))
             continue
@@ -1225,14 +1348,21 @@ def recorrido(link):
 
 # ---------- Herramientas ----------
 
-def buscar_anuncios(monto, pago, filas=20):
+def buscar_anuncios(monto, pago, filas=20, pagina=1, espera=15):
     """Los anuncios donde vendés USDT por VES con ese método y monto, en el orden de Binance (como la pre-orden)."""
-    cuerpo = {'asset': 'USDT', 'fiat': 'VES', 'tradeType': 'SELL', 'page': 1, 'rows': filas,
+    return _filtrar(_pagina_api(monto, pago, filas, pagina, espera), monto, pago)
+
+
+def _pagina_api(monto, pago, filas=20, pagina=1, espera=15):
+    cuerpo = {'asset': 'USDT', 'fiat': 'VES', 'tradeType': 'SELL', 'page': pagina, 'rows': filas,
               'payTypes': [pago] if pago else [], 'transAmount': fmt_monto(monto)}
     req = urllib.request.Request(BUSCAR, data=json.dumps(cuerpo).encode(),
                                  headers={'Content-Type': 'application/json', 'User-Agent': 'Mozilla/5.0'})
-    with urllib.request.urlopen(req, timeout=15) as r:
-        datos = json.load(r).get('data') or []
+    with urllib.request.urlopen(req, timeout=espera) as r:
+        return json.load(r).get('data') or []
+
+
+def _filtrar(datos, monto, pago):
     ads = [{'adNo': a['adv']['advNo'], 'apodo': a['advertiser']['nickName'], 'precio': float(a['adv']['price']),
             'min': float(a['adv']['minSingleTransAmount']),
             'max': float(a['adv'].get('dynamicMaxSingleTransAmount') or a['adv'].get('maxSingleTransAmount') or 0),
