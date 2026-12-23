@@ -313,4 +313,31 @@ const desc = x => !x ? 'nada' : x.tipo === 'una' ? 'una ' + corta(x.cuenta) : x.
       ctx.montoDeLinea_('Es 7881 bss'), ctx.montoDeLinea_('Lo demás a este último')]) ===
       '[{"valor":100,"unidad":"ars"},{"valor":16000,"unidad":"ars"},{"valor":20,"unidad":"usd"},{"valor":7881,"unidad":"bs"},{"resto":true}]');
 }
+{ // 23/12: una transferencia para 4 personas, por nombre y con su monto ("para Ana Gil , 50 Rosa Mendez 50, …"),
+  // sin datos: cada una de tu AGENDA. Rosa tiene 3 cuentas (misma cédula): la última. Lucía está solo con su nombre,
+  // en el grupo del cliente ("pedro"). Carla, como Pago Móvil.
+  const CLI = 'Bexo Pedro Gil';
+  const R1 = '01340000000000001111', R2 = '01020000000000002222', R3 = '01050000000000003333', AG = '01020000000000004444', LU = '01050000000000005555';
+  const filasJohn = [['', AG + ' Ana Gil 30000001'], ['pedro', R1 + ' ROSA MENDEZ 30000002'], ['pedro', R2 + ' ROSA MENDEZ 30000002'],
+                     ['pedro', 'carla diaz 0102 04120000001 30000004'], ['pedro', R3 + ' rosa mendez 30000002'], ['pedro', LU + ' lucia 30000003'],
+                     ['otro', '01340000000000009999 Lucia Perez 30000009']];
+  const MSJ = 'Buen día Amigo por favor para Ana Gil , 50 Rosa Mendez 50, Lucia Gil 50, Carla Diaz 25';
+  const R = cargar([[-20, 'cl', MSJ, true]], [['MOV-1', -20, 175000]], CLI);
+  R.ctx.agendaJohn_ = () => R.ctx.cuentasAgendaJohn_(filasJohn);
+  ver('4 personas por nombre: 50 + 50 + 50 + 25 mil, cada una con su cuenta', desc(R.res()['MOV-1']) ===
+      '50000→0102…4444 + 50000→0105…3333 + 50000→0105…5555 + 25000→0102…0001', desc(R.res()['MOV-1']));
+  const { ctx } = R;
+  const nom = p => p.filter(x => x.k === 'R').map(x => x.ref.nombre.join(' ')).join(' | ');
+  ver('el saludo no entra en el primer nombre', nom(ctx.piezasDeMensaje_(MSJ)) === 'ana gil | rosa mendez | lucia gil | carla diaz',
+      nom(ctx.piezasDeMensaje_(MSJ)));
+  ver('también con el monto antes: "50 mil Ana Gil, 25 mil Carla Diaz"',
+      nom(ctx.piezasDeMensaje_('50 mil Ana Gil, 25 mil Carla Diaz')) === 'ana gil | carla diaz');
+  ver('un solo monto o mensajes con datos no son una lista', ctx.listaNombresMontos_('Hola voy a mandar 70 mil pesos para jhonnito') === null &&
+      ctx.listaNombresMontos_('Son 50 mil para Ana\n0102 04141112233 11222333') === null &&
+      ctx.listaNombresMontos_('Tendrás para enviar 40$ a 1000bs?') === null);
+  const R2b = cargar([[-20, 'cl', 'para Ana Gil 50, Marta Ruiz 25', true]], [['MOV-2', -20, 75000]], CLI);
+  R2b.ctx.agendaJohn_ = () => R2b.ctx.cuentasAgendaJohn_(filasJohn);
+  ver('si falta una persona en la Agenda, lo avisa (no reparte a medias)', R2b.res()['MOV-2'].tipo === 'error' &&
+      /Marta Ruiz/.test(R2b.res()['MOV-2'].error), desc(R2b.res()['MOV-2']));
+}
 console.log(bien + ' de ' + n + ' bien');

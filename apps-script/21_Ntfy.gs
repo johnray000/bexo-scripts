@@ -251,7 +251,7 @@ function avisarComprobanteNtfy_(n, tasa, prueba) {
     });
     acc.push({ action: 'http', label: '💬 Ok fino', url: urlIntake_('okfino', n.id), method: 'GET', clear: false });
     detalle = (detalle ? detalle + '\n' : '') + 'Dividido en ' + rep.partes.length + ':\n' +
-              rep.partes.map(lineaParte_).join('\n') + (rep.partes.length > 2 ? '\nLos pagos 3 en adelante, desde la página.' : '');
+              rep.partes.map(lineaParte_).join('\n') + (rep.partes.length > 2 ? '\nLos pagos 3 en adelante: al terminar cada uno, tocá ▶ en su aviso (o desde la página).' : '');
     return avisarNtfy_(titulo.replace(' → ', ' ÷ ' + rep.partes.length + ' → '), detalle,
                        { prioridad: 4, tags: [prueba ? 'test_tube' : 'moneybag'], acciones: acc, click: linkPreOrden_(n.id),
                          secuencia: sec });

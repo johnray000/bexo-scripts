@@ -128,10 +128,15 @@ def tapar(texto):
     return re.sub(r'\d{7,}', lambda m: '…' + m.group(0)[-4:], str(texto))
 
 
-def botones(mov='', fin='', reintentar=False):
-    """🔁 Reintentar (manda "mercantil <id>" otra vez al tema de comandos) y ✅ FIN (pasa el comprobante a CONTADO)."""
+def botones(mov='', fin='', reintentar=False, faltan=()):
+    """🔁 Reintentar (manda "mercantil <id>" otra vez al tema de comandos) y ✅ FIN (pasa el comprobante a CONTADO).
+    faltan: en un reparto, los pagos que quedan: "▶ Pago N" arranca el siguiente (23/12: la tarjeta muestra hasta 2)."""
     import bexo_ntfy
     t, b = bexo_ntfy.tema(), []
+    if faltan and mov and t:
+        sig = '%s#%d' % (mov.split('#')[0], faltan[0])
+        b.append({'action': 'http', 'label': '▶ Pago %d' % faltan[0], 'url': '%s/%s-cmd' % (bexo_ntfy.NTFY_URL, t),
+                  'method': 'POST', 'body': 'mercantil ' + sig, 'clear': True})
     if reintentar and mov and t:
         b.append({'action': 'http', 'label': '🔁 Reintentar', 'url': '%s/%s-cmd' % (bexo_ntfy.NTFY_URL, t),
                   'method': 'POST', 'body': 'mercantil ' + mov, 'clear': True})
@@ -608,9 +613,9 @@ def pagar(telefono, cedula, banco, monto, tel=None, mov='', fin='', partes=0):
     # en un reparto, FIN recién cuando están todos: si no, pasaría a CONTADO con un pago pendiente
     T.avisar('Mercantil: pago hecho ✅' + cual,
              'Bs %s a %s · ref %s · desde %s%s' % (fmt(monto), tapar(telefono), ref, cuenta,
-                                                   '\nFalta el pago %s: tocalo en la tarjeta.' % ', '.join(map(str, faltan))
+                                                   '\nFalta el pago %s: tocá ▶ Pago %d.' % (', '.join(map(str, faltan)), faltan[0])
                                                    if faltan else ''),
-             4, botones(mov, '' if faltan else fin))
+             4, botones(mov, '' if faltan else fin, faltan=faltan))
     return 'ok ' + ref
 
 
