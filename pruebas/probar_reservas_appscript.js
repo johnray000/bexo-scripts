@@ -20,9 +20,10 @@ const ad = (n, apodo, precio) => ({ adNo: n, apodo, precio, min: 1000, max: 1000
 let lista;
 ctx.leerAnunciosP2P_ = () => lista.map(a => Object.assign({}, a));
 const frases = ctx.leerFrasesAlerta_ ? { bloquear: [], permitir: [] } : null;
-function caso(nombre, ads, traders, esperado, esperadoAlt) {
+function caso(nombre, ads, traders, esperado, esperadoAlt, noUsar) {
   lista = ads; leidas = []; delete props.P2P_MEMORIA;
-  const r = ctx.elegirAnuncioVes_(5000, traders, { bloquear: [], permitir: [] }, [], null, ['PagoMovil']);
+  const r = ctx.elegirAnuncioVes_(5000, traders, { bloquear: [], permitir: [], noUsar: noUsar || [] }, [], null, ['PagoMovil']);
+  r.noUsar = noUsar || [];
   const alt = (r.alternativas || []).map(x => x.apodo);
   const ok = (r.anuncio && r.anuncio.apodo) === esperado && JSON.stringify(alt) === JSON.stringify(esperadoAlt);
   console.log((ok ? 'BIEN ' : 'MAL  ') + nombre + ' → ' + (r.anuncio && r.anuncio.apodo) + ' + reservas ' +
@@ -42,5 +43,10 @@ n++; bien += caso('conocido', [ad('A1', 'uno', 1070), ad('A3', 'tres', 1068), ad
 // 4: solo uno pasa: sin reservas
 n++; bien += caso('sin reservas', [ad('A3', 'tres', 1070), ad('A2', 'dos', 1069), ad('A5', 'cinco', 1068)], {},
   'tres', []);
+// 5: 24/12 "NO USAR" (hoja Filtro): alex_p2p_2007 no aceptó terceros; no se elige ni de reserva, aunque sea conocido
+n++; bien += caso('no usar', [ad('A1', 'alex_p2p_2007', 1071), ad('A3', 'tres', 1068), ad('A6', 'seis', 1067),
+  ad('A8', 'ocho', 1066)], { alex_p2p_2007: 3 }, 'tres', ['seis', 'ocho'], ['Alex_P2P_2007']);
+const lk = ctx.linkAlternativas_({ anuncio: { adNo: 'A3' }, alternativas: [], noUsar: ['alex_p2p_2007'] });
+n++; if (lk === '&no=alex_p2p_2007') bien++; console.log((lk === '&no=alex_p2p_2007' ? 'BIEN ' : 'MAL  ') + 'link con no= · ' + lk);
 console.log(bien + ' de ' + n + ' casos bien');
 process.exit(bien === n ? 0 : 1);

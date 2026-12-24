@@ -399,6 +399,14 @@ ver('no ve a ninguno: sube, refresca y vuelve a elegir',
     r == 'segunda pasada' and L.refrescos == 1 and L.y0 == 0 and L.deslices <= 7, (r, L.deslices, L.refrescos))
 r, _ = recorrer(L, cand(), est, libro=libro40)
 ver('segunda pasada sin verlo: frena (no da vueltas)', 'dos veces' in r, r)
+# 24/12: alex_p2p_2007 no aceptó terceros: con &no= en el link no se elige nunca (ni de reserva ni en el momento)
+ver('no=: lee los apodos del link', b.no_usar(LP + '&no=alex_p2p_2007,Otro%20Uno') == {b.compacto('alex_p2p_2007'),
+                                                                                       b.compacto('Otro Uno')})
+b.NO_USAR.update({b.compacto('Otro1'), b.compacto('Tepagofast192')})
+L = Lista(app)
+r, _ = recorrer(L, cand()[:1] + cand()[2:])
+ver('NO USAR: saltea a Otro1 y Tepagofast192 y toma el siguiente que sirve', L.tocado == 'Otro2', (r, L.tocado))
+b.NO_USAR.clear()
 b.adb_bytes, b.time.sleep, b.adb = _bytes, _sleep, _adb
 b.tocar, b.nodos, b.frenar, b.tamano_pantalla = _tocar, _nodos, _frenar, _tam
 

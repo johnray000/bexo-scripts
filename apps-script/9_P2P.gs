@@ -424,12 +424,16 @@ function fraseEn_(pal, frase) {
 function leerFrasesAlerta_() {
   var ss = SpreadsheetApp.getActiveSpreadsheet();
   var sh = hojaFiltro_();
-  var r = { bloquear: [], permitir: [] };
+  var r = { bloquear: [], permitir: [], noUsar: [] };
   if (sh.getLastRow() < 2) return r;
   sh.getRange(2, 1, sh.getLastRow() - 1, 4).getValues().forEach(function (f) {
     var frase = String(f[0] || '').trim();
     if (!frase) return;
-    (String(f[3]).trim().toUpperCase() === 'PERMITIR' ? r.permitir : r.bloquear).push(frase);
+    var tipo = normalizar_(f[3]);
+    // 24/12 (john): Tipo "NO USAR" = la columna A es el APODO de un trader que nunca se elige (ni la pre-orden ni el
+    // teléfono), por ejemplo uno que no aceptó pago de terceros aunque su anuncio no lo diga.
+    if (tipo === 'no usar') r.noUsar.push(frase);
+    else (tipo === 'permitir' ? r.permitir : r.bloquear).push(frase);
   });
   return r;
 }
@@ -526,7 +530,7 @@ function elegirAnuncioVes_(montoVes, traders, frases, saltados, forzar, metodos)
 function elegirAnuncioVesMetodo_(montoVes, metodo, traders, frases, saltados, forzar, soloForzar) {
   var descartados = [];
   var ads = anunciosValidos_(leerAnunciosP2P_('VES', 'SELL', metodo, Math.round(montoVes)), [metodo.toLowerCase()], true)
-    .filter(function (a) { return saltados.indexOf(a.apodo) === -1; });
+    .filter(function (a) { return saltados.indexOf(a.apodo) === -1 && (a.apodo === forzar || !esNoUsar_(a.apodo, frases)); });
   if (!ads.length) return { anuncio: null, descartados: descartados };
   if (forzar) {   // elegiste vos este trader desde la página ("Este sirve")
     var f = ads.filter(function (a) { return a.apodo === forzar; })[0];
@@ -631,13 +635,22 @@ function conAlternativas_(r, ads, traders, frases) {
   return r;
 }
 
+/** true si el apodo está en la hoja Filtro con Tipo "NO USAR" (sin mayúsculas ni acentos). */
+function esNoUsar_(apodo, frases) {
+  var a = normalizar_(apodo);
+  return ((frases && frases.noUsar) || []).some(function (x) { return normalizar_(x) === a; });
+}
+
 /** Lo que va al final del link para el teléfono: "&alt=adNo,adNo" ('' si no hay reservas). */
 function linkAlternativas_(r) {
   var alt = (r.alternativas || []).length ? '&alt=' + r.alternativas.map(function (x) { return x.adNo; }).join(',') : '';
   // 21/12: los de confianza (órdenes con vos) van en conf=: el teléfono no los frena por su descripción
   var conf = [r.anuncio].concat(r.alternativas || []).filter(function (x) { return x && x.confianza; })
              .map(function (x) { return x.adNo; });
-  return alt + (conf.length ? '&conf=' + conf.join(',') : '');
+  // 24/12: el teléfono también elige en el momento (binance_orden.py, frescos): no=apodos que no tiene que tomar
+  // (los "NO USAR" de la hoja Filtro y los que salteaste en esta orden)
+  var no = (r.noUsar || []).map(function (x) { return encodeURIComponent(x); });
+  return alt + (conf.length ? '&conf=' + conf.join(',') : '') + (no.length ? '&no=' + no.join(',') : '');
 }
 
 /** "⭐ De confianza: 12 órdenes con vos" (+ lo que dice su anuncio si tiene una frase de alerta). '' si es nuevo. */
@@ -709,8 +722,10 @@ function prepararOrdenP2P_(montoArs, nombre, saltados, forzar, metodos, tasaFija
   saltados = saltados || [];
   var tasa = tasaFija || tasaNetaActual_();   // tasaFija: la del comprobante (tasaComprobante_)
   var montoVes = bsAEnviar_(montoArs, tasa);
-  var r = elegirAnuncioVes_(montoVes, leerTradersVes_(), leerFrasesAlerta_(), saltados, forzar, metodos);
+  var frases = leerFrasesAlerta_();
+  var r = elegirAnuncioVes_(montoVes, leerTradersVes_(), frases, saltados, forzar, metodos);
   var a = r.anuncio;
+  r.noUsar = saltados.concat(frases.noUsar);
   propsBot_().setProperty('P2P_DESCARTADOS', JSON.stringify(r.descartados).slice(0, 8500));
   propsBot_().setProperty('P2P_ULTIMA', JSON.stringify({
     montoArs: montoArs, nombre: nombre || '', saltados: saltados, metodos: metodos || null, apodo: a ? a.apodo : '',
