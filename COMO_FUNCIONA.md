@@ -5,6 +5,10 @@ está en `BINANCE_ORDEN.md`; esto es lo que hay que saber para usarlo.
 
 ## 0. Últimos cambios (lo más nuevo arriba)
 
+- **23/12/2026 · Responder audios:** si el audio que transcribís con ✍️ es de un cliente, la misma notificación trae
+  la respuesta armada (cotización, alias, disponibilidad) y **📤 Enviar**, como un mensaje escrito. Un audio ya no
+  cuenta como comprobante en el intake (sección 6c).
+
 - **10/12/2026 · Estado_Bot (PR 141):** lo que el bot recuerda (hasta dónde subió cada exchange y cuenta UY, estados
   de WhatsApp, memoria del intake, cuenta elegida en una pre-orden) está en la hoja oculta **Estado_Bot**. En
   Propiedades del script quedan solo claves y configuración. Clave nueva sin el editor: `cargarClaveDesdeHoja` (0_Config.gs).
@@ -233,7 +237,12 @@ dice, quién la mandó (Ordenante, Cédula, Banco y Cuenta origen). A mano: `pyt
 - Para pasarlo a texto: desde tu WhatsApp le reaccionás al audio con ✍️ (o 📝). A los ~10 s llega a ntfy
   "🎙️ Nombre · 1:42" con un resumen (si es largo, con 👉 lo que tenés que hacer) y el texto completo, más
   **🎧 Escuchar**. El texto queda en la hoja Audios (`LISTO`). Las otras reacciones no hacen nada.
-- Transcribe Whisper en Groq (propiedad `GROQ_KEY`); resume DeepSeek. Código: `25_NotasDeVoz.gs`.
+- Si es cliente del Directorio, el texto pasa por el mismo armado de respuesta que un mensaje escrito: la
+  notificación suma "— Respuesta —" con la cuenta (🧮) y lo que le mandarías (→), y el botón **📤 Enviar**.
+  Nada sale sin tu toque. Queda en la hoja Intake con 🎙️ adelante. De alguien que no es cliente, solo el texto.
+- Un audio no cuenta como foto: en el Buffer queda como `[audio]` y el intake no sugiere "Ok fino…" por él.
+- Transcribe Whisper en Groq (propiedad `GROQ_KEY`); resume DeepSeek. Código: `25_NotasDeVoz.gs` y
+  `respuestaAudioIntake_` (23_IntakeVivo.gs).
 - WAHA tiene que mandar las reacciones: `ssh <vps> python3 - aplicar < ~/bexo-scripts/vps/webhook_reacciones.py`.
 - Los audios que nunca pediste se borran de Drive a los 30 días (la fila queda como `BORRADO`).
 - Probar sin WhatsApp: `probarUltimoAudio` (25_NotasDeVoz.gs) transcribe el último audio guardado.

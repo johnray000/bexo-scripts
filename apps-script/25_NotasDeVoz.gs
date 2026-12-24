@@ -7,6 +7,9 @@
 //    PEDIDO y se agenda procesarAudiosPedidos para dentro de unos segundos.
 // 3. procesarAudiosPedidos: Whisper (Groq) lo pasa a texto, DeepSeek arma un resumen corto y llega a ntfy.
 //    El texto completo queda en la hoja Audios.
+// 4. Si es cliente del Directorio, el texto pasa por el mismo armado de respuesta que un mensaje escrito
+//    (respuestaAudioIntake_, 23_IntakeVivo.gs): la misma notificación trae la respuesta y "📤 Enviar".
+//    Nada sale sin tu toque. Queda en la hoja Intake con 🎙️ adelante.
 //
 // Hace falta: la propiedad GROQ_KEY (console.groq.com → API Keys) y que WAHA mande el evento
 // message.reaction (vps/webhook_reacciones.py). Para probar sin WhatsApp: probarUltimoAudio().
@@ -149,13 +152,20 @@ function procesarFilaAudio_(sh, fila, v) {
   }
   var resumen = resumirAudio_(texto, nombre) || '';
   sh.getRange(fila, AU_ESTADO, 1, 3).setValues([['LISTO', resumen, texto]]);
+  // Si es cliente, el texto pasa por el mismo armado de respuesta que un mensaje escrito (23_IntakeVivo.gs)
+  var resp = null;
+  try { resp = respuestaAudioIntake_(v[AU_TEL - 1], nombre, texto); } catch (e) { logError_('AUDIO_RESPUESTA', e.message || e); }
   var seg = Number(v[AU_SEG - 1]) || 0;
   var dur = seg ? ' · ' + Math.floor(seg / 60) + ':' + ('0' + (seg % 60)).slice(-2) : '';
   var cuerpo = (resumen ? resumen + '\n\n— Completo —\n' : '') + texto;
-  avisarNtfy_('🎙️ ' + nombre + dur, cuerpo.slice(0, 3500), {
-    tags: ['memo'],
-    acciones: [{ action: 'view', label: '🎧 Escuchar', url: 'https://drive.google.com/file/d/' + v[AU_DRIVE - 1] + '/view' }]
-  });
+  var acciones = [{ action: 'view', label: '🎧 Escuchar', url: 'https://drive.google.com/file/d/' + v[AU_DRIVE - 1] + '/view' }];
+  if (resp) {
+    var r = resp.r, extra = (r.explica ? '\n🧮 ' + r.explica : '') + (r.manual && r.motivo ? '\n⚠️ ' + r.motivo : '') +
+                            (r.mensajes.length ? '\n→ ' + r.mensajes.join('\n→ ') : '');
+    if (extra) cuerpo = cuerpo.slice(0, 3000) + '\n\n— Respuesta —' + extra;
+    if (resp.id) acciones.unshift({ action: 'http', label: '📤 Enviar', url: urlIntake_('enviar', resp.id), method: 'GET', clear: true });
+  }
+  avisarNtfy_('🎙️ ' + nombre + dur, cuerpo.slice(0, 3800), { tags: ['memo'], acciones: acciones });
 }
 
 /** Whisper en Groq. Devuelve el texto o null. */

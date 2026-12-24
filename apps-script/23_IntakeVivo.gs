@@ -195,18 +195,39 @@ function intakePorMensaje() {
   try { asegurarResumenSemanalIntake_(); } catch (e) { logError_('INTAKE_SEMANAL', e.message || e); }
 }
 
-/** Una tanda del cliente que se cerró (la llama intakePorMensaje). */
-function registrarTandaIntake_(tel, nombre, texto, media, esCliente, fecha) {
-  var modo = modoIntake_();
-  if (modo === 'apagado' || !esCliente) return null;
-  var ahora = Date.now(), est = estadoChat_(tel), H = 3600e3;
-  var hora = Number(Utilities.formatDate(new Date(), 'GMT-3', 'H'));
-  var ctx = {
-    tasas: tasasIntake_(), hora: hora,
+/** Lo que el armado de respuesta necesita saber del chat: tasas, hora, si ya saludaste, si hay operación en curso. */
+function ctxIntake_(est) {
+  var ahora = Date.now(), H = 3600e3;
+  return {
+    tasas: tasasIntake_(), hora: Number(Utilities.formatDate(new Date(), 'GMT-3', 'H')),
     yaSaludo: ahora - (est.ultSaludo || 0) < 6 * H || ahora - (est.ultJohn || 0) < 2 * H,
     enProceso: ahora - (est.enProceso || 0) < 12 * H,
     fotoPendiente: ahora - (est.foto || 0) < 3 * H
   };
+}
+
+/**
+ * Audio transcripto (25_NotasDeVoz.gs, cuando le reaccionás con ✍️): el texto pasa por el mismo armado de respuesta
+ * que un mensaje escrito. Queda en la hoja Intake como "cliente" con 🎙️ adelante. Como el ✍️ lo pediste vos, no se
+ * frena por "ya contestaste" ni por audio viejo. Devuelve {r, id}: id es para el botón "📤 Enviar" (null si no hay
+ * nada para mandar o INTAKE_MODO no es 'borrador'), o null si no es cliente o el intake está apagado.
+ */
+function respuestaAudioIntake_(tel, nombre, texto) {
+  var modo = modoIntake_();
+  tel = String(tel || '').replace(/\D/g, '');
+  if (modo === 'apagado' || !tel || !clienteDelDirectorio_(tel)) return null;
+  var r = respuestaIntake_(texto, false, ctxIntake_(estadoChat_(tel)));
+  hojaIntake_().appendRow([new Date(), tel, nombre, 'cliente', '🎙️ ' + texto, false, r.intenciones.join(' '),
+                           r.mensajes.join(' | '), r.tipos.join(' '), r.manual ? (r.motivo || 'sí') : '', r.explica || '']);
+  var id = modo === 'borrador' && r.mensajes.length ? guardarSugerenciaIntake_(tel, nombre, r) : null;
+  return { r: r, id: id };
+}
+
+/** Una tanda del cliente que se cerró (la llama intakePorMensaje). */
+function registrarTandaIntake_(tel, nombre, texto, media, esCliente, fecha) {
+  var modo = modoIntake_();
+  if (modo === 'apagado' || !esCliente) return null;
+  var ahora = Date.now(), est = estadoChat_(tel), ctx = ctxIntake_(est);
   var r = respuestaIntake_(texto, media, ctx);
   if (media && !ctx.enProceso) { est.foto = ahora; guardarEstadoChat_(tel, est); }
   hojaIntake_().appendRow([fecha || new Date(), tel, nombre, 'cliente', texto, !!media, r.intenciones.join(' '),
@@ -236,10 +257,16 @@ function urlIntake_(accion, id) {
   return base + '?intake=' + accion + '&id=' + encodeURIComponent(id) + '&k=' + claveNext_();
 }
 
-function avisarBorradorIntake_(tel, nombre, texto, r) {
+/** Guarda lo sugerido para el botón "📤 Enviar" (6 h, un solo uso). Devuelve el id. */
+function guardarSugerenciaIntake_(tel, nombre, r) {
   var id = 'IK' + Date.now().toString(36) + Math.floor(Math.random() * 1e4).toString(36);
   CacheService.getScriptCache().put('iksug_' + id, JSON.stringify({ tel: tel, nombre: nombre, mensajes: r.mensajes, tipos: r.tipos }),
                                     INTAKE_SUGERENCIA_SEG);
+  return id;
+}
+
+function avisarBorradorIntake_(tel, nombre, texto, r) {
+  var id = guardarSugerenciaIntake_(tel, nombre, r);
   // la cuenta que hizo ("40 $ × 1.000 (tasa del cliente) = 40.000 Bs → 69.000 pesos") va a la vista, no al cliente
   var cuerpo = textoCortoIntake_(texto) + (r.explica ? '\n🧮 ' + r.explica : '') +
                (r.manual && r.motivo ? '\n⚠️ ' + r.motivo : '') +

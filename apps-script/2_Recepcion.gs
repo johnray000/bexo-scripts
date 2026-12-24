@@ -83,8 +83,11 @@ function doPost(e) {
     }
 
   
-    const message  = payload.body || '[Mensaje sin texto]';
-    const hasMedia = payload.hasMedia === true;
+    // Un audio no es un comprobante: no cuenta como foto en el Buffer ni en el intake (23/12: el audio de Dayana
+    // salió como comprobante y el borrador decía "Ok fino te aviso apenas tenga el capturé").
+    const esNotaVoz = payload.hasMedia === true && esAudio_(payload);   // 25_NotasDeVoz.gs
+    const message  = payload.body || (esNotaVoz ? '[audio]' : '[Mensaje sin texto]');
+    const hasMedia = payload.hasMedia === true && !esNotaVoz;
     let   isClient = false;
 
     // Bajamos la imagen YA, antes de que WAHA la borre
@@ -116,7 +119,7 @@ function doPost(e) {
     }
 
     // Audios de cualquiera: se guardan callados, se transcriben solo si les reaccionás con ✍️ (25_NotasDeVoz.gs)
-    if (hasMedia && esAudio_(payload)) guardarAudio_(payload, phone, name);
+    if (esNotaVoz) guardarAudio_(payload, phone, name);
 
     // Solo clientes del Directorio. Si no lo es, la imagen se va a la papelera.
     if (driveId && isClient) { encolarMovimiento_(phone, name, driveId); agendarLecturaRapida_(); }
