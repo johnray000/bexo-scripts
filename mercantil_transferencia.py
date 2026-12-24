@@ -11,7 +11,7 @@ Normalmente lo dispara el botón "🏦 Transf Mercantil" de la tarjeta (telefono
 Reglas (john, 15/12):
   - Para transferir solo sirve la cuenta que termina en 1238 (para Tpago cualquiera de las dos).
   - Si la *1238 no alcanza, primero pasa lo que falta desde la otra cuenta ("entre cuentas propias", con tu huella)
-    y después hace la transferencia.
+    y después hace la transferencia. Las de mercantil_pago.CUENTAS_BLOQUEADAS no se usan (24/12: la *0698).
   - Tres tipos: entre cuentas propias, terceros Mercantil (cuenta 0105…: cuenta + cédula) y otros bancos
     (cualquier otra cuenta: cuenta + cédula + nombre). El tipo sale solo del número de cuenta.
 
@@ -97,10 +97,10 @@ def planear(saldos, monto):
     tiene = saldos[CUENTA_TRANSFERIR]
     if tiene >= monto:
         return 0, None
-    otras = {k: v for k, v in saldos.items() if k != CUENTA_TRANSFERIR}
+    otras = {k: v for k, v in mp.usables(saldos).items() if k != CUENTA_TRANSFERIR}
     if not otras:
-        raise Frenado('La %s tiene Bs %s y hacen falta Bs %s, y no hay otra cuenta para recargarla'
-                      % (CUENTA_TRANSFERIR, fmt(tiene), fmt(monto)))
+        raise Frenado('La %s tiene Bs %s y hacen falta Bs %s, y no hay otra cuenta para recargarla%s'
+                      % (CUENTA_TRANSFERIR, fmt(tiene), fmt(monto), mp.nota_bloqueadas(saldos)))
     desde = max(otras, key=lambda k: otras[k])
     recarga = redondear_recarga(monto - tiene)
     if otras[desde] < recarga:
@@ -497,10 +497,10 @@ def transferir(cuenta='', cedula='', nombre='', monto=0, tel=None, mov='', fin='
     ns = mp.entrar()
     saldos, ns = mp.leer_saldos(ns)
     if propias:                                  # a mano: pasar Bs de la otra cuenta a la *1238
-        otras = {k: v for k, v in saldos.items() if k != CUENTA_TRANSFERIR}
+        otras = {k: v for k, v in mp.usables(saldos).items() if k != CUENTA_TRANSFERIR}
         if CUENTA_TRANSFERIR not in saldos or not otras:
-            raise Frenado('Para pasar entre tus cuentas necesito ver la %s y otra (vi: %s)'
-                          % (CUENTA_TRANSFERIR, ', '.join(saldos)))
+            raise Frenado('Para pasar entre tus cuentas necesito ver la %s y otra (vi: %s)%s'
+                          % (CUENTA_TRANSFERIR, ', '.join(saldos), mp.nota_bloqueadas(saldos)))
         desde = max(otras, key=lambda k: otras[k])
         if otras[desde] < monto:
             raise Frenado('La %s tiene Bs %s: no alcanza para Bs %s' % (desde, fmt(otras[desde]), fmt(monto)))
