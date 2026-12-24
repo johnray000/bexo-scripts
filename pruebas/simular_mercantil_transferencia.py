@@ -256,6 +256,8 @@ class Fake:
 
 mp.ESPERA_HUELLA_S = mp.ESPERA_LISTO_S = mp.ESPERA_PASO_S = mp.ESPERA_ABRIR_S = 2
 mp.PAGADOS = tempfile.mktemp()
+BLOQUEADAS = mp.CUENTAS_BLOQUEADAS
+mp.CUENTAS_BLOQUEADAS = ()   # los casos de recarga prueban el mecanismo con las dos cuentas; abajo, con la *0698 bloqueada
 bien = n = 0
 
 
@@ -362,6 +364,30 @@ extra('el nombre alcanza con las dos primeras palabras', mt.nombre_alcanza('Ana 
       and not mt.nombre_alcanza('Ana Perez', 'Ana María Pérez'))
 f = caso('a ntfy no van la cuenta ni la cédula completas', 'ok')
 extra('avisos tapados', not any(CED in a or CTA_MERC in a for a in f.avisos), f.avisos[-1])
+
+# --- 24/12: la *0698 bloqueada (tiene saldo pero no se puede mover): todo desde la *1238, sin recargas ---
+mp.CUENTAS_BLOQUEADAS = BLOQUEADAS
+extra('la *0698 está bloqueada en mercantil_pago', '*0698' in mp.CUENTAS_BLOQUEADAS)
+extra('la *1238 alcanza: igual que siempre', mt.planear({'*1238': 20000.0, '*0698': 90000.0}, 15000) == (0, None))
+try:
+    mt.planear({'*1238': 2000.0, '*0698': 90000.0}, 10000)
+    r = 'no se frenó'
+except mp.Frenado as e:
+    r = str(e)
+extra('la *1238 no alcanza: se frena, no recarga desde la bloqueada', 'no hay otra cuenta' in r and 'bloqueada' in r, r)
+caso('transferencia con la *1238 corta: se frena sin tocar nada', 'bloqueada', saldos={'*1238': 2000.0, '*0698': 90000.0},
+     revisar=lambda f: not f.hechas and f.toco_aceptar == 0)
+caso('transferencia con la *1238 que alcanza: sale de la *1238', 'ok 0062000555444', saldos={'*1238': 20000.0, '*0698': 90000.0},
+     revisar=lambda f: f.hechas == [('mercantil', 10000.0, '*1238', CTA_MERC)])
+caso('a mano "--propias": no pasa nada desde la bloqueada', 'bloqueada', propias=True, saldos={'*1238': 2000.0, '*0698': 90000.0},
+     revisar=lambda f: not f.hechas)
+extra('Tpago: elige la *1238 aunque la *0698 tenga más', mp.elegir_cuenta({'*1238': 20000.0, '*0698': 90000.0}, 5000) == '*1238')
+try:
+    mp.elegir_cuenta({'*1238': 2000.0, '*0698': 90000.0}, 5000)
+    r = 'no se frenó'
+except mp.Frenado as e:
+    r = str(e)
+extra('Tpago: si la *1238 no alcanza, se frena y dice que la *0698 está bloqueada', 'Ninguna cuenta alcanza' in r and 'bloqueada' in r, r)
 
 print('%d de %d casos bien' % (bien, n))
 sys.exit(0 if bien == n else 1)

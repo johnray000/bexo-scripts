@@ -9,7 +9,7 @@ Normalmente no se corre a mano: lo dispara el botón "📲 Mercantil" de la tarj
 Qué hace (pantallas grabadas el 27/11, grabaciones mercantil y mercantil2):
   1. Abre Mercantil, toca "Identificación biométrica" y espera tu huella (no la reemplaza).
   2. Abre "Cuentas" en el Resumen financiero y lee el saldo de cada Cuenta Corriente.
-  3. Elige la cuenta con más saldo; si ninguna alcanza para el monto, se frena y avisa.
+  3. Elige la cuenta con más saldo (sin las de CUENTAS_BLOQUEADAS); si ninguna alcanza, se frena y avisa.
   4. Tpago → Enviar Tpago: monto, teléfono, cédula, banco destino y la cuenta elegida. Cada campo se relee:
      si no quedó como debe, se frena.
   5. Toca el botón para seguir y revisa "Verifica tu operación" (monto, teléfono, cédula, banco, cuenta).
@@ -27,6 +27,9 @@ import unicodedata
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 PAQUETE = 'com.mercantilbanco.mercantilmovil'
+# 24/12 (john): la *0698 está bloqueada (tiene saldo pero no se puede mover). No se usa para nada: ni Tpago, ni
+# transferencias, ni para recargar la *1238. Para volver a usarla: CUENTAS_BLOQUEADAS = ()
+CUENTAS_BLOQUEADAS = ('*0698',)
 ESPERA_HUELLA_S = 120
 ESPERA_PASO_S = 45      # 01/12: entre pantallas Mercantil a veces tarda (ruedita) y avanza a los segundos
 ESPERA_ABRIR_S = 40     # si en este tiempo no aparece el login, se cierra y se abre de nuevo
@@ -338,11 +341,24 @@ def leer_saldos(ns):
     return saldos, ns
 
 
+def usables(saldos):
+    """Los saldos sin las cuentas bloqueadas (CUENTAS_BLOQUEADAS)."""
+    return {k: v for k, v in saldos.items() if k not in CUENTAS_BLOQUEADAS}
+
+
+def nota_bloqueadas(saldos):
+    b = [k for k in saldos if k in CUENTAS_BLOQUEADAS]
+    return ' (la %s está bloqueada: no la uso)' % ', '.join(b) if b else ''
+
+
 def elegir_cuenta(saldos, monto):
-    mejor = max(saldos, key=lambda k: saldos[k])
-    if saldos[mejor] < monto:
-        raise Frenado('Ninguna cuenta alcanza para Bs %s (%s)' % (fmt(monto), ', '.join(
-            '%s Bs %s' % (k, fmt(v)) for k, v in saldos.items())))
+    sirven = usables(saldos)
+    if not sirven:
+        raise Frenado('No hay ninguna cuenta para pagar%s' % nota_bloqueadas(saldos))
+    mejor = max(sirven, key=lambda k: sirven[k])
+    if sirven[mejor] < monto:
+        raise Frenado('Ninguna cuenta alcanza para Bs %s (%s)%s' % (fmt(monto), ', '.join(
+            '%s Bs %s' % (k, fmt(v)) for k, v in sirven.items()), nota_bloqueadas(saldos)))
     return mejor
 
 
