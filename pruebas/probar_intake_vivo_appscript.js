@@ -244,5 +244,36 @@ const urlId = u => decodeURIComponent(u.match(/id=([^&]+)/)[1]);
   ver('el resumen los lista', /Cálculos que el bot no hizo o hizo distinto \(2\)/.test(t) && /bot: nada · vos: 69\.000 pesos/.test(t), t);
   ver('mismo cálculo con "pesos argentinos" y 0,3 % de diferencia', ctx.mismoCalculoIntake_('307.000 pesos', '307.900 pesos argentinos') && !ctx.mismoCalculoIntake_('307.000 pesos', '307.000 bs'));
 }
+{ // audio transcripto (✍️): pasa por el mismo armado; la notificación del audio trae la respuesta y "📤 Enviar"
+  const { ctx, hojas, ntfy, waha } = cargar();
+  vm.runInContext(fs.readFileSync('apps-script/25_NotasDeVoz.gs', 'utf8'), ctx);
+  ctx.transcribirAudio_ = () => 'Hola, ¿cómo estás? ¿Me podrías decir cuántos serían en pesos para que me lleguen 20 dólares a Venezuela?';
+  ctx.resumirAudio_ = () => '';
+  const fila = [new Date(), '5491155550001', 'BEXO Ana', 9, 'false_x@lid_AB', 'drive1', 'PEDIDO', '', ''];
+  const escritas = [];
+  const sh = { getRange: (f, c) => ({ setValue: v => escritas.push([c, v]), setValues: v => escritas.push([c, v[0]]) }) };
+  ctx.procesarFilaAudio_(sh, 2, fila);
+  const b = ntfy[ntfy.length - 1] || {};
+  ver('audio de cliente: queda LISTO', escritas.some(e => e[1][0] === 'LISTO'));
+  ver('audio de cliente: la notificación trae la respuesta', /— Respuesta —/.test(b.message) && /→ 34\.600 pesos/.test(b.message) &&
+      /→ Hola buenas tardes como estás/.test(b.message), JSON.stringify(b.message));
+  ver('audio de cliente: botón Enviar primero y Escuchar después', b.actions && b.actions[0].label === '📤 Enviar' && b.actions[1].label === '🎧 Escuchar');
+  const ik = hojas.Intake.filas[hojas.Intake.filas.length - 1];
+  ver('audio en la hoja Intake con 🎙️ y el cálculo', /^🎙️ Hola/.test(ik[4]) && ik[3] === 'cliente' && /\(BCV\)/.test(ik[10]), JSON.stringify(ik));
+  const out = ctx.rutaIntake_({ intake: 'enviar', id: urlId(b.actions[0].url), k: 'k1' });
+  ver('Enviar manda saludo + la cuenta (en la prueba no hay tasa USDT)', out.texto === 'enviado' && waha.length === 2 && waha[1].text === '34.600 pesos', JSON.stringify(waha.map(w => w.text)));
+
+  const antes = ntfy.length, filasIk = hojas.Intake.filas.length;
+  ctx.procesarFilaAudio_(sh, 3, [new Date(), '5492664700000', 'Marcos', 39, 'false_y@lid_CD', 'drive2', 'PEDIDO', '', '']);
+  const m = ntfy[ntfy.length - 1];
+  ver('audio de alguien que no es cliente: solo la transcripción, sin Enviar ni fila en Intake', ntfy.length === antes + 1 &&
+      !/— Respuesta —/.test(m.message) && m.actions.length === 1 && hojas.Intake.filas.length === filasIk);
+}
+{ // con INTAKE_MODO 'registro': respuesta en la notificación pero sin botón Enviar
+  const { ctx } = cargar('registro');
+  const r = ctx.respuestaAudioIntake_('5491155550001', 'BEXO Ana', 'cuánto es 100 mil pesos?');
+  ver('modo registro: arma la respuesta pero sin id para Enviar', r && r.r.mensajes.length && r.id === null);
+  ver('modo apagado: nada', cargar('apagado').ctx.respuestaAudioIntake_('5491155550001', 'BEXO Ana', 'hola') === null);
+}
 console.log(`${bien} de ${n} bien`);
 process.exit(bien === n ? 0 : 1);
