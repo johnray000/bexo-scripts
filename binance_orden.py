@@ -120,6 +120,16 @@ def leer_link(link):
     return ad, float((q.get('monto') or ['0'])[0] or 0), (q.get('pago') or [''])[0], alts
 
 
+NO_USAR = set()   # apodos (compacto) que no se toman nunca: &no= del link (hoja Filtro "NO USAR" y los salteados)
+
+
+def no_usar(link):
+    """24/12 (john): los traders que no hay que elegir (alex_p2p_2007 no aceptó terceros aunque su anuncio no lo dice).
+    Vienen en &no=apodo,apodo (9_P2P.gs, linkAlternativas_)."""
+    q = urllib.parse.parse_qs(urllib.parse.urlparse(link.strip()).query)
+    return {compacto(x) for x in (q.get('no') or [''])[0].split(',') if x.strip()}
+
+
 def de_confianza(link):
     """21/12: los anuncios de traders con órdenes con vos (conf=adNo,… del Apps Script): no se frenan por su
     descripción, john les sigue confiando."""
@@ -935,7 +945,7 @@ def frescos(monto, pago, excluir=(), confianza=()):
         return [], None
     vistos, elegibles = set(), []
     for i, a in enumerate(ads):
-        if a['adNo'] in excluir or a['apodo'] in vistos:
+        if a['adNo'] in excluir or a['apodo'] in vistos or compacto(a['apodo']) in NO_USAR:
             continue
         vistos.add(a['apodo'])
         elegibles.append((i + 1, a))
@@ -1311,6 +1321,9 @@ def armar_candidatos(ad, alts, monto, pago, confianza=()):
             continue
         if i == 0:
             principal = {'apodo': d['apodo'], 'precio': d['precio']}
+        if compacto(d['apodo']) in NO_USAR:
+            problemas.append('%s (%s): está en NO USAR' % (quien, d['apodo']))
+            continue
         motivo = '' if adno in confianza else motivo_descarte(d.get('descripcion', ''))
         if motivo:   # 21/12: "SOLO TITULARES" que el Apps Script no vio (descripción vacía en el VPS)
             problemas.append('%s (%s): su anuncio dice "%s"' % (quien, d['apodo'], motivo))
@@ -1393,6 +1406,8 @@ def recorrido(link):
     EN_ORDEN, ELEGIDO = False, None
     bexo_ntfy.SECUENCIA = secuencia_de(link)   # todos los avisos de este recorrido en UNA notificación
     ad, monto, pago, alts = leer_link(link)
+    NO_USAR.clear()
+    NO_USAR.update(no_usar(link))
     if not monto:
         raise Frenado('El link no trae el monto: subí el Apps Script nuevo y buscá el anuncio de nuevo')
     candidatos, metodo, principal = armar_candidatos(ad, alts, monto, pago, de_confianza(link))
