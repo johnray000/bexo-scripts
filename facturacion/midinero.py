@@ -8,6 +8,7 @@ en la terminal y después recuerda el dispositivo. Solo lee: no toca transferir 
   python3 midinero.py --explorar   # entra, guarda cada pantalla y los datos que trae la web en ~/midinero_explorar
   python3 midinero.py --probar     # muestra las entradas de los últimos 9 días (no manda nada)
   python3 midinero.py --desde 01/10/2026 --hasta 31/10/2026   # un mes entero
+  python3 midinero.py --saldo      # muestra cuánta plata hay en la cuenta (no manda nada)
   python3 midinero.py              # lee los últimos 9 días y los manda a "Movs UY" (lo del cron de lun-mié-vie)
 
 Sale a internet por el túnel del teléfono (MiDinero bloquea IPs de fuera de Uruguay). Para mandar usa
@@ -229,7 +230,7 @@ DETALLE_API = 'https://personas-ss.midinero.com.uy/api/transfer/transferDetail'
 EXCLUIR = re.compile(r'^GOOGLE\*|DEVOLUCI|^DEV\.', re.I)
 
 
-def entrar(p):
+def entrar(p, al_responder=None):
     """Abre la web por el túnel, entra con email y contraseña y espera la lista de movimientos.
     Devuelve (navegador, página, encabezados de la sesión por servidor, documento de John, n° de cuenta)."""
     cfg = leer_env()
@@ -257,6 +258,8 @@ def entrar(p):
                                                proxy=proxy_telefono())
     page = nav.pages[0] if nav.pages else nav.new_page()
     page.on('request', al_pedir)
+    if al_responder:
+        page.on('response', al_responder)
     login(page, cfg)
     if '/error/' in page.url:   # a veces el primer intento cae en error y el segundo entra
         page.goto(MOVIMIENTOS, wait_until='networkidle', timeout=60000)
@@ -364,6 +367,71 @@ def _entradas(desde, hasta):
             nav.close()
 
 
+CLAVE_SALDO = re.compile(r'saldo|balance|disponible', re.I)
+
+
+def montos_saldo(x, camino=''):
+    """Los campos con nombre de saldo que traen un número, buscando dentro de todo el JSON."""
+    if isinstance(x, dict):
+        for k, v in x.items():
+            if CLAVE_SALDO.search(k) and isinstance(v, (int, float)) and not isinstance(v, bool):
+                moneda = x.get('currency') or x.get('moneda') or x.get('currencyCode') or ''
+                yield camino + k, v, moneda if isinstance(moneda, str) else ''
+            elif CLAVE_SALDO.search(k) and isinstance(v, dict) and isinstance(v.get('amount'), (int, float)):
+                yield camino + k, v['amount'], v.get('currency') or ''
+            else:
+                yield from montos_saldo(v, camino + k + '.')
+    elif isinstance(x, list):
+        for i, v in enumerate(x[:5]):
+            yield from montos_saldo(v, camino + '%d.' % i)
+
+
+def saldo():
+    """Entra a la web y muestra el saldo: lo que traen los datos de la web y lo que dice la pantalla. Solo lee."""
+    from datetime import date, timedelta
+    from urllib.parse import urlencode
+    from playwright.sync_api import sync_playwright
+    vistos = []
+
+    def al_responder(r):
+        if 'midinero.com.uy' in r.url and 'json' in (r.headers.get('content-type') or ''):
+            try:
+                for campo, monto, moneda in montos_saldo(r.json()):
+                    vistos.append((r.url.split('?')[0].rsplit('/', 1)[-1], campo, monto, moneda))
+            except Exception:
+                pass
+
+    with sync_playwright() as p:
+        nav, page, sesion, _, cuenta = entrar(p, al_responder)
+        try:
+            page.wait_for_timeout(3000)
+            texto = re.sub(r'\s+', ' ', page.inner_text('body') or '')
+            hoy = date.today()
+            q = urlencode({'from': (hoy - timedelta(days=6)).strftime('%Y-%m-%dT00:00:00'),
+                           'to': hoy.strftime('%Y-%m-%dT23:59:59'), 'accountNumber': cuenta, 'limit': 1000})
+            movs = pedir(nav, sesion, 'GET', MOVS_API + '?' + q) or []
+        finally:
+            nav.close()
+    print('\nMiDinero, cuenta terminada en %s, leído el %s' % (cuenta[-4:], time.strftime('%d/%m/%Y %H:%M')))
+    hay = False
+    for fuente, campo, monto, moneda in dict.fromkeys(vistos):
+        print('  %-28s %14s %s   (%s)' % (campo[-28:], '{:,.2f}'.format(monto), moneda, fuente))
+        hay = True
+    for m in re.finditer(r'(saldo[^$\d]{0,40})((?:U\$S|USD|\$U|\$)\s?-?[\d.]+(?:,\d{1,2})?)', texto, re.I):
+        print('  En pantalla: %s%s' % (m.group(1).strip()[:40] + ' ', m.group(2)))
+        hay = True
+    if movs:
+        ult = max(movs, key=lambda m: m.get('date') or '')
+        extra = list(montos_saldo(ult))
+        print('  Último movimiento: %s  %s  %s%s' % ((ult.get('date') or '')[:16].replace('T', ' '),
+                                                   '{:,.2f}'.format((ult.get('amount') or {}).get('amount') or 0),
+                                                   (ult.get('description') or ult.get('typeName') or '')[:40],
+                                                   ('   saldo después: {:,.2f}'.format(extra[0][1]) if extra else '')))
+        hay = hay or bool(extra)
+    if not hay:
+        print('  Entré pero no encontré el saldo. Pantalla: %s' % texto[:600])
+
+
 def para_planilla(f):
     """Una entrada con el formato que recibe 17_MovimientosUY.gs (el mismo de Prex e Itaú)."""
     dia, hora = f['fecha'][:10], f['fecha'][11:16]
@@ -388,12 +456,15 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument('--explorar', action='store_true', help='guarda cada pantalla y los datos de la web')
     ap.add_argument('--probar', action='store_true', help='muestra las entradas sin mandarlas a la planilla')
+    ap.add_argument('--saldo', action='store_true', help='muestra el saldo de la cuenta (solo lee)')
     ap.add_argument('--dias', type=int, default=9, help='cuántos días para atrás (por defecto 9)')
     ap.add_argument('--desde', help='dd/mm/aaaa')
     ap.add_argument('--hasta', help='dd/mm/aaaa (por defecto hoy)')
     a = ap.parse_args()
     if a.explorar:
         return explorar()
+    if a.saldo:
+        return saldo()
     hasta = datetime.strptime(a.hasta, '%d/%m/%Y').date() if a.hasta else date.today()
     desde = datetime.strptime(a.desde, '%d/%m/%Y').date() if a.desde else hasta - timedelta(days=a.dias)
     filas = entradas(desde, hasta)
