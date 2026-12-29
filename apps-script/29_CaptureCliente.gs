@@ -1,0 +1,65 @@
+// ==========================================
+// MÓDULO 29: EL CAPTURE DEL PAGO AL CLIENTE (29/12, pedido de john)
+// ==========================================
+// Cuando Mercantil muestra el pago EXITOSO después de tu huella, el teléfono (mercantil_pago.py /
+// mercantil_transferencia.py → capture_cliente.py) saca la captura y la manda acá con ORDENES_TOKEN:
+//   doPost { captureCliente: 'MOV-…' (o 'MOV-…#2' en un reparto), imagen: base64 PNG, origen, token }
+// y esto se la manda por WAHA al teléfono del cliente de ese comprobante. Con la pantalla roja de error el teléfono
+// no manda nada. Una sola vez por comprobante (o por pago, en un reparto).
+//
+// Prueba: probarCaptureCliente (29_CaptureCliente.gs) te manda a VOS (MI_TELEFONO) un cuadradito verde por el mismo
+// camino. Si te llega, WAHA deja mandar fotos y el capture le va a llegar a los clientes.
+
+var CAPTURE_REPETIDO_SEG = 6 * 3600;
+// cuadradito verde de 96×96 para la prueba (no es de nadie)
+var CAPTURE_PRUEBA_PNG = 'iVBORw0KGgoAAAANSUhEUgAAAGAAAABgCAIAAABt+uBvAAAAjklEQVR42u3QMQ0AAAgDsClBE8IQjQNOriZV0NQ0hygQJEiQIEGCBAlCkCBBggQJEiQIQYIECRIkSJAgBAkSJEiQIEGCBCFIkCBBggQJEoQgQYIECRIkSBCCBAkSJEiQIEGCECRIkCBBggQJQpAgQYIECRIkCEGCBAkSJEiQIEEIEiRIkCBBggQhSJCgPwuJ8CoO0y7WhwAAAABJRU5ErkJggg==';
+
+function captureClienteWeb_(data) {
+  var salida = function (obj) {
+    return ContentService.createTextOutput(JSON.stringify(obj)).setMimeType(ContentService.MimeType.JSON);
+  };
+  var token = propsBot_().getProperty('ORDENES_TOKEN');
+  if (!token || data.token !== token) return salida({ error: 'no autorizado' });
+  try {
+    var mov = String(data.captureCliente || ''), id = mov.split('#')[0];
+    var f = filaPorId_(hojaMovimientos_(), id);
+    if (!f) return salida({ error: 'no encontré el comprobante ' + id });
+    var tel = String(f.datos[C.TELEFONO - 1] || '').replace(/\D/g, '');
+    if (!tel) return salida({ error: 'el comprobante no tiene teléfono' });
+    var cache = CacheService.getScriptCache(), clave = 'capt_' + mov.slice(0, 200);
+    if (cache.get(clave)) return salida({ ok: true, estado: 'ya enviado' });
+    var r = mandarImagenWaha_(tel, String(data.imagen || ''), 'capture.png');
+    if (!r.ok) {
+      logError_('CAPTURE_CLIENTE', id + ' | ' + r.error);
+      return salida({ error: r.error });
+    }
+    cache.put(clave, '1', CAPTURE_REPETIDO_SEG);
+    return salida({ ok: true, estado: 'enviado' });
+  } catch (e) {
+    logError_('CAPTURE_CLIENTE', e.message || e);
+    return salida({ error: String(e.message || e) });
+  }
+}
+
+/** Manda una foto (PNG en base64) por WAHA. { ok: true } o { ok: false, error: 'en palabras' }. */
+function mandarImagenWaha_(tel, base64, nombre) {
+  if (!base64 || base64.length < 100) return { ok: false, error: 'la foto llegó vacía' };
+  var r = UrlFetchApp.fetch(WAHA_URL + '/api/sendImage', {
+    method: 'post', contentType: 'application/json', muteHttpExceptions: true,
+    headers: { 'X-Api-Key': WAHA_API_KEY },
+    payload: JSON.stringify({ session: 'default', chatId: tel + '@c.us',
+                              file: { mimetype: 'image/png', filename: nombre || 'capture.png', data: base64 } })
+  });
+  var c = r.getResponseCode();
+  if (c >= 200 && c < 300) return { ok: true };
+  var txt = r.getContentText().slice(0, 300);
+  if (/plus/i.test(txt)) return { ok: false, error: 'WAHA no deja mandar fotos en esta versión (' + c + ')' };
+  return { ok: false, error: 'WAHA no lo aceptó (' + c + ' ' + txt.slice(0, 120) + ')' };
+}
+
+/** Prueba: te manda a vos (MI_TELEFONO) un cuadradito verde por el mismo camino que el capture. */
+function probarCaptureCliente() {
+  var r = mandarImagenWaha_(String(MI_TELEFONO).replace(/\D/g, ''), CAPTURE_PRUEBA_PNG, 'prueba.png');
+  Logger.log(r.ok ? '✅ WAHA mandó la foto: fijate en tu WhatsApp (un cuadrado verde).' : '❌ ' + r.error);
+  return r;
+}

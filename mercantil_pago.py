@@ -38,7 +38,11 @@ REINICIOS_APP = 2       # veces que se cierra y abre Mercantil cuando no carga o
 # Se cierran con su botón; nunca se toca Aceptar sin uno de estos textos en pantalla.
 ERRORES = ('se ha producido un error', 'ha ocurrido un error', 'intenta nuevamente', 'intente nuevamente',
            'no pudimos', 'no se pudo', 'tiempo de espera', 'sin conexion', 'ha expirado', 'no disponible',
-           'no podemos procesar', 'intenta mas tarde')   # 15/12, al abrir "A otros bancos nacionales"
+           'no podemos procesar', 'intenta mas tarde',   # 15/12, al abrir "A otros bancos nacionales"
+           # 29/12 (capturas de john): la pantalla roja final "Algo ha salido mal... Intenta realizar esta operación
+           # más tarde" (muestra igual monto y beneficiario: NO es un pago) y el cartel "La cuenta a debitar no es
+           # válida" sobre "Método de seguridad"
+           'algo ha salido mal', 'realizar esta operacion mas tarde', 'cuenta a debitar no es valida')
 BOTONES_ERROR = ('Aceptar', 'Ok', 'Cerrar', 'Entendido', 'Reintentar', 'Intentar nuevamente')
 ESPERA_LISTO_S = 240
 PAUSA = 0.8
@@ -55,6 +59,11 @@ class Telefono:
         import binance_orden as b
         self.b = b
         b.PAQ = None                      # la huella la dibuja el sistema, no la app
+
+    def capture(self, mov, nombre='mercantil_capture'):
+        """29/12: la captura del pago exitoso al cliente por WhatsApp (capture_cliente.py). Devuelve la línea del aviso."""
+        import capture_cliente
+        return capture_cliente.capture_al_cliente(mov, 'mercantil', nombre)
 
     def pantalla(self):
         return self.b.leer_nodos(self.b.volcar(15, 2))
@@ -571,12 +580,30 @@ def esperar_listo():
     if not ns:
         return None
     if not any('Tu Tpago fue exitoso' in n.t for n in ns):
-        return ('error', cerrar_error(ns))
+        base = T.guardar('error_pago')     # la pantalla roja queda en Descargas antes de cerrarla
+        return ('error', cerrar_error(ns), base)
     ref = [n for n in ns if compacto(n.t) == compacto('Nro. de referencia:')]
     if ref:
         abajo = [n for n in ns if 0 < n.y - ref[0].y < 80 and digitos(n.t)]
         return abajo[0].t if abajo else ''
     return ''
+
+
+def capture_si_salio(mov, exitoso):
+    """29/12 (john): con el pago exitoso en pantalla, la captura va al cliente por WhatsApp. Antes espera un segundo
+    (la animación) y vuelve a mirar: solo si sigue diciendo exitoso y no hay ningún texto de error. Devuelve la línea
+    para el aviso ('' si este teléfono no sabe mandar, como en la simulación). Nunca frena el recorrido."""
+    mandar = getattr(T, 'capture', None)
+    if not mandar:
+        return ''
+    T.esperar(1)
+    ns = T.pantalla()
+    if not exitoso(ns) or error_en(ns):
+        return '⚠️ No le mandé el capture al cliente: la pantalla ya no decía exitoso. Mandalo vos.'
+    try:
+        return mandar(mov)
+    except Exception as e:  # noqa: BLE001
+        return '⚠️ No le mandé el capture al cliente: %s. Mandalo vos.' % e
 
 
 def faltan_partes(mov, partes, archivo=None):
@@ -615,22 +642,26 @@ def pagar(telefono, cedula, banco, monto, tel=None, mov='', fin='', partes=0):
     ref = esperar_listo()
     if isinstance(ref, tuple):
         # después de tu huella: no se reintenta solo (puede haber salido)
-        T.avisar('Mercantil mostró un error ⚠️', '"%s". Revisá en la app (Consultar Tpago) si salió; si salió, tocá FIN.'
-                 % tapar(ref[1]), 4, botones(mov, fin))
+        # al cliente no le llega nada: la captura roja queda en Descargas
+        T.avisar('Mercantil mostró un error ⚠️', '"%s". Revisá en la app (Consultar Tpago) si salió; si salió, tocá FIN'
+                 ' y mandale el capture vos.%s' % (tapar(ref[1]), ' Pantalla en Descargas/%s.png' % ref[2]
+                                                   if len(ref) > 2 and ref[2] else ''), 4, botones(mov, fin))
         return 'error después de la huella'
     if ref is None:
         # sin Reintentar: puede que el pago haya salido igual
         T.avisar('Mercantil: no vi el "¡Listo!"', 'Pasaron %d s. Revisá en la app si salió; si salió, tocá FIN.'
                  % ESPERA_LISTO_S, 4, botones(mov, fin))
         return 'sin listo'
+    capture = capture_si_salio(mov, exitoso=lambda v: any('Tu Tpago fue exitoso' in n.t for n in v))
     marcar_pagado(mov, ref, monto=monto)
     faltan = faltan_partes(mov, partes)
     cual = ' (pago %s de %s)' % (mov.split('#')[1], partes) if partes and '#' in mov else ''
     # en un reparto, FIN recién cuando están todos: si no, pasaría a CONTADO con un pago pendiente
     T.avisar('Mercantil: pago hecho ✅' + cual,
-             'Bs %s a %s · ref %s · desde %s%s' % (fmt(monto), tapar(telefono), ref, cuenta,
-                                                   '\nFalta el pago %s: tocá ▶ Pago %d.' % (', '.join(map(str, faltan)), faltan[0])
-                                                   if faltan else ''),
+             'Bs %s a %s · ref %s · desde %s%s%s' % (fmt(monto), tapar(telefono), ref, cuenta,
+                                                     '\n' + capture if capture else '',
+                                                     '\nFalta el pago %s: tocá ▶ Pago %d.' % (', '.join(map(str, faltan)), faltan[0])
+                                                     if faltan else ''),
              4, botones(mov, '' if faltan else fin, faltan=faltan))
     return 'ok ' + ref
 

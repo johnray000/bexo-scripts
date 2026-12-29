@@ -343,8 +343,9 @@ def esperar_listo():
     ns = mp.esperar_pantalla(lambda v: exito(v) or mp.error_en(v), mp.ESPERA_LISTO_S, 3)
     if not ns:
         return None
-    if not exito(ns):
-        return ('error', mp.cerrar_error(ns))
+    if not exito(ns) or mp.error_en(ns):
+        base = mp.T.guardar('error_transferencia')   # la pantalla de error queda en Descargas antes de cerrarla
+        return ('error', mp.cerrar_error(ns) or 'error', base)
     for n in ns:
         if 'referencia' in compacto(n.t):
             if len(digitos(n.t)) >= 4:
@@ -520,19 +521,21 @@ def transferir(cuenta='', cedula='', nombre='', monto=0, tel=None, mov='', fin='
                  % (fmt(monto), a_quien, CUENTA_TRANSFERIR), 5)
     ref = esperar_listo()
     if isinstance(ref, tuple):
-        T.avisar('Mercantil mostró un error ⚠️', '"%s". Revisá en la app si salió; si salió, tocá FIN.'
-                 % tapar(ref[1]), 4, mp.botones(mov, fin))
+        T.avisar('Mercantil mostró un error ⚠️', '"%s". Revisá en la app si salió; si salió, tocá FIN y mandale el '
+                 'capture vos.%s' % (tapar(ref[1]), ' Pantalla en Descargas/%s.png' % ref[2] if len(ref) > 2 and ref[2]
+                                     else ''), 4, mp.botones(mov, fin))
         return 'error después de la huella'
     if ref is None:
         T.avisar('Mercantil: no vi la transferencia exitosa', 'Pasaron %d s. Revisá en la app si salió; si salió, '
                  'tocá FIN.' % mp.ESPERA_LISTO_S, 4, mp.botones(mov, fin))
         return 'sin listo'
+    capture = mp.capture_si_salio(mov, exitoso=exito)
     mp.marcar_pagado(mov, ref, monto=monto)
     faltan = mp.faltan_partes(mov, partes)
     cual = ' (pago %s de %s)' % (mov.split('#')[1], partes) if partes and '#' in mov else ''
     # en un reparto, FIN recién cuando están todos (igual que en mercantil_pago.py)
-    T.avisar('Mercantil: transferencia hecha ✅' + cual, 'Bs %s a %s · ref %s%s' % (
-        fmt(monto), a_quien, ref or '?', '\nFalta el pago %s: tocá ▶ Pago %d.' % (', '.join(map(str, faltan)), faltan[0])
+    T.avisar('Mercantil: transferencia hecha ✅' + cual, 'Bs %s a %s · ref %s%s%s' % (
+        fmt(monto), a_quien, ref or '?', '\n' + capture if capture else '', '\nFalta el pago %s: tocá ▶ Pago %d.' % (', '.join(map(str, faltan)), faltan[0])
         if faltan else ''), 4, mp.botones(mov, '' if faltan else fin, faltan=faltan))
     return 'ok ' + ref
 
