@@ -5,6 +5,11 @@ está en `BINANCE_ORDEN.md`; esto es lo que hay que saber para usarlo.
 
 ## 0. Últimos cambios (lo más nuevo arriba)
 
+- **29/12/2026 · El capture al cliente (Mercantil):** cuando Mercantil muestra el pago **exitoso** después de tu
+  huella (Tpago o transferencia), el teléfono saca la captura y se la manda al cliente por WhatsApp (sección 6d).
+  Con la pantalla roja ("Algo ha salido mal…") o un cartel de error no le manda nada: el aviso te lo dice y la
+  pantalla queda en Descargas. Binance todavía no: falta grabar las pantallas de la orden y el chat.
+
 - **23/12/2026 · Responder audios:** si el audio que transcribís con ✍️ es de un cliente, la misma notificación trae
   la respuesta armada (cotización, alias, disponibilidad) y **📤 Enviar**, como un mensaje escrito. Un audio ya no
   cuenta como comprobante en el intake (sección 6c).
@@ -181,6 +186,21 @@ abre Mercantil (vos ponés la huella para entrar), lee el saldo de las cuentas c
 llena Tpago, revisa "Verifica tu operación", toca Aceptar e "Identificación Biométrica", y la plata sale recién
 con **tu huella**. Si algo no coincide, se frena y guarda la pantalla en Descargas (`mercantil_*.xml`). Issue #82.
 Para grabar pantallas de cualquier app: `python ~/bexo-scripts/telefono/grabar_app.py nombre 180`.
+
+## 6d. El capture al cliente (29/12)
+
+Después de tu huella, `mercantil_pago.py` y `mercantil_transferencia.py` esperan la pantalla final:
+- **"Tu Tpago fue exitoso" / transferencia exitosa** y ningún texto de error (espera 1 s y vuelve a mirar):
+  `capture_cliente.py` saca la captura (queda en Descargas, `mercantil_capture_HHMMSS.png`) y la manda a la planilla
+  con `ORDENES_TOKEN` (de `~/.subir-ordenes.env`); `captureClienteWeb_` (29_CaptureCliente.gs) la manda por WAHA al
+  teléfono del cliente de ese comprobante. Una vez por comprobante (o por pago, en un reparto). El aviso "pago hecho
+  ✅" dice "📤 Capture enviado al cliente" o por qué no salió ("⚠️ No le mandé el capture…": mandalo vos).
+- **Pantalla roja** ("Algo ha salido mal… Intenta realizar esta operación más tarde", que igual muestra monto y
+  beneficiario) o el cartel **"La cuenta a debitar no es válida"**: al cliente no le llega nada. Aviso "Mercantil
+  mostró un error ⚠️" con la pantalla guardada en Descargas (`mercantil_error_pago_*.png`).
+- Un pago a mano (sin comprobante) no manda nada. La foto nunca pasa por ntfy.
+- Probar que WAHA deja mandar fotos: `probarCaptureCliente` (29_CaptureCliente.gs) te manda a vos un cuadrado verde.
+- Pruebas sin teléfono: `python3 pruebas/probar_capture_cliente.py` y `node pruebas/probar_capture_cliente_appscript.js`.
 
 ## 6a. Transferencias por Mercantil (🏦 Transf Mercantil)
 
