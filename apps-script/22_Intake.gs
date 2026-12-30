@@ -48,7 +48,7 @@ var REGLAS_INTAKE = [
   ['division',      /((\d.*(a|para) (esta|esa|una).*(el resto|la otra|otra cuenta))|el resto a|divid|la mitad|dos cuentas|\d+ a una y)/],
   ['pide_capture',  /((me (pasas?|envias|mandas)|pasame) (el )?(capture|captur|comprobante)|apenas tengas (el )?captur|captur.* (te lo pasaron|me lo (envias|pasas))|confirmame si|ya (lo )?(enviaste|mandaste|hiciste)\?)/],
   ['incidente',     /(no (ha )?(llego|llegado|me llego|le llego|recib)|rebot|devuelv|devuelven|falta plata|falto plata|nada que|aun no (sabes|llega)|ayer no transferiste|sale (que hay )?error|me dice error|no existe)/],
-  ['otra_ruta',     /(colombia|brasil|brazil|\bpix\b|nequi|neki|peso colombiano|reais|peru|soles|chile|de venezuela (para|a)|desde venezuela|me van a enviar de|tengo (en venezuela)?[ /]*[\d.,]+ ?(mil )?(bs|bolivares)|(bs|bolivares) en (el )?(banco|venezuela|bdv)|en dolares\b|cuantos dolares|zelle|(te )?(podre|puedo|podria) (pasar|mandar|enviar|dar)(te)? (unos |algunos )?(bs|bolivares)|(bs|bolivares).{0,40}(me los|me lo) (pases|des|cambies|transfieras|mandes)|\b(pasar|cambiar|convertir|vender|pasarte|cambiarte|venderte)\b[^?/]{0,30}\ba pesos\b)/],
+  ['otra_ruta',     /(colombia|brasil|brazil|\bpix\b|nequi|neki|peso colombiano|reais|peru|soles|chile|de venezuela (para|a)|desde venezuela|me van a enviar de|tengo (en venezuela)?[ /]*[\d.,]+ ?(mil )?(bs|bolivares)|(bs|bolivares) en (el )?(banco|venezuela|bdv)|en dolares\b|zelle|(te )?(podre|puedo|podria) (pasar|mandar|enviar|dar)(te)? (unos |algunos )?(bs|bolivares)|(bs|bolivares).{0,40}(me los|me lo) (pases|des|cambies|transfieras|mandes)|\b(pasar|cambiar|convertir|vender|pasarte|cambiarte|venderte)\b[^?/]{0,30}\ba pesos\b)/],
   ['difusion',      /(\bgente\b|a todos|mis amigos|familiares y contactos|tomando pedido|rifa|lanzamiento|promo(cion)?\b|sorteo|estaremos)/],
   ['gracias',       /(gracias|graciaz|graciaa|grax|bendicion|dios te)/]
 ];
@@ -124,6 +124,9 @@ function tasaDelCliente_(resto) {
  *    AMBAS = no dijo tasa: se responde a tasa BCV y a tasa USDT),
  *    tasaCliente (Bs por dólar que dio el cliente), tasaPesos (si nombró una tasa tipo 0.58)}
  */
+// "¿cuántos dólares llegan/son?": quiere la respuesta en dólares
+var PIDE_DOLARES_INTAKE = /cuant[oa]s? (dolares|dolar|usd|verdes)\b/;
+
 function pedidoDeCalculo_(texto) {
   var t = normIntake_(texto).replace(/\[mensaje sin texto\]/g, ' ');
   var NUM = NUM_INTAKE, m, p = null;
@@ -178,6 +181,7 @@ function pedidoDeCalculo_(texto) {
     }
   }
   if (p) { var tp = tasaDelCliente_(t).pesos; if (tp) p.tasaPesos = tp; }
+  if (p && p.de === 'ARS' && PIDE_DOLARES_INTAKE.test(t)) p.enDolares = true;   // "¿cuántos dólares llegan?"
   return p;
 }
 
@@ -219,6 +223,19 @@ function calcularIntake_(p, tasas) {
   if (p.de === 'ARS') {
     ars = p.monto; ves = redondearIntake_(ars * neta, 100);
     r = { ars: ars, ves: ves, texto: milesIntake_(ves) + ' bs', explica: milesIntake_(ars) + ' pesos → ' + milesIntake_(ves) + ' Bs' + aTasa };
+    if (p.enDolares) {
+      // los Bs y cuántos dólares son, a tasa BCV y a tasa USDT (redondeado para abajo: no prometer de más)
+      var filas = [];
+      if (tasas.usd > 0) filas.push({ porUnidad: tasas.usd, cual: 'BCV' });
+      if (tasas.usdt > 0) filas.push({ porUnidad: tasas.usdt, cual: 'USDT' });
+      if (!filas.length) return { revisar: 'pide dólares y no tengo tasa BCV ni USDT', explica: r.explica };
+      r.textos = [r.texto].concat(filas.map(function (f) {
+        return Math.floor(ves / f.porUnidad) + ' $' + (filas.length > 1 ? ' a tasa ' + f.cual : '');
+      }));
+      r.explica += ' · ' + filas.map(function (f) {
+        return '÷ ' + tasaTextoIntake_(f.porUnidad) + ' (' + f.cual + ') = ' + Math.floor(ves / f.porUnidad) + ' $';
+      }).join(' · ');
+    }
   } else if (p.de === 'VES') {
     ves = p.monto; ars = redondearIntake_(ves / neta, 100);
     r = { ars: ars, ves: ves, texto: milesIntake_(ars) + ' pesos', explica: milesIntake_(ves) + ' Bs → ' + milesIntake_(ars) + ' pesos' + aTasa };
@@ -368,6 +385,10 @@ function respuestaIntake_(texto, media, ctx) {
   var a_mano = function (m) { r.manual = true; r.motivo = r.motivo || m; };
   if (tiene('difusion') && !tiene('comprobante')) { a_mano('difusión'); return r; }
   if (tiene('saludo') && !ctx.yaSaludo) { r.mensajes.push(saludoIntake_(ctx.hora == null ? 12 : ctx.hora)); r.tipos.push('saludo'); }
+  // 30/12 (Diego 3: "para pasar 160 mil a Venezuela cuantos dolares llegan" quedó sin respuesta): "cuántos dólares"
+  // con pesos se cotiza (Bs y su equivalente en dólares); con Bs, dólares o sin monto sigue siendo a mano.
+  var pedido = pedidoDeCalculo_(texto);
+  if (PIDE_DOLARES_INTAKE.test(normIntake_(texto)) && !(pedido && pedido.de === 'ARS')) it.push('otra_ruta');
   if (tiene('incidente') || tiene('otra_ruta') || tiene('division')) {
     a_mano(tiene('incidente') ? 'incidente' : (tiene('division') ? 'división' : 'otra ruta'));
     return r;
@@ -378,7 +399,7 @@ function respuestaIntake_(texto, media, ctx) {
     if (!ctx.enProceso) { r.mensajes.push(FRASES_JOHN.en_proceso); r.tipos.push('en_proceso'); }
     return r;
   }
-  var tasas = ctx.tasas || {}, calc = null, pedido = pedidoDeCalculo_(texto);
+  var tasas = ctx.tasas || {}, calc = null;
   r.pedido = pedido;
   // Pide precio si pregunta ("cuánto", "que lleguen") o si da el monto en Bs, dólares o euros: para transferirte
   // necesita saber cuántos pesos son, aunque no lo pregunte ("Tendrás para enviar 40$ a 1000bs?").

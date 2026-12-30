@@ -418,6 +418,32 @@
  {
   "nombre": "respuesta en dólares",
   "texto": "Me dices cuantos dolares llegan a venezuela si envio 40 mil pesos",
+  "tipos": [
+   "calculo"
+  ],
+  "mensajes": [
+   "20.800 bs",
+   "26 $ a tasa BCV",
+   "20 $ a tasa USDT"
+  ]
+ },
+ {
+  "nombre": "cuántos dólares llegan, el monto antes (Diego 3, 30/12)",
+  "texto": "Rey buenas  tardes  para pasar 160 mil a Venezuela  cuantos dolares llegan",
+  "tipos": [
+   "saludo",
+   "calculo"
+  ],
+  "mensajes": [
+   "Hola buenas tardes como estás",
+   "83.200 bs",
+   "107 $ a tasa BCV",
+   "83 $ a tasa USDT"
+  ]
+ },
+ {
+  "nombre": "cuántos dólares por bolívares sigue a mano",
+  "texto": "Cuantos dolares son 15.000 bs",
   "manual": true,
   "mensajes": []
  },
