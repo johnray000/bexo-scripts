@@ -569,6 +569,8 @@ function htmlCuentasPend_(cliente, movId) {
     var m = !pagaMercantil_(c) ? '' : c.tipo === 'PM' ? '📲 PM Mercantil' : '🏦 Transf Mercantil';
     return '<label class="dt' + (recibida ? ' rec' : '') + '"><input type="radio" name="cta" data-m="' + esc(m) + '" value="' + esc(c.clave) + '"' +
       (marcada ? ' checked' : '') + '><div style="flex:1;min-width:0">' + bloqueDatos_(lineasCuenta_(c)) +
+      (faltaNombreMercantil_(c) ? '<div class="av">Falta el nombre del titular: Mercantil lo pide para transferir a otro banco. ' +
+        'Pegala de nuevo en "Otra cuenta" con el nombre en una línea.</div>' : '') +
       '<div class="s">' + sello + '<button type="button" class="del" data-c="' + esc(c.clave) + '">eliminar</button></div></div></label>';
   };
   var elegida = cuentaElegida_(movId);
@@ -605,6 +607,11 @@ function htmlCuentasPend_(cliente, movId) {
   return pend.join('');
 }
 
+/** 30/12: una Transf a otro banco sin nombre no sale por Mercantil (mercantil_transferencia.py se frena): avisarlo en la tarjeta. */
+function faltaNombreMercantil_(c) {
+  return c.tipo === 'TRANSF' && pagaMercantil_(c) && String(c.numero).slice(0, 4) !== '0105' && !camposCuenta_(c)[4];
+}
+
 function escHtml_(t) {
   return String(t === undefined || t === null ? '' : t).replace(/&/g, '&amp;').replace(/</g, '&lt;')
     .replace(/>/g, '&gt;').replace(/"/g, '&quot;');
@@ -619,7 +626,7 @@ function bloqueDatos_(lineas) {
 /** Cuenta para buscar el anuncio desde la página: datos pegados, la elegida o (si ya está confirmada) la de Destino. */
 function cuentaParaBuscar_(r, sh, clave, texto) {
   if (texto && String(texto).trim()) {
-    var p = leerDatosPago_(texto);
+    var p = leerDatosPago_(texto, true);
     if (!p) throw new Error('No reconocí los datos pegados (falta teléfono o cuenta, cédula o banco)');
     return p;
   }
@@ -835,7 +842,7 @@ function elegirCuentaWeb(k, id, clave, texto, accion) {
       if (rp.tipo === 'error') return { ok: false, msg: 'No pude dividir: ' + rp.error + '.' };
       return { ok: true, msg: 'Dividido en ' + rp.partes.length + ' pagos. Recargá la página para ver los botones de cada uno.' };
     }
-    var p = leerDatosPago_(texto);
+    var p = leerDatosPago_(texto, true);
     if (!p) return { ok: false, msg: 'No entendí los datos pegados: falta teléfono o cuenta, cédula o banco.' };
     var lock = LockService.getScriptLock();
     if (!lock.tryLock(15000)) return { ok: false, msg: 'Ocupado, probá de nuevo en unos segundos.' };
