@@ -27,6 +27,13 @@ correr() {   # $@ = argumentos para diagnostico.py
   return $r
 }
 
+# 30/12: corrido a mano en Termux no imprimía nada (el resultado iba solo a la notificación). Ahora también sale acá.
+en_pantalla() {
+  [ -t 1 ] || return 0
+  echo "$SAL"
+  [ -n "$SAL" ] || echo "❌ El diagnóstico no devolvió nada. Mirá ~/.diag_ssh_err"
+}
+
 mostrar() {   # $1 = id, $2 = título, $3 = texto (al expandir la notificación se ve completo)
   termux-notification --id "$1" --priority high --title "$2" --content "$3" \
     --button1 'DIAGNÓSTICO' --button1-action "sh $DIR/telefono/diagnostico.sh ya" \
@@ -43,10 +50,12 @@ case "${1:-ya}" in
     ;;
   ya)
     termux-notification --id diag-resultado --title 'Diagnóstico' --content 'Revisando… (unos 30 s)'
+    [ -t 1 ] && echo 'Revisando el bot… (unos 30 s)'
     SAL=$(correr)
     echo "$SAL" > ~/diagnostico_ultimo.txt
     { date '+%d/%m %H:%M ya'; echo "$SAL"; } >> "$LOG"
     mostrar diag-resultado 'Diagnóstico del bot' "$SAL"
+    en_pantalla
     ;;
   rastrear)
     Q=$(termux-dialog text -t 'Rastrear cliente' -i 'Nombre o número' | python -c 'import json,re,sys; print(re.sub(r"[^\w ]", "", json.load(sys.stdin).get("text", "")).strip())')
@@ -55,6 +64,7 @@ case "${1:-ya}" in
     SAL=$(correr rastrear "$Q")
     echo "$SAL" > ~/diagnostico_ultimo.txt
     mostrar diag-resultado "Rastreo: $Q" "$SAL"
+    en_pantalla
     ;;
   vigilar)
     SAL=$(correr vigilar)
