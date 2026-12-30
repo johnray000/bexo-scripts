@@ -44,7 +44,9 @@ var NO_TITULAR = ['cuenta', 'corriente', 'ahorro', 'ahorros', 'pago', 'movil', '
                   // 15/12: frases que se guardaban como titular ("A esa cta por favor", "Que van a comprar…")
                   'cta', 'por', 'favor', 'porfa', 'aqui', 'aca', 'esa', 'ese', 'esta', 'este', 'envia', 'envialo',
                   'enviar', 'manda', 'mandalo', 'que', 'para', 'corazon', 'comprar', 'buenas', 'buenos', 'dias',
-                  'tardes', 'noches', 'correo', 'email', 'numero', 'nro', 'cuentas'];
+                  'tardes', 'noches', 'correo', 'email', 'numero', 'nro', 'cuentas',
+                  // 30/12: con el nombre de una sola palabra (datos pegados a mano), "Transfer" no puede pasar por nombre
+                  'transfer', 'transf', 'pm', 'pagomovil', 'bdv', 'ci', 'rif', 'monto', 'bs', 'ok', 'listo', 'si', 'no'];
 
 function soloDigitos_(s) {
   return String(s).replace(/\D/g, '');
@@ -69,8 +71,11 @@ function sinTildes_(s) {
  * { tipo: 'PM'|'TRANSF', numero, banco, cedula, titular, clave }
  * PM = teléfono 04xx + cédula + banco. TRANSF = cuenta de 20 dígitos + cédula.
  * Acepta guiones, puntos, espacios y paréntesis en cualquier lugar, y teléfonos con +58.
+ * aMano = true: lo pegaste vos en la página de la pre-orden (30/12). Ahí un nombre de una sola palabra ("Diego")
+ * vale, y el nombre que pegás reemplaza al agendado (guardarCuenta_ lo pisa).
  */
-function leerDatosPago_(texto) {
+function leerDatosPago_(texto, aMano) {
+  aMano = aMano === true;   // .map(leerDatosPago_) pasa el índice: solo cuenta un true de verdad
   var t = String(texto || ''), r = {};
   var cta = t.match(/\b0\d{3}(?:[-\s.]?\d){16}\b/);
   if (cta) {
@@ -101,30 +106,37 @@ function leerDatosPago_(texto) {
     if (Number(soloDigitos_(ci[2])) >= 100000) { r.cedula = normCedula_((ci[1] || 'V') + ci[2]); break; }
   }
   if (!r.banco || !r.cedula) return null;
-  r.titular = mayusculaInicial_(titularDe_(t));
+  r.titular = mayusculaInicial_(titularDe_(t, aMano));
+  if (aMano) r.aMano = true;
   r.clave = (r.tipo === 'PM' ? 'PM:' : 'TR:') + r.numero;
   return r;
 }
 
-/** Nombre del titular: "cuenta de X" / "a nombre de X", o una línea de solo letras con 2 o más palabras. */
-function titularDe_(t) {
+/**
+ * Nombre del titular: "cuenta de X" / "a nombre de X", o una línea de solo letras con 2 o más palabras.
+ * unaAlcanza = true (datos pegados a mano): también una línea de una sola palabra ("Diego").
+ */
+function titularDe_(t, unaAlcanza) {
   var de = t.match(/(?:cuenta de|a nombre de|titular:?|nombre:)\s+([A-Za-zÁÉÍÓÚáéíóúÑñ ]{3,40})/i);
-  if (de && esTitular_(de[1])) return de[1].trim();
+  if (de && esTitular_(de[1], unaAlcanza)) return de[1].trim();
   var lineas = t.split(/\n/);
   for (var i = 0; i < lineas.length; i++) {
     var l = lineas[i].replace(/^\s*(?:nombre|titular)\s*:\s*/i, '').trim();
-    if (!/^[A-Za-zÁÉÍÓÚáéíóúÑñ ]+$/.test(l) || l.split(/\s+/).length < 2) continue;
-    if (esTitular_(l)) return l.replace(/\s+/g, ' ');
+    if (!/^[A-Za-zÁÉÍÓÚáéíóúÑñ ]+$/.test(l)) continue;
+    if (esTitular_(l, unaAlcanza)) return l.replace(/\s+/g, ' ');
   }
   return '';
 }
 
-/** Parece el nombre de una persona: 2 palabras o más, ninguna de NO_TITULAR y no es un banco ("Venezolano de crédito"). */
-function esTitular_(s) {
+/**
+ * Parece el nombre de una persona: 2 palabras o más (o 1 con unaAlcanza, de 3 letras o más), ninguna de NO_TITULAR
+ * y no es un banco ("Venezolano de crédito"). En lo que manda el cliente se piden 2 para no guardar frases sueltas.
+ */
+function esTitular_(s, unaAlcanza) {
   var l = String(s || '').trim();
   if (!/^[A-Za-zÁÉÍÓÚáéíóúÑñ ]+$/.test(l)) return false;
   var palabras = sinTildes_(l).split(/\s+/);
-  if (palabras.length < 2) return false;
+  if (palabras.length < (unaAlcanza ? 1 : 2) || l.length < 3) return false;
   if (palabras.some(function (p) { return NO_TITULAR.indexOf(p) !== -1; })) return false;
   return !esNombreBanco_(l);
 }
@@ -181,6 +193,7 @@ function guardarCuenta_(cliente, p, cuando) {
   if (p.cedula && c.cedula && p.cedula !== c.cedula) c.avisoCedula = 'cédula distinta a la agendada (' + c.cedula + ')';
   if (c.clientes.indexOf(cliente) === -1) c.clientes.push(cliente);
   if (!esTitular_(c.titular) && p.titular) c.titular = p.titular;   // también si lo guardado era una frase
+  if (p.aMano && p.titular) c.titular = p.titular;                  // 30/12: el que pegaste a mano corrige al agendado
   var fila = sh.getRange(c.fila, 1, 1, ENC_AGENDA.length).getValues()[0];
   fila[AG.BANCO] = "'" + c.banco;    // el apóstrofo lo guarda como texto: Sheets no se come el 0 (no se ve en la celda)
   fila[AG.NUM] = "'" + c.numero;
@@ -227,7 +240,7 @@ function cuentasDelCliente_(cliente, agenda) {
 function usarCuentaAgenda_(cliente, clave, texto) {
   var p = null;
   if (texto && String(texto).trim()) {
-    p = leerDatosPago_(texto);
+    p = leerDatosPago_(texto, true);
     if (!p) throw new Error('No reconocí los datos pegados (falta teléfono o cuenta, cédula o banco)');
   } else if (clave) {
     p = leerAgenda_().filter(function (x) { return x.clave === clave; })[0];
@@ -254,7 +267,8 @@ function camposCuenta_(c) {
     c.banco + ' ' + (BANCOS_VE[c.banco] || ''),
     soloDigitos_(c.numero),
     normCedula_(c.cedula),
-    esTitular_(c.titular) ? mayusculaInicial_(c.titular).replace(/\s+/g, ' ') : ''   // las viejas pudieron guardar el banco o una frase
+    // las viejas pudieron guardar el banco o una frase; 30/12: una sola palabra vale (la pegaste a mano)
+    esTitular_(c.titular, true) ? mayusculaInicial_(c.titular).replace(/\s+/g, ' ') : ''
   ].map(function (x) { return String(x).trim(); });
 }
 
