@@ -62,7 +62,7 @@ def correr_capture(mov, que, correr=subprocess.run):
     try:
         with open(LOG_CAPTURE, 'a') as log:
             correr([sys.executable, os.path.join(RAIZ, 'capture_binance.py'), mov, que], stdout=log,
-                   stderr=subprocess.STDOUT, timeout=180)
+                   stderr=subprocess.STDOUT, timeout=300)
     finally:
         CAPTURE_EN_COLA.discard(mov)
 
@@ -71,23 +71,28 @@ def vigilar_ventas(cola):
     """Mira tus órdenes por la API: si realizaste la que armaste, si ya la pagaron, la liberaste o se canceló; y si
     liberaste una venta hecha a mano."""
     import capture_binance as cb
-    from alerta_compras import anuncios_conocidos, binance_vivo
+    from alerta_compras import anuncios_conocidos
     from subir_ordenes import leer_env as env_ordenes
-    ultimo_error = ''
+    ultimo_error, seguidos, activa = '', 0, False
     while True:
         try:
-            ordenes = binance_vivo(env_ordenes())
+            ordenes = cb.ordenes_de_binance(env_ordenes())
+            activa = cb.en_curso(ordenes)
             for mov in cb.mirar(ordenes):
                 if mov not in CAPTURE_EN_COLA:
                     CAPTURE_EN_COLA.add(mov)
                     cola.put(({'message': 'capture-binance %s mirar' % mov, 'time': time.time()}, time.time()))
             cb.manuales(ordenes, mia=lambda o: anuncios_conocidos().get(str(o.get('advNo'))) == 'MAKER')
-            ultimo_error = ''
+            ultimo_error, seguidos = '', 0
         except (Exception, SystemExit) as e:  # noqa: BLE001  (sin internet o Binance caído: la próxima vuelta)
             if str(e) != ultimo_error:
                 ultimo_error = str(e)
                 print('%s ventas de Binance: %s' % (hora(), ultimo_error[:200]), flush=True)
-        time.sleep(cb.CADA_S if cb.leer_ventas() else cb.CADA_SIN_VENTAS_S)
+            seguidos += 1
+            if seguidos == 8 and cb.leer_ventas():     # 2 min sin poder mirar, con una venta en curso
+                publicar('⚠️ No puedo ver tus órdenes de Binance', 'Hace 2 min que falla. Sigo probando; mientras tanto, '
+                         'el capture mandalo vos.', 4, secuencia='ventas-binance')
+        time.sleep(cb.CADA_S if activa or cb.leer_ventas() else cb.CADA_SIN_VENTAS_S)
 
 
 def quedarme_solo(ruta=CANDADO, espera_s=10):

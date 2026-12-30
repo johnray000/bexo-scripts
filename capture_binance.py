@@ -14,8 +14,9 @@ No se corre a mano: lo maneja telefono/escuchar_ntfy.py. Cómo va una venta (30/
 Binance no da el chat ni sus imágenes por API (documentación de su "Agent SAPI", vista el 30/12): por eso la pantalla.
 
 La pantalla: solo actúa si Binance está al frente (o el teléfono en la pantalla de inicio). Si estás en otra app no te
-la saca: avisa con un botón. Lo único que toca es "Chat", la imagen, descargar, el campo del mensaje y enviar (y Atrás
-en "Vendido con éxito"). NUNCA "Pago recibido" ni "Confirmar liberación": con esa hoja o la huella no toca nada.
+la saca: avisa con un botón, y con ese toque vuelve. Esté donde esté Binance, llega solo al chat (ir_al_chat): inicio →
+P2P → Órdenes → la orden de esos Bs → Chat, o por la pestaña Chat y el nombre del trader. Si no llega, deja en
+Descargas grabacion_chat_*.tgz con las pantallas que vio. Lo que toca está en MIS_BOTONES. NUNCA "Pago recibido" ni "Confirmar liberación": con esa hoja o la huella no toca nada.
 Pantallas grabadas el 30/12 (telefono/grabar_venta.py).
 """
 import fcntl
@@ -23,7 +24,9 @@ import json
 import os
 import re
 import subprocess
+import shutil
 import sys
+import tarfile
 import time
 import unicodedata
 import xml.etree.ElementTree as ET
@@ -35,8 +38,9 @@ import capture_cliente  # noqa: E402
 
 VENTAS = os.path.expanduser('~/.binance_ventas.json')
 MANUALES = os.path.expanduser('~/.binance_manuales.json')
-CADA_S = 20                   # con una venta en curso
-CADA_SIN_VENTAS_S = 60        # sin ninguna: solo por si hacés una a mano
+CADA_S = 15                   # con una venta en curso
+CADA_SIN_VENTAS_S = 30        # sin ninguna: por si hacés una a mano
+VIAJES = 2                    # veces que va solo hasta el chat en cada etapa (con el botón, siempre)
 SIN_REALIZAR_S = 3 * 60       # armada y no aparece en Binance: "¿realizaste la orden?"
 PEDIR_A_LOS_S = 5 * 60
 SIN_ORDEN_S = 45 * 60         # la armaste y no la colocaste: se olvida
@@ -44,7 +48,10 @@ FIN_S = 3 * 3600              # tope de una venta anotada
 DESPUES_DE_LIBERAR_S = 10 * 60   # liberada y sin imagen: hasta cuándo se sigue mirando
 MENSAJE = 'Hola, me pasas por favor el capture del pago? Muchas gracias'   # sin acentos: adb no los escribe
 VACIO = ('', 'ingresa un mensaje')
-MIS_BOTONES = ('Chat', 'la imagen del chat', 'descargar la imagen', 'el campo del mensaje', 'enviar el mensaje')
+MIS_BOTONES = ('Chat', 'la imagen del chat', 'descargar la imagen', 'el campo del mensaje', 'enviar el mensaje',
+               'P2P', 'Órdenes (abajo)', 'Chat (abajo)', 'la pestaña de la lista', 'la orden en la lista', 'el trader en la lista')
+SEGURIDAD = ('huella', 'biometr', 'contrasena', 'codigo de verificacion', 'verificacion de seguridad', 'clave de acceso', 'passkey')
+PESTANAS = ('completadas', 'completado', 'completada', 'finalizadas', 'finalizado', 'todas', 'todo', 'todos', 'historial')
 ENCABEZADO = r'vend\w+ \w+ con [\d.,]+ ves$'    # el del chat: "Vender USDT con 47,600 VES"
 PROHIBIDO = re.compile(r'pago recibido|confirmar|liberar|liberacion|apelar|cancelar')
 
@@ -103,6 +110,7 @@ def avisar(v, titulo, texto, prioridad=4, extra=(), fin=False):
     acciones = list(extra)
     if fin:
         acciones += [x for x in bexo_ntfy.botones_orden(v['link']) if 'FIN' in x['label']]
+    print('%s %s %s' % (time.strftime('%d/%m %H:%M:%S'), v['mov'], titulo), flush=True)
     bexo_ntfy.publicar(titulo, texto, prioridad, acciones=acciones, secuencia=b.secuencia_de(v['link']))
 
 
@@ -116,6 +124,22 @@ def bs(monto):
 
 
 # ---------- lo que dice la API ----------
+def ordenes_de_binance(cfg):
+    """La lista en vivo; si falla, tus ventas del historial (tarda un poco más en actualizarse, pero sirve)."""
+    import alerta_compras as a
+    try:
+        return a.binance_vivo(cfg)
+    except (Exception, SystemExit) as e:  # noqa: BLE001
+        print('%s lista en vivo: %s. Uso el historial' % (time.strftime('%d/%m %H:%M:%S'), str(e)[:150]), flush=True)
+        return [dict(o, orderNumber=str(o.get('orderNumber')), createTime=int(o.get('createTime') or 0),
+                     comprador=o.get('counterPartNickName') or '') for o in a.ordenes_binance(cfg, 'SELL', a.VENTANA_VENTAS_H)]
+
+
+def en_curso(ordenes):
+    return any(o['tradeType'] == 'SELL' and o.get('fiat') == 'VES' and o['orderStatus'] in ('PENDING', 'TRADING', 'BUYER_PAYED')
+               for o in ordenes)
+
+
 def emparejar(ventas, ordenes, ahora):
     """Le pone el número de orden a cada venta anotada. Con dos ventas por los mismos Bs, la orden es de la última que
     se armó antes de crearla."""
@@ -336,20 +360,42 @@ def numero(t):
 
 
 def que_pantalla(cs):
-    """'liberar' (la hoja ¿Recibiste el pago?: no se toca nada), 'chat', 'detalle', 'exito' (recién liberada),
-    'foto' u 'otra'."""
+    """'liberar' (la hoja ¿Recibiste el pago?: no se toca nada), 'armando', 'chat', 'exito' (recién
+    liberada), 'p2p' (con la barra de abajo), 'detalle' (una orden), 'foto', 'inicio' u 'otra'."""
     textos = [plano(c.t) for c in cs if c.t]
     if any('recibiste el pago' in t or t == 'confirmar liberacion' for t in textos):
         return 'liberar'
+    if 'realizar orden' in textos:
+        return 'armando'                           # una orden a medio hacer: no se toca
     if any(c.clase == 'EditText' for c in cs) and any(re.match(ENCABEZADO, t) for t in textos):
         return 'chat'
     if any(re.match(r'vendido .* con exito', t) for t in textos):
         return 'exito'
+    if abajo(cs, 'Órdenes') and abajo(cs, 'Anuncios'):
+        return 'p2p'                               # las pantallas de P2P con la barra de abajo
     if 'chat' in textos and any(re.match(r'bs ?[\d.,]+$', t) for t in textos):
         return 'detalle'                           # la orden, pendiente o ya completada: solo se le toca "Chat"
     if not textos and any(c.clase == 'ImageView' and not c.clic and c.ancho * c.alto > 1000 * 1000 for c in cs):
         return 'foto'
+    if 'p2p' in textos and ('depositar' in textos or 'exchange' in textos):
+        return 'inicio'
     return 'otra'
+
+
+def abajo(cs, texto):
+    """El botón de la barra de abajo de P2P (P2P · Órdenes · Anuncios · Chat · Perfil), o None."""
+    x = [c for c in cs if plano(c.t) == plano(texto) and c.y > 2000]
+    return x[0] if len(x) == 1 else None
+
+
+def orden_en_lista(cs, v):
+    """El monto de ESTA orden en la lista de Órdenes. Si hay varias por los mismos Bs, la que tiene al lado el nombre del
+    trader; si ninguna lo tiene, None."""
+    m = [c for c in cs if re.match(r'^(bs|ves)?\.? ?\d[\d.,]*( ?(bs|ves))?$', plano(c.t)) and numero(c.t) is not None
+         and abs(numero(c.t) - v['monto']) <= 1 and 300 < c.y < 2130]
+    apodo = b.compacto(v['apodo'])
+    cerca = [c for c in m if apodo and any(b.compacto(o.t) == apodo and abs(o.y - c.y) < 260 for o in cs)]
+    return cerca[0] if cerca else m[0] if len(m) == 1 and v.get('iguales', 2) <= 1 else None
 
 
 def monto_en_pantalla(cs, p):
@@ -421,7 +467,46 @@ class Pantalla:
         return b.PAQ in b.al_frente()
 
     def leer(self):
-        return cajas(b.volcar(10, 2), b.PAQ)
+        # el inicio es animado y la lectura se cuelga: 3 s y listo (como en binance_orden.py)
+        self.xml = b.volcar(3, 1) if self.en_inicio() else b.volcar(10, 2)
+        return cajas(self.xml, b.PAQ)
+
+    def en_inicio(self):
+        return b.INICIO_ACT in b.al_frente()
+
+    def tocar_p2p_sin_ver(self):
+        b.paso('no leo el inicio: toco P2P por posición')
+        ancho, alto = b.tamano_pantalla()
+        b.adb('shell', 'input', 'tap', str(int(ancho * b.BOTON_P2P[0])), str(int(alto * b.BOTON_P2P[1])))
+        time.sleep(2.5)
+
+    def reiniciar(self):
+        b.reiniciar_binance()
+
+    def anotar(self, que):
+        """Guarda lo que ve en el viaje: si no llega al chat, sirve para enseñarle esa pantalla."""
+        if not getattr(self, 'viaje', ''):
+            self.viaje = os.path.join(b.LOG_DIR, 'grabacion_chat_' + time.strftime('%H%M%S'))
+            os.makedirs(self.viaje, exist_ok=True)
+            self.vistas = 0
+        self.vistas += 1
+        base = os.path.join(self.viaje, '%02d_%s' % (self.vistas, que))
+        with open(base + '.xml', 'w') as f:
+            f.write(getattr(self, 'xml', ''))
+        with open(base + '.png', 'wb') as f:
+            f.write(b.adb_bytes('exec-out', 'screencap', '-p', espera=20))
+
+    def cerrar_viaje(self, llego):
+        """Llegó: borra lo guardado. No llegó: arma el paquete y devuelve su nombre."""
+        carpeta, self.viaje = getattr(self, 'viaje', ''), ''
+        if not carpeta:
+            return ''
+        nombre = os.path.basename(carpeta) + '.tgz'
+        if not llego:
+            with tarfile.open(carpeta + '.tgz', 'w:gz') as t:
+                t.add(carpeta, arcname=os.path.basename(carpeta))
+        shutil.rmtree(carpeta, ignore_errors=True)
+        return '' if llego else nombre
 
     def tocar(self, que, c):
         if que not in MIS_BOTONES or PROHIBIDO.search(plano(c.t)):
@@ -545,6 +630,118 @@ def buscar(P, cs, v, ahora, a_fondo):
     return fotos
 
 
+def ir_al_chat(P, v, iguales, ya):
+    """Desde donde esté Binance hasta el chat de esta orden. Devuelve ('chat', pantalla), ('ocupada', None) si estás en
+    algo que no hay que interrumpir (liberando, armando otra orden, escribiendo), o ('no llegué', None)."""
+    caminos, en, n = ['ordenes', 'chats'], '', {}
+
+    def van(que, tope):
+        n[que] = n.get(que, 0) + 1
+        return n[que] <= tope
+
+    def otro_camino():
+        caminos.pop(0)
+        for k in ('bajar', 'entrar', 'barra'):
+            n.pop(k, None)
+
+    tope = time.time() + 150
+    while time.time() < tope and van('pasos', 30):
+        cs = P.leer()
+        p = que_pantalla(cs)
+        if p == 'otra' and not cs and P.en_inicio():
+            p = 'inicio'
+        P.anotar(p)
+        if p in ('liberar', 'armando') or any(x in plano(c.t) for c in cs for x in SEGURIDAD):
+            return 'ocupada', None
+        if p == 'otra' and not ya and (not cs or not v.get('liberada') or
+                                       any(c.clase == 'EditText' and plano(c.t) not in VACIO for c in cs)):
+            return 'ocupada', None                 # puede ser la huella (no se deja leer) o algo que estás escribiendo
+        if p == 'chat':
+            if es_la_orden(cs, p, v, iguales):
+                return 'chat', cs
+            campo = [c for c in cs if c.clase == 'EditText']
+            if not ya and campo and plano(campo[0].t) not in VACIO:
+                return 'ocupada', None
+            if not van('salir', 4):
+                break
+            P.atras()
+        elif p == 'detalle':
+            if es_la_orden(cs, p, v, iguales):
+                chat = [c for c in cs if plano(c.t) == 'chat' and c.clic]
+                if len(chat) != 1 or not van('chat', 2):
+                    if len(caminos) < 2 or not van('salir', 4):
+                        break
+                    otro_camino()                  # sin botón de Chat acá: por la pestaña Chat
+                    P.atras()
+                    continue
+                P.tocar('Chat', chat[0])
+                continue
+            if not ya and any('pendiente de tu liberacion' in plano(c.t) for c in cs):
+                return 'ocupada', None             # estás por liberar otra
+            if not van('salir', 4):
+                break
+            P.atras()
+        elif p in ('exito', 'foto'):
+            if not van('salir', 4):
+                break
+            P.atras()
+        elif p == 'inicio':
+            if not van('inicio', 3):
+                break
+            boton_p2p = [c for c in cs if plano(c.t) == 'p2p']
+            if boton_p2p:
+                P.tocar('P2P', boton_p2p[0])
+            else:
+                P.tocar_p2p_sin_ver()
+        elif p == 'p2p':
+            n.pop('otra', None)
+            if not caminos:
+                break
+            anuncios = any(plano(c.t) == 'comercio por bloques' or plano(c.t).startswith('limite') for c in cs)
+            if en != caminos[0] or anuncios:
+                que = 'Órdenes' if caminos[0] == 'ordenes' else 'Chat'
+                tab = abajo(cs, que)
+                if not tab or not van('barra', 3):
+                    otro_camino()
+                    continue
+                en = caminos[0]
+                P.tocar(que + ' (abajo)', tab)
+                continue
+            if en == 'ordenes':
+                x, que = orden_en_lista(cs, v), 'la orden en la lista'
+            else:
+                x = [c for c in cs if v['apodo'] and b.compacto(c.t) == b.compacto(v['apodo']) and 200 < c.y < 2130]
+                x, que = x[0] if x else None, 'el trader en la lista'
+            if x:
+                if not van('entrar', 2):
+                    otro_camino()
+                    continue
+                P.tocar(que, x)
+                continue
+            tab = [c for c in cs if en == 'ordenes' and plano(c.t) in PESTANAS and c.y < 700 and not n.get('tab ' + plano(c.t))]
+            if tab:
+                n['tab ' + plano(tab[0].t)] = 1
+                P.tocar('la pestaña de la lista', tab[0])
+            elif van('bajar', 2):
+                P.deslizar(False)
+            else:
+                otro_camino()
+        else:
+            van('otra', 99)
+            if n['otra'] == 1:
+                P.esperar(1.5)                     # puede estar cargando
+            elif n['otra'] == 2:
+                if n.get('entrar'):
+                    otro_camino()                  # la orden se abrió en una pantalla que no conozco: por el otro lado
+                P.atras()
+            elif van('reiniciar', 1):
+                P.reiniciar()                      # vuelve al inicio, desde donde se sabe llegar
+                en, n['otra'] = '', 0
+            else:
+                break
+    return 'no llegué', None
+
+
 def mirar_chat(mov, ya=False, P=None, ahora=None, revisar=None, carpeta=None):
     """Una pasada por la pantalla, corta. ya=True: tocaste el botón, puede traer Binance al frente.
     Devuelve qué hizo (para el log y las pruebas)."""
@@ -575,27 +772,25 @@ def mirar_chat(mov, ya=False, P=None, ahora=None, revisar=None, carpeta=None):
             return 'no se abrió Binance'
     cs = P.leer()
     p = que_pantalla(cs)
-    if p == 'exito' and v.get('liberada'):
-        P.atras()                                  # "Vendido con éxito": ya está liberada, vuelve a la orden o al chat
-        cs = P.leer()
-        p = que_pantalla(cs)
-    if p == 'detalle' and es_la_orden(cs, p, v, iguales):
-        # entra solo una vez por etapa: si volviste al detalle para liberar, no te manda de nuevo al chat
-        if not ya and etapa in v.get('entro', []):
-            return 'en el detalle'
-        chat = [c for c in cs if plano(c.t) == 'chat' and c.clic]
-        if len(chat) != 1:
-            return 'sin botón Chat'
-        guardar(mov, entro=v.get('entro', []) + [etapa])
-        P.tocar('Chat', chat[0])
-        cs = P.leer()
-        p = que_pantalla(cs)
     if p != 'chat' or not es_la_orden(cs, p, v, iguales):
-        if p != 'liberar' and (ya or etapa not in v.get('guie', [])):
-            guardar(mov, guie=v.get('guie', []) + [etapa])
-            avisar(v, '📷 Abrí el chat de la orden', 'Binance no está en la orden de Bs %s. Entrá a su chat y sigo solo.'
-                   % bs(v['monto']))
-        return 'otra pantalla'
+        viajes = v.get('viajes', {}).get(etapa, 0)
+        if not ya and viajes >= VIAJES:
+            return 'otra pantalla'
+        r, cs = ir_al_chat(P, v, iguales, ya)
+        if r == 'ocupada':
+            P.cerrar_viaje(True)
+            if ya:
+                avisar(v, '✋ Estás en medio de otra orden', 'No toqué nada. Cuando termines, tocá el botón de nuevo.',
+                       extra=[boton(v, '📷 Buscar capture', 'ya')])
+            return 'ocupada'
+        paquete = P.cerrar_viaje(r == 'chat')
+        guardar(mov, viajes=dict(v.get('viajes', {}), **{etapa: viajes + 1}))
+        if r != 'chat':
+            if ya or viajes + 1 >= VIAJES:
+                avisar(v, '⚠️ No pude llegar al chat · Bs %s' % bs(v['monto']), 'Abrilo vos y sigo solo, o tocá el botón '
+                       'para que pruebe de nuevo. Mandale a Claude Descargas/%s.' % paquete,
+                       extra=[boton(v, '📷 Buscar capture', 'ya')])
+            return 'no llegué al chat'
     campo = [c for c in cs if c.clase == 'EditText']
     if campo and plano(campo[0].t) not in VACIO:
         return 'estás escribiendo'
@@ -673,7 +868,34 @@ def comando(mov, que):
     return mirar_chat(mov, ya=True)
 
 
+def estado():
+    """--estado: qué viene pasando, para mandarle a Claude (sin nombres ni cuentas)."""
+    print('versión:', subprocess.run(['git', '-C', os.path.dirname(os.path.abspath(__file__)), 'log', '-1', '--format=%h %cd %s'],
+                                     capture_output=True, text=True).stdout.strip())
+    print('ahora:', time.strftime('%d/%m %H:%M:%S'))
+    for v in leer_ventas().values():
+        print('venta', v['mov'], 'Bs', bs(v['monto']), 'armada', time.strftime('%H:%M:%S', time.localtime(v['armada'])),
+              {k: v.get(k) for k in ('orden', 'vista', 'pagada', 'liberada', 'pedida', 'foto', 'mandar', 'rendida', 'viajes')})
+    for ruta, busco in (('~/escuchar_ntfy.log', 'escuchando|armo la orden|terminó|ventas de Binance|lista en vivo|MOV-'),
+                        ('~/binance_orden.log', r'^---|anoté|FRENADO|casilla'), ('~/capture_binance.log', '.')):
+        print('==', ruta)
+        try:
+            with open(os.path.expanduser(ruta), errors='replace') as f:
+                lineas = [x.rstrip()[:200] for x in f if re.search(busco, x)]
+        except OSError:
+            lineas = ['(no está)']
+        print('\n'.join(re.sub(r'https?://\S+', '(link)', x) for x in lineas[-25:]))
+
+
 if __name__ == '__main__':
+    if sys.argv[1:] == ['--estado']:
+        estado()
+        sys.exit(0)
+    if sys.argv[1:] == ['--ultima']:       # busca el capture de la última venta que quedó pendiente
+        pendientes_ = sorted((v for v in leer_ventas().values() if v['orden']), key=lambda v: v['armada'])
+        if not pendientes_:
+            sys.exit('No hay ninguna venta pendiente de capture.')
+        sys.argv[1:] = [pendientes_[-1]['mov'], 'ya']
     if len(sys.argv) < 2:
         print(__doc__)
         sys.exit(2)

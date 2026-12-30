@@ -1427,8 +1427,9 @@ def recorrido(link):
     if monto_ok:
         try:                                   # 30/12: el capture del chat al cliente, después de que liberes
             import capture_binance
-            capture_binance.anotar(link, monto, ELEGIDO['apodo'])
-        except (OSError, ValueError) as e:
+            if capture_binance.anotar(link, monto, ELEGIDO['apodo']):
+                paso('anoté la venta para el capture')
+        except Exception as e:  # noqa: BLE001  (nunca frena la orden)
             paso('no anoté la venta para el capture: %s' % e)
     if copiar_datos(link):
         texto += ' 📋 Datos copiados: pegalos en el chat.'
