@@ -194,11 +194,15 @@ function guardarCuenta_(cliente, p, cuando) {
   if (c.clientes.indexOf(cliente) === -1) c.clientes.push(cliente);
   if (!esTitular_(c.titular) && p.titular) c.titular = p.titular;   // también si lo guardado era una frase
   if (p.aMano && p.titular) c.titular = p.titular;                  // 30/12: el que pegaste a mano corrige al agendado
+  if (p.deCampos) {                                                 // 30/12: los campos de la página: lo que ves es lo que queda
+    c.titular = p.titular || ''; c.cedula = p.cedula; c.banco = p.banco; delete c.avisoCedula;
+  }
   var fila = sh.getRange(c.fila, 1, 1, ENC_AGENDA.length).getValues()[0];
   fila[AG.BANCO] = "'" + c.banco;    // el apóstrofo lo guarda como texto: Sheets no se come el 0 (no se ve en la celda)
   fila[AG.NUM] = "'" + c.numero;
   fila[AG.CLI] = c.clientes.join(' | ');
   fila[AG.TIT] = c.titular;
+  fila[AG.CI] = c.cedula;
   if (cuando === 'uso') {
     fila[AG.EST] = AG_AGENDADA; fila[AG.VECES] = c.veces + 1; fila[AG.USO] = ahora;
     c.estado = AG_AGENDADA; c.veces++;
@@ -238,10 +242,11 @@ function cuentasDelCliente_(cliente, agenda) {
 
 /** Al aprobar: deja la cuenta AGENDADA y suma un uso. texto = datos pegados en la página (opcional). */
 function usarCuentaAgenda_(cliente, clave, texto) {
-  var p = null;
-  if (texto && String(texto).trim()) {
-    p = leerDatosPago_(texto, true);
-    if (!p) throw new Error('No reconocí los datos pegados (falta teléfono o cuenta, cédula o banco)');
+  var p = cuentaPegada_(texto);   // 30/12: los campos de la página (o el texto pegado)
+  if (p) {
+    var c = guardarCuenta_(cliente, p, 'uso');
+    quitarReemplazada_(cliente, p);
+    return c;
   } else if (clave) {
     p = leerAgenda_().filter(function (x) { return x.clave === clave; })[0];
     if (!p) throw new Error('Esa cuenta ya no está en la Agenda');
@@ -344,4 +349,97 @@ function probarReglasAgenda() {
     var p = leerDatosPago_(m);
     Logger.log(m.replace(/\n/g, ' / ') + '\n   → ' + (p ? lineasCuenta_(p).join(' · ') : 'no son datos de pago'));
   });
+}
+
+
+/* ─────────── 30/12: "Otra cuenta" en campos (nombre, cuenta o teléfono, cédula, banco) ───────────
+ * Lo pegado se reparte en campos que se pueden corregir; cada campo dice qué tiene mal ("la cuenta tiene 19 dígitos,
+ * van 20"). Lo que se guarda es exactamente lo que queda en los campos. La página no completa dígitos sola.
+ */
+
+/** Lo pegado → { nombre, numero, cedula, banco } aunque falte algo o esté mal (para llenar los campos). */
+function desarmarPegado_(texto) {
+  var p = leerDatosPago_(texto, true);
+  if (p) return { nombre: p.titular || '', numero: p.numero, cedula: String(p.cedula), banco: p.banco };
+  var f = { nombre: '', numero: '', cedula: '', banco: '' };
+  String(texto || '').split(/\n/).forEach(function (l) {
+    l = l.trim();
+    if (!l) return;
+    var d = soloDigitos_(l);
+    var letras = l.replace(/[^A-Za-zÁÉÍÓÚáéíóúÑñ ]/g, ' ').replace(/\s+/g, ' ').trim();
+    if (d.length >= 14 && /^0?1/.test(d)) { if (!f.numero) f.numero = d; }            // cuenta, aunque le falte un dígito
+    else if (d.length >= 10 && /^(?:58)?0?4/.test(d)) { if (!f.numero) f.numero = d; } // teléfono
+    else if (d.length === 4 && /^01/.test(d)) { if (!f.banco) f.banco = d; }
+    else if (d.length >= 5 && d.length <= 10) { if (!f.cedula) f.cedula = (/^\s*[eE]/.test(l) ? 'E' : 'V') + d; }
+    if (!d && letras && !f.banco && esNombreBanco_(letras)) {
+      var n = sinTildes_(letras);
+      for (var i = 0; i < NOMBRES_BANCO.length; i++) if (n.indexOf(NOMBRES_BANCO[i][0]) !== -1) { f.banco = NOMBRES_BANCO[i][1]; break; }
+    } else if (!d && !f.nombre && esTitular_(letras, true)) f.nombre = mayusculaInicial_(letras);
+  });
+  if (/^01\d{2}/.test(f.numero)) f.banco = f.numero.slice(0, 4);
+  return f;
+}
+
+/**
+ * Revisa los campos y dice qué tiene mal cada uno. Va también a la página tal cual (toString): no usa nada de afuera,
+ * bancos = BANCOS_VE. Devuelve { ok, errores: { numero, cedula, banco }, aviso, tipo, numero, cedula, banco, nombre }.
+ */
+function validarCampos_(f, bancos) {
+  var e = {}, tipo = '';
+  var n = String(f.numero || '').replace(/\D/g, '');
+  var ci = String(f.cedula || '').replace(/\D/g, '').replace(/^0+/, '');
+  var b = String(f.banco || '');
+  if (/^58/.test(n) && n.length === 12) n = '0' + n.slice(2);
+  if (/^4/.test(n)) n = '0' + n;
+  if (!n) e.numero = 'Falta la cuenta (20 dígitos) o el teléfono (11).';
+  else if (/^01/.test(n)) {
+    tipo = 'TRANSF';
+    if (n.length !== 20) e.numero = 'La cuenta tiene ' + n.length + ' dígitos, van 20.';
+    else { b = n.slice(0, 4); if (!bancos[b]) e.numero = 'La cuenta empieza con ' + b + ': no es un código de banco que conozca.'; }
+  } else if (/^04/.test(n)) {
+    tipo = 'PM';
+    if (n.length !== 11) e.numero = 'El teléfono tiene ' + n.length + ' dígitos, van 11 (0414…).';
+    else if (!/^04(?:12|14|16|22|24|26)/.test(n)) e.numero = 'El teléfono tiene que empezar con 0412, 0414, 0416, 0422, 0424 o 0426.';
+    if (!bancos[b]) e.banco = 'Elegí el banco.';
+  } else e.numero = 'No parece cuenta (empieza con 01) ni teléfono (empieza con 04).';
+  if (!ci) e.cedula = 'Falta la cédula.';
+  else if (ci.length < 6 || ci.length > 9) e.cedula = 'La cédula tiene ' + ci.length + ' dígitos: van de 6 a 9.';
+  var nombre = String(f.nombre || '').replace(/[^A-Za-zÁÉÍÓÚáéíóúÑñ ]/g, ' ').replace(/\s+/g, ' ').trim();
+  var aviso = tipo === 'TRANSF' && b !== '0105' && !nombre
+    ? 'Sin nombre no sale por Mercantil (lo pide para transferir a otro banco). Para Binance no hace falta.' : '';
+  return { ok: !Object.keys(e).length, errores: e, aviso: aviso, tipo: tipo, numero: n,
+           cedula: (/^\s*[eE]/.test(String(f.cedula || '')) ? 'E' : 'V') + ci, banco: b, nombre: nombre };
+}
+
+/** Los campos de la página → cuenta para guardar, o un error con lo que está mal. */
+function cuentaDeCampos_(f) {
+  var v = validarCampos_(f, BANCOS_VE);
+  if (!v.ok) throw new Error(['numero', 'cedula', 'banco'].map(function (k) { return v.errores[k]; }).filter(Boolean).join(' '));
+  return { tipo: v.tipo, numero: v.numero, banco: v.banco, cedula: normCedula_(v.cedula), titular: mayusculaInicial_(v.nombre),
+           clave: (v.tipo === 'PM' ? 'PM:' : 'TR:') + v.numero, aMano: true, deCampos: true, reemplaza: String(f.reemplaza || '') };
+}
+
+/** Lo que viene de la página como "datos pegados": los campos (objeto) o el texto (string). null si no hay nada. */
+function cuentaPegada_(x) {
+  if (x && typeof x === 'object') return cuentaDeCampos_(x);
+  if (!x || !String(x).trim()) return null;
+  var p = leerDatosPago_(x, true);
+  if (!p) throw new Error('No entendí los datos pegados: falta teléfono o cuenta, cédula o banco.');
+  return p;
+}
+
+/** Texto de lo pegado (para ver si son varias cuentas con montos): el del recuadro, venga como string o en los campos. */
+function textoPegado_(x) {
+  return x && typeof x === 'object' ? String(x.texto || '') : String(x || '');
+}
+
+/**
+ * Después de guardar una editada (botón "editar" de la tarjeta): si cambiaste el número, la vieja deja de ser de este
+ * cliente, así no quedan las dos.
+ */
+function quitarReemplazada_(cliente, p) {
+  if (!p || !p.reemplaza || p.reemplaza === p.clave) return;
+  try {
+    if (!eliminarCuentaAgenda_(cliente, p.reemplaza) && typeof ocultarAgenda_ === 'function') ocultarAgenda_(cliente, p.reemplaza);
+  } catch (e) { logError_('AGENDA', e.message || e); }
 }
