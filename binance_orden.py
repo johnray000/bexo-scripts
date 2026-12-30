@@ -1424,6 +1424,12 @@ def recorrido(link):
     base = guardar('listo')
     faltan = [x for x, ok in (('el monto', monto_ok), ('el método', metodo_ok), ('la casilla', casilla_ok)) if not ok]
     texto, alerta = resumen(principal, ELEGIDO, monto, metodo, faltan, base)
+    if monto_ok:
+        try:                                   # 30/12: el capture del chat al cliente, después de que liberes
+            import capture_binance
+            capture_binance.anotar(link, monto, ELEGIDO['apodo'])
+        except (OSError, ValueError) as e:
+            paso('no anoté la venta para el capture: %s' % e)
     if copiar_datos(link):
         texto += ' 📋 Datos copiados: pegalos en el chat.'
     # alta (4): aparece arriba de la pantalla con una vibración corta (la 5 de ntfy vibra largo y repetido)

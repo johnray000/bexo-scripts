@@ -8,7 +8,7 @@ está en `BINANCE_ORDEN.md`; esto es lo que hay que saber para usarlo.
 - **29/12/2026 · El capture al cliente (Mercantil):** cuando Mercantil muestra el pago **exitoso** después de tu
   huella (Tpago o transferencia), el teléfono saca la captura y se la manda al cliente por WhatsApp (sección 6d).
   Con la pantalla roja ("Algo ha salido mal…") o un cartel de error no le manda nada: el aviso te lo dice y la
-  pantalla queda en Descargas. Binance todavía no: falta grabar las pantallas de la orden y el chat.
+  pantalla queda en Descargas. Binance: desde el 30/12, sección 6e.
 
 - **23/12/2026 · Responder audios:** si el audio que transcribís con ✍️ es de un cliente, la misma notificación trae
   la respuesta armada (cotización, alias, disponibilidad) y **📤 Enviar**, como un mensaje escrito. Un audio ya no
@@ -203,6 +203,18 @@ Después de tu huella, `mercantil_pago.py` y `mercantil_transferencia.py` espera
 - Un pago a mano (sin comprobante) no manda nada. La foto nunca pasa por ntfy.
 - Probar que WAHA deja mandar fotos: `probarCaptureCliente` (29_CaptureCliente.gs) te manda a vos un cuadrado verde.
 - Pruebas sin teléfono: `python3 pruebas/probar_capture_cliente.py` y `node pruebas/probar_capture_cliente_appscript.js`.
+
+## 6e. El capture de Binance al cliente (30/12)
+
+`capture_binance.py`, manejado por `escuchar_ntfy.py`. Solo para ventas armadas desde la tarjeta (✅ Armar en Binance):
+1. Con la orden lista, `binance_orden.py` la anota en `~/.binance_ventas.json`. Tocás Realizar Orden como siempre.
+2. Cada 30 s mira tus órdenes por la API. Cuando el trader marca pagado, busca la imagen en el chat, la baja y la
+   planilla la lee: si es un comprobante por esos Bs avisa "📷 Tengo el capture"; si no coincide, "📤 Mandar igual".
+3. A los 5 min de pagado sin imagen la pide en el chat, una vez (`MENSAJE` y `PEDIR_A_LOS_S`).
+4. Se la manda al cliente **recién cuando la orden figura liberada** (tu huella). Cancelada: nada, y botón Rearmar.
+
+Nunca toca "Pago recibido" ni "Confirmar liberación". Si estás en otra app no te saca: avisa con "📷 Buscar capture".
+Log: `~/capture_binance.log`. Prueba sin teléfono: `python3 pruebas/probar_capture_binance.py`.
 
 ## 6a. Transferencias por Mercantil (🏦 Transf Mercantil)
 

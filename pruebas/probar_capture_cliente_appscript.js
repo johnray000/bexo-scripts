@@ -34,4 +34,13 @@ r=ctx.captureClienteWeb_({captureCliente:'MOV-1#4',imagen:'',token:'tok'});
 ver('foto vacía',r.error==='la foto llegó vacía',r);
 respuesta={code:201,txt:'{}'};
 ver('probarCaptureCliente te la manda a vos',ctx.probarCaptureCliente().ok&&enviados[enviados.length-1].p.chatId==='59899000000@c.us',enviados[enviados.length-1]);
+// 30/12: el capture del chat de Binance se lee antes de darlo por bueno, sin mandar nada
+const antes=enviados.length, rev=(lectura,monto)=>{ctx.leerComprobante_=()=>lectura;return ctx.captureClienteWeb_({captureCliente:'MOV-1',revisar:true,monto:monto,imagen:img,token:'tok'});};
+ver('revisar: mismo monto',rev({es_comprobante:true,monto:47600},47600).ok===true);
+ver('revisar: otro monto',/dice Bs 40000/.test(rev({es_comprobante:true,monto:40000},47600).error));
+ver('revisar: no es comprobante',rev({es_comprobante:false},47600).error==='no es un comprobante');
+ver('revisar: no se pudo leer',rev(null,47600).error==='no pude leerlo');
+ver('revisar no manda nada',enviados.length===antes);
+ctx.captureClienteWeb_({captureCliente:'MOV-1#7',imagen:'/9j/'+img,token:'tok'});
+ver('un JPG va como JPG',enviados[enviados.length-1].p.file.mimetype==='image/jpeg');
 console.log(bien+'/'+total+' bien'); process.exit(bien===total?0:1);

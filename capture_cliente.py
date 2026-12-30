@@ -68,6 +68,21 @@ def mandar(mov, png, origen, env=ENV_PLANILLA, abrir=None):
     return False, d.get('error') or 'la planilla no dijo por qué'
 
 
+def revisar(mov, foto, monto, env=ENV_PLANILLA, abrir=None):
+    """La planilla lee la imagen (la misma lectura de los comprobantes): ¿es un comprobante por esos Bs?
+    Devuelve (True, '') o (False, motivo en palabras). No manda nada al cliente."""
+    try:
+        cfg = leer_env(env)
+        cuerpo = json.dumps({'captureCliente': mov, 'revisar': True, 'monto': monto, 'token': cfg['ORDENES_TOKEN'],
+                             'imagen': base64.b64encode(foto).decode()}).encode()
+        req = urllib.request.Request(cfg['WEBAPP_URL'], data=cuerpo, headers={'Content-Type': 'application/json'})
+        with (abrir or urllib.request.urlopen)(req, timeout=90) as resp:
+            d = json.loads(resp.read().decode())
+    except (OSError, ValueError, KeyError) as e:
+        return False, 'no pude leerlo (%s)' % e
+    return (True, '') if d.get('ok') else (False, d.get('error') or 'no pude leerlo')
+
+
 def capture_al_cliente(mov, origen, nombre='capture', crudo=None, abrir=None, env=ENV_PLANILLA):
     """Saca la captura y la manda. Devuelve la línea para el aviso de ntfy (sin datos del cliente)."""
     png, ruta = sacar_captura(nombre, crudo=crudo)
