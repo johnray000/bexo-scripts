@@ -438,6 +438,9 @@ function paginaPreOrden_(p) {
     '.cp{width:auto;flex:none;font-size:14px;font-weight:700;letter-spacing:.04em;color:#1f7a4d;background:#fff;border:2px solid #1f7a4d;' +
     'border-radius:10px;padding:12px 14px;margin:0}.cp.ok2{background:#1f7a4d;color:#fff}' +
     'details{margin-top:8px}textarea{width:100%;box-sizing:border-box;font-size:15px;padding:8px;border:1px solid #d0d5dd;border-radius:10px;margin-top:6px}' +
+    '.fc .fl{display:block;font-size:12px;color:#6b7280;margin-top:8px}.fc input,.fc select{display:block;width:100%;box-sizing:border-box;' +
+    'font-size:16px;padding:8px;border:1px solid #d0d5dd;border-radius:8px;margin-top:2px;background:#fff;color:#1d2433}' +
+    '.del.ed{color:#2563eb}.fc .mal{border-color:#b91c1c;background:#fef2f2}.fe{display:block;color:#b91c1c;font-size:13px}#f_tipo{color:#1f7a4d}' +
     '.av{background:#fff7e6;color:#8a5a00;border-radius:8px;padding:6px 10px;font-size:13px;margin:8px 0 0}' +
     '.an{font-size:14px;line-height:1.4;white-space:normal;word-break:break-word}.an a{color:#2563eb}.an a.bin{color:#1d2433}' +
     '.bin{display:block;text-align:center;font-size:17px;font-weight:700;color:#fff;background:#f0b90b;border-radius:12px;padding:12px;margin-top:8px;text-decoration:none}' +
@@ -497,7 +500,33 @@ function paginaPreOrden_(p) {
     'function $(i){return document.getElementById(i);}var m=$("m");' +
     'function f(n){return Math.round(n).toLocaleString("es-AR");}' +
     'm.oninput=function(){var v=Number(m.value)||0;$("mv").textContent=f(v);$("calc").textContent="= "+f(v)+" ARS × "+tt;$("bs").textContent=f(v>0?Math.ceil(Math.round(v*t*100)/10000)*100:0);};' +
-    'function sel(){return A?["",""]:[(document.querySelector("input[name=cta]:checked")||{}).value||"",($("tx")||{}).value||""];}' +
+    // 30/12: "Otra cuenta" en campos: lo que se manda es lo que se ve en los campos (o el texto, si son varias cuentas)
+    'var VC=' + validarCampos_.toString() + ',BV=' + JSON.stringify(BANCOS_VE) + ',VARIAS=false;' +
+    'function campos(){var n=$("f_num");if(!n||VARIAS)return null;var f={nombre:$("f_nom").value,numero:n.value,cedula:$("f_ci").value,' +
+    'banco:$("f_ban").value,reemplaza:$("f_rem").value,texto:($("tx")||{}).value||""};' +
+    'return (f.numero.trim()||f.cedula.trim()||f.nombre.trim())?f:null;}' +
+    'function revisar(){var f=campos(),v=f?VC(f,BV):null;if(!$("f_num"))return v;' +
+    '[["numero","f_num"],["cedula","f_ci"],["banco","f_ban"]].forEach(function(x){var e=v&&v.errores[x[0]]||"";$("e_"+x[0]).textContent=e;' +
+    '$(x[1]).classList.toggle("mal",!!e);});' +
+    'var av=$("e_av");av.textContent=v?v.aviso:"";av.style.display=v&&v.aviso?"":"none";' +
+    '$("f_tipo").textContent=v&&v.tipo?(v.tipo==="PM"?"· Pago Móvil":"· Transferencia"):"";' +
+    'if(v&&v.tipo==="TRANSF"&&BV[v.numero.slice(0,4)])$("f_ban").value=v.numero.slice(0,4);$("f_ban").disabled=!!(v&&v.tipo==="TRANSF");' +
+    'lblMer();return v;}' +
+    'function llenar(f,rem){$("f_nom").value=f.nombre||"";$("f_num").value=f.numero||"";$("f_ci").value=String(f.cedula||"").replace(/^V/i,"");' +
+    '$("f_ban").value=f.banco||"";$("f_rem").value=rem||"";' +
+    'if(campos())document.querySelectorAll("input[name=cta]").forEach(function(r){r.checked=false;});revisar();}' +
+    'function verCampos(si){$("fc").querySelectorAll("label,.fe").forEach(function(el){el.style.display=si?"":"none";});}' +
+    'var tPeg=null;function pegado(){clearTimeout(tPeg);var t=$("tx").value;if(!t.trim()){VARIAS=false;$("f_var").style.display="none";verCampos(true);lblMer();return;}' +
+    'tPeg=setTimeout(function(){$("e_av").style.display="";$("e_av").textContent="Leyendo los datos...";' +
+    'google.script.run.withSuccessHandler(function(x){if($("tx").value!==t)return;VARIAS=x.varias;$("f_var").style.display=VARIAS?"":"none";' +
+    '$("f_var").textContent="Son varias cuentas con sus montos: tocá Usar esta y se divide.";verCampos(!VARIAS);' +
+    'llenar(x.campos,$("f_rem").value);}).withFailureHandler(function(e){$("e_av").textContent="Error: "+e.message;})' +
+    '.desarmarPegadoWeb(K,MOV,t);},500);}' +
+    // los campos con algo mal no se mandan: se marca qué falta al lado de cada uno
+    'function sel(){if(A)return["",""];var c=(document.querySelector("input[name=cta]:checked")||{}).value||"",f=campos();' +
+    'if(f){var v=revisar();if(!v.ok)return null;return[c,f];}return[c,($("tx")||{}).value||""];}' +
+    'function lineasCampos(){var f=campos();if(!f)return"";var v=VC(f,BV);if(!v.ok)return"";' +
+    'return[v.numero,v.nombre,v.cedula.replace(/^V/,""),v.banco+" "+(BV[v.banco]||""),v.tipo==="PM"?"Pago Movil":"Transfer"].filter(String).join("\\n");}' +
     // 24_Reparto.gs: botones de cada pago y "No dividir"
     // 23/12: ✅ Binance copia los datos de esa cuenta (los mismos de COPIAR) para pegarlos en el chat de la orden
     'function cpDe(el){var d=el&&el.closest(".dt"),c=d&&d.querySelector(".cp");if(c)cp(c.getAttribute("data-v"));return !!c;}' +
@@ -519,28 +548,35 @@ function paginaPreOrden_(p) {
     // REF es el primero que saltaste, para mostrar cuánto peor es el precio del siguiente.
     'var SALT=[],REF=null,ULT=null;' +
     'function pct(p){var d=(p/REF.precio-1)*100;return(d>0?"+":"")+d.toLocaleString("es-AR",{minimumFractionDigits:2,maximumFractionDigits:2})+"%";}' +
-    'function buscar(b){var s=sel();$("an").innerHTML="Buscando anuncio...";$("sal").style.display="none";' +
+    'function buscar(b){var s=sel();if(!s){msg("Corregí lo marcado en rojo en Otra cuenta.",true);return;}$("an").innerHTML="Buscando anuncio...";$("sal").style.display="none";' +
     'run(b,"rebuscarAnuncioWeb",[K,MOV,Number(m.value),s[0],s[1],SALT],function(x){$("an").className="an";$("an").innerHTML=x.html;msg("");' +
     'ULT=x.apodo?x:null;if(ULT){$("sal").textContent="⛔ Saltar "+x.apodo+" y buscar el siguiente";$("sal").style.display="";}' +
     'if(REF&&ULT){$("dif").textContent="Diferencia vs "+REF.apodo+": "+pct(ULT.precio)+" (saltados: "+SALT.join(", ")+")";$("dif").style.display="";}' +
     'else if(REF){$("dif").textContent="Sin más anuncios (saltados: "+SALT.join(", ")+")";$("dif").style.display="";}});}' +
     '$("bus").onclick=function(){buscar(this);};' +
     '$("sal").onclick=function(){if(!ULT)return;if(!REF)REF=ULT;SALT.push(ULT.apodo);buscar(this);};' +
-    '$("ok").onclick=function(){var s=sel();run(this,"confirmarPreOrdenWeb",[K,MOV,Number(m.value),s[0],s[1]],' +
+    '$("ok").onclick=function(){var s=sel();if(!s){msg("Corregí lo marcado en rojo en Otra cuenta.",true);return;}run(this,"confirmarPreOrdenWeb",[K,MOV,Number(m.value),s[0],s[1]],' +
     'function(x){$("conf").innerHTML=x.html;$("est").textContent=x.estado;modo(true);msg(x.msg);});};' +
     // Usar esta / Binance / Mercantil: guardan la cuenta marcada (o la pegada) para esta operación y, los dos
     // últimos, arman igual que los botones de la tarjeta en ntfy
-    'function usar(b,acc){var s=sel();$("ru").className="ok";$("ru").textContent="...";' +
+    'function usar(b,acc){var s=sel();if(!s){$("ru").className="ok err";$("ru").textContent="Corregí lo marcado en rojo en Otra cuenta.";return;}$("ru").className="ok";$("ru").textContent="...";' +
     'run(b,"elegirCuentaWeb",[K,MOV,s[0],s[1],acc],function(x){msg("");if(x.html){$("pend").innerHTML=x.html;enlazar();}' +
     '$("ru").className=x.ok?"ok":"ok err";$("ru").textContent=x.msg;});}' +
-    'function enlazar(){$("usa").onclick=function(){usar(this,"");};$("abin").onclick=function(){cpDe(document.querySelector("input[name=cta]:checked"));usar(this,"binance");};' +
+    'function enlazar(){$("usa").onclick=function(){usar(this,"");};$("abin").onclick=function(){var lc=lineasCampos();if(lc)cp(lc);else cpDe(document.querySelector("input[name=cta]:checked"));usar(this,"binance");};' +
     '$("amer").onclick=function(){usar(this,"mercantil");};' +
     // 15/12: el botón de Mercantil dice PM o Transf según la marcada; con datos pegados, "Mercantil" a secas
-    'var tx=$("tx");document.querySelectorAll("input[name=cta]").forEach(function(r){r.onchange=lblMer;});if(tx)tx.oninput=lblMer;lblMer();}' +
+    'var tx=$("tx");document.querySelectorAll("input[name=cta]").forEach(function(r){r.onchange=function(){if($("f_lim")&&campos())$("f_lim").onclick();lblMer();};});if(tx)tx.oninput=pegado;' +
+    '["f_nom","f_num","f_ci","f_ban"].forEach(function(i){if($(i))$(i).oninput=$(i).onchange=revisar;});' +
+    'if($("f_lim"))$("f_lim").onclick=function(){$("tx").value="";VARIAS=false;$("f_var").style.display="none";verCampos(true);llenar({},"");};lblMer();}' +
     'function lblMer(){var r=document.querySelector("input[name=cta]:checked"),t=$("tx"),b=$("amer");if(!b)return;' +
-    'var m=t&&t.value.trim()?"📲 Mercantil":r?r.getAttribute("data-m"):"";b.textContent=m||"📲 Mercantil";}' +
+    'var f=campos(),v=f&&VC(f,BV),m=v&&v.tipo?(v.tipo==="PM"?"📲 PM Mercantil":"🏦 Transf Mercantil"):t&&t.value.trim()?"📲 Mercantil":r?r.getAttribute("data-m"):"";' +
+    'b.textContent=m||"📲 Mercantil";}' +
+    // "editar" de una tarjeta: sus datos pasan a los campos de Otra cuenta; al usarla se guarda corregida (sin eliminarla)
+    'document.addEventListener("click",function(e){var b=e.target.closest(".ed");if(!b)return;e.preventDefault();e.stopPropagation();' +
+    'var d=$("tx").closest("details");d.open=true;$("tx").value="";VARIAS=false;$("f_var").style.display="none";verCampos(true);' +
+    'llenar(JSON.parse(b.getAttribute("data-f")),b.getAttribute("data-c"));$("fc").scrollIntoView({behavior:"smooth",block:"center"});},true);' +
     // "eliminar": primer toque pregunta, el segundo borra la cuenta de este cliente en la Agenda
-    'document.addEventListener("click",function(e){var b=e.target.closest(".del");if(!b)return;e.preventDefault();e.stopPropagation();' +
+    'document.addEventListener("click",function(e){var b=e.target.closest(".del");if(!b||b.classList.contains("ed")||b.id==="f_lim")return;e.preventDefault();e.stopPropagation();' +
     'if(!b.classList.contains("si")){b.classList.add("si");b.textContent="¿seguro? tocá de nuevo";' +
     'setTimeout(function(){b.classList.remove("si");b.textContent="eliminar";},4000);return;}' +
     'run(b,"eliminarCuentaWeb",[K,MOV,b.getAttribute("data-c")],function(x){if(x.html){$("pend").innerHTML=x.html;enlazar();}' +
@@ -571,7 +607,9 @@ function htmlCuentasPend_(cliente, movId) {
       (marcada ? ' checked' : '') + '><div style="flex:1;min-width:0">' + bloqueDatos_(lineasCuenta_(c)) +
       (faltaNombreMercantil_(c) ? '<div class="av">Falta el nombre del titular: Mercantil lo pide para transferir a otro banco. ' +
         'Pegala de nuevo en "Otra cuenta" con el nombre en una línea.</div>' : '') +
-      '<div class="s">' + sello + '<button type="button" class="del" data-c="' + esc(c.clave) + '">eliminar</button></div></div></label>';
+      '<div class="s">' + sello + '<button type="button" class="del ed" data-c="' + esc(c.clave) + '" data-f="' +
+      esc(JSON.stringify({ nombre: camposCuenta_(c)[4], numero: c.numero, cedula: normCedula_(c.cedula), banco: c.banco })) +
+      '">editar</button><button type="button" class="del" data-c="' + esc(c.clave) + '">eliminar</button></div></div></label>';
   };
   var elegida = cuentaElegida_(movId);
   var sug = elegida ? { cuenta: elegida, motivo: 'elegida' } : cuentaSugerida_(cliente, ctas);
@@ -596,7 +634,8 @@ function htmlCuentasPend_(cliente, movId) {
   if (resto.length) pend.push('<details><summary class="s">Ver ' + resto.length + ' cuenta' + (resto.length === 1 ? '' : 's') +
     ' más</summary>' + resto.join('') + '</details>');
   pend.push('<details' + (lista.length ? '' : ' open') + '><summary class="s">Otra cuenta: pegá los datos</summary>' +
-    '<textarea id="tx" rows="4" placeholder="Pegá los datos como te llegaron: 0102 0412... cédula... (con dos cuentas y sus montos, se divide)"></textarea></details>');
+    '<textarea id="tx" rows="4" placeholder="Pegá los datos como te llegaron: abajo se separan y los podés corregir (con dos cuentas y sus montos, se divide)"></textarea>' +
+    htmlCamposCuenta_() + '</details>');
   // "Usar esta": la cuenta marcada (o la pegada, que se guarda en la Agenda) queda para esta operación: la usan los
   // botones de abajo, los de la tarjeta en ntfy y FIN.
   pend.push('<button type="button" class="b b2" id="usa">👉 Usar esta</button>' +
@@ -612,6 +651,23 @@ function faltaNombreMercantil_(c) {
   return c.tipo === 'TRANSF' && pagaMercantil_(c) && String(c.numero).slice(0, 4) !== '0105' && !camposCuenta_(c)[4];
 }
 
+/** 30/12: los campos de "Otra cuenta". Cada uno con su línea de error (la llena la página con validarCampos_). */
+function htmlCamposCuenta_() {
+  var bancos = Object.keys(BANCOS_VE).sort().map(function (b) {
+    return '<option value="' + b + '">' + b + ' ' + escHtml_(BANCOS_VE[b]) + '</option>';
+  }).join('');
+  var campo = function (id, rotulo, input) {
+    return '<label class="fl">' + rotulo + input + '</label><span class="fe" id="e_' + id + '"></span>';
+  };
+  return '<div id="fc" class="fc"><p class="s" id="f_var" style="display:none"></p>' +
+    campo('nombre', 'Nombre del titular', '<input id="f_nom" autocomplete="off" autocapitalize="words">') +
+    campo('numero', 'Cuenta (20 dígitos) o teléfono (11) <b id="f_tipo"></b>', '<input id="f_num" inputmode="numeric" autocomplete="off">') +
+    campo('cedula', 'Cédula', '<input id="f_ci" autocomplete="off">') +
+    campo('banco', 'Banco', '<select id="f_ban"><option value="">Elegí el banco</option>' + bancos + '</select>') +
+    '<input type="hidden" id="f_rem"><p class="av" id="e_av" style="display:none"></p>' +
+    '<button type="button" class="del" id="f_lim">limpiar</button></div>';
+}
+
 function escHtml_(t) {
   return String(t === undefined || t === null ? '' : t).replace(/&/g, '&amp;').replace(/</g, '&lt;')
     .replace(/>/g, '&gt;').replace(/"/g, '&quot;');
@@ -625,11 +681,8 @@ function bloqueDatos_(lineas) {
 
 /** Cuenta para buscar el anuncio desde la página: datos pegados, la elegida o (si ya está confirmada) la de Destino. */
 function cuentaParaBuscar_(r, sh, clave, texto) {
-  if (texto && String(texto).trim()) {
-    var p = leerDatosPago_(texto, true);
-    if (!p) throw new Error('No reconocí los datos pegados (falta teléfono o cuenta, cédula o banco)');
-    return p;
-  }
+  var p = cuentaPegada_(texto);   // 30/12: los campos de "Otra cuenta" (10_AgendaCuentas.gs)
+  if (p) return p;
   if (clave) return leerAgenda_().filter(function (x) { return x.clave === clave; })[0] || null;
   var f = String(r.datos[colEncabezado_(sh, COL_DESTINO) - 1] || '').split(' · ');
   return f.length >= 4 ? { tipo: f[0] === 'PM' ? 'PM' : 'TRANSF', banco: String(f[1]).slice(0, 4) } : null;
@@ -823,6 +876,27 @@ function eliminarCuentaWeb(k, id, clave) {
 }
 
 /**
+ * 30/12: al pegar en "Otra cuenta", la página pide los campos. Si la cuenta ya está en la Agenda, completa lo que
+ * no vino (nombre, cédula) con lo agendado. varias = son varias cuentas con montos (eso lo divide Usar esta).
+ */
+function desarmarPegadoWeb(k, id, texto) {
+  if (k !== claveNext_()) throw new Error('No autorizado');
+  var varias = false;
+  try { var x = resolverPiezas_(piezasDeMensaje_(texto), esMitad_(texto)); varias = !!x && x.tipo !== 'una'; } catch (e) {}
+  var f = desarmarPegado_(texto);
+  var v = validarCampos_(f, BANCOS_VE);
+  if (v.tipo) {
+    var c = leerAgenda_().filter(function (a) { return a.clave === (v.tipo === 'PM' ? 'PM:' : 'TR:') + v.numero; })[0];
+    if (c) {
+      if (!f.nombre) f.nombre = camposCuenta_(c)[4];
+      if (!f.cedula) f.cedula = c.cedula;
+      if (!f.banco) f.banco = c.banco;
+    }
+  }
+  return { campos: f, varias: varias };
+}
+
+/**
  * Botones de la página. clave = la marcada; texto = datos pegados (ganan, y se guardan en la Agenda del cliente).
  * accion = '' (solo guardar), 'binance' o 'mercantil' (además arma, como los botones de la tarjeta).
  * Devuelve { ok, msg, html } (html = la lista de cuentas de nuevo, con la elegida marcada, si se pegó una nueva).
@@ -834,19 +908,20 @@ function elegirCuentaWeb(k, id, clave, texto, accion) {
   if (!r) throw new Error('No encontré ese comprobante');
   var cliente = String(r.datos[C.NOMBRE - 1] || r.datos[C.TELEFONO - 1]);
   var cuenta = null, nueva = false;
-  if (texto && String(texto).trim()) {
+  var pegado = textoPegado_(texto);
+  if ((texto && typeof texto === 'object') || pegado.trim()) {
     // 24_Reparto.gs: si pegaste un mensaje con varias cuentas y sus montos, la operación se divide
-    var rp = repartoPegado_(id, texto, Number(r.datos[C.MONTO - 1]));
+    var rp = pegado.trim() ? repartoPegado_(id, pegado, Number(r.datos[C.MONTO - 1])) : null;
     if (rp) {
       guardarCuentasDe_(cliente, rp);
       if (rp.tipo === 'error') return { ok: false, msg: 'No pude dividir: ' + rp.error + '.' };
       return { ok: true, msg: 'Dividido en ' + rp.partes.length + ' pagos. Recargá la página para ver los botones de cada uno.' };
     }
-    var p = leerDatosPago_(texto, true);
-    if (!p) return { ok: false, msg: 'No entendí los datos pegados: falta teléfono o cuenta, cédula o banco.' };
+    var p;
+    try { p = cuentaPegada_(texto); } catch (e) { return { ok: false, msg: e.message }; }   // 30/12: lo que está mal, campo por campo
     var lock = LockService.getScriptLock();
     if (!lock.tryLock(15000)) return { ok: false, msg: 'Ocupado, probá de nuevo en unos segundos.' };
-    try { cuenta = guardarCuenta_(cliente, p, 'mensaje'); } finally { lock.releaseLock(); }
+    try { cuenta = guardarCuenta_(cliente, p, 'mensaje'); quitarReemplazada_(cliente, p); } finally { lock.releaseLock(); }
     nueva = true;
   } else if (clave) {
     cuenta = leerAgenda_().filter(function (x) { return x.clave === clave; })[0] || null;
