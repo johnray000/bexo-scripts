@@ -43,4 +43,14 @@ ver('revisar: no se pudo leer',rev(null,47600).error==='no pude leerlo');
 ver('revisar no manda nada',enviados.length===antes);
 ctx.captureClienteWeb_({captureCliente:'MOV-1#7',imagen:'/9j/'+img,token:'tok'});
 ver('un JPG va como JPG',enviados[enviados.length-1].p.file.mimetype==='image/jpeg');
+// ventas a mano: de qué cliente puede ser
+const D=vm.runInContext('Date',ctx), h=t=>new D(Date.now()-t*3600e3);
+Object.assign(ctx,{E_DESC:'DESCARTADO',E_DUPL:'DUPLICADO',nombreTarjeta_:x=>x,tasaComprobante_:()=>0.5,bsAEnviar_:(a,t)=>a*t,urlFin_:i=>'https://x/'+i,
+  Utilities:{formatDate:()=>'10:00'},Session:{getScriptTimeZone:()=>'x'}});
+ctx.C={TELEFONO:3,NOMBRE:2,ID:1,RECIBIDO:4,ESTADO:5,MONEDA:6,MONTO:7}; cache['capt_Y']='1';
+const F=[['ID'],['A','Ana','54911',h(1),'LEIDO','ARS',20000],['B','Beto','54912',h(2),'CONTADO','ARS',10000],['D','Dup','54913',h(1),'DUPLICADO','ARS',10000],
+  ['V','Viejo','54914',h(30),'LEIDO','ARS',10000],['Y','Ya','54915',h(1),'LEIDO','ARS',10000],['U','Uy','598',h(1),'LEIDO','UYU',10000]];
+ctx.hojaMovimientos_=()=>({getDataRange:()=>({getValues:()=>F})});
+const cl=ctx.captureClienteWeb_({captureCliente:'-',candidatos:5000,token:'tok'});
+ver('candidatos: el de Bs más parecidos primero, sin viejos, duplicados, otra moneda ni ya enviados',cl.ok&&cl.clientes.map(x=>x.id).join()==='B,A',cl);
 console.log(bien+'/'+total+' bien'); process.exit(bien===total?0:1);

@@ -83,6 +83,20 @@ def revisar(mov, foto, monto, env=ENV_PLANILLA, abrir=None):
     return (True, '') if d.get('ok') else (False, d.get('error') or 'no pude leerlo')
 
 
+def candidatos(monto, env=ENV_PLANILLA, abrir=None):
+    """De qué cliente puede ser una venta hecha a mano por esos Bs: hasta 3 {id, nombre, bs, hora, fin}. None si no
+    pude preguntarle a la planilla."""
+    try:
+        cfg = leer_env(env)
+        cuerpo = json.dumps({'captureCliente': '-', 'candidatos': monto, 'token': cfg['ORDENES_TOKEN']}).encode()
+        req = urllib.request.Request(cfg['WEBAPP_URL'], data=cuerpo, headers={'Content-Type': 'application/json'})
+        with (abrir or urllib.request.urlopen)(req, timeout=60) as resp:
+            d = json.loads(resp.read().decode())
+    except (OSError, ValueError, KeyError):
+        return None
+    return d.get('clientes') if d.get('ok') else None
+
+
 def capture_al_cliente(mov, origen, nombre='capture', crudo=None, abrir=None, env=ENV_PLANILLA):
     """Saca la captura y la manda. Devuelve la línea para el aviso de ntfy (sin datos del cliente)."""
     png, ruta = sacar_captura(nombre, crudo=crudo)

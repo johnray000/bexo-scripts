@@ -191,7 +191,8 @@ def binance_vivo(cfg):
                        'orderStatus': _estado_vivo(o.get('orderStatus')), 'estadoCrudo': o.get('orderStatus'),
                        'advertisementRole': 'MAKER', 'totalPrice': o.get('totalPrice'), 'fiat': o.get('fiat') or '',
                        'amount': o.get('amount'), 'asset': o.get('asset') or '', 'createTime': _ms(o.get('createTime')),
-                       'advNo': o.get('advNo')})
+                       'advNo': o.get('advNo'),
+                       'comprador': o.get('buyerNickname') or ''})   # capture_binance.py
     return salida
 
 

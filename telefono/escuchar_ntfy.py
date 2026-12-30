@@ -51,9 +51,9 @@ ENV = os.path.expanduser('~/.subir-ordenes.env')
 
 CANDADO = os.path.expanduser('~/.escuchar_ntfy.lock')
 
-# 30/12: el capture de las ventas de Binance (capture_binance.py). Los botones de sus avisos mandan "ya", "enviar" u
-# "otra"; "mirar" lo pone vigilar_ventas en la misma cola, así nunca se pisa con una orden o un pago en curso.
-CMD_CAPTURE = re.compile(r'^capture-binance ([\w.:-]{1,80}(?:#\d{1,2})?) (mirar|ya|enviar|otra)$')
+# 30/12: el capture de las ventas de Binance (capture_binance.py). Los botones de sus avisos mandan "ya", "enviar",
+# "otra" o "c1" (el cliente de una venta hecha a mano); "mirar" lo pone vigilar_ventas en la misma cola, así nunca se pisa con una orden o un pago en curso.
+CMD_CAPTURE = re.compile(r'^capture-binance ([\w.:-]{1,80}(?:#\d{1,2})?) (mirar|ya|enviar|otra|c[1-3])$')
 LOG_CAPTURE = os.path.expanduser('~/capture_binance.log')
 CAPTURE_EN_COLA = set()
 
@@ -68,25 +68,26 @@ def correr_capture(mov, que, correr=subprocess.run):
 
 
 def vigilar_ventas(cola):
-    """Mientras haya una venta de Binance armada desde una tarjeta, mira por la API si ya la pagaron, la liberaste o se
-    canceló. Sin ventas anotadas no pregunta nada."""
+    """Mira tus órdenes por la API: si realizaste la que armaste, si ya la pagaron, la liberaste o se canceló; y si
+    liberaste una venta hecha a mano."""
     import capture_binance as cb
+    from alerta_compras import anuncios_conocidos, binance_vivo
+    from subir_ordenes import leer_env as env_ordenes
     ultimo_error = ''
     while True:
         try:
-            if cb.leer_ventas():
-                from alerta_compras import binance_vivo
-                from subir_ordenes import leer_env as env_ordenes
-                for mov in cb.mirar(binance_vivo(env_ordenes())):
-                    if mov not in CAPTURE_EN_COLA:
-                        CAPTURE_EN_COLA.add(mov)
-                        cola.put(({'message': 'capture-binance %s mirar' % mov, 'time': time.time()}, time.time()))
+            ordenes = binance_vivo(env_ordenes())
+            for mov in cb.mirar(ordenes):
+                if mov not in CAPTURE_EN_COLA:
+                    CAPTURE_EN_COLA.add(mov)
+                    cola.put(({'message': 'capture-binance %s mirar' % mov, 'time': time.time()}, time.time()))
+            cb.manuales(ordenes, mia=lambda o: anuncios_conocidos().get(str(o.get('advNo'))) == 'MAKER')
             ultimo_error = ''
         except (Exception, SystemExit) as e:  # noqa: BLE001  (sin internet o Binance caído: la próxima vuelta)
             if str(e) != ultimo_error:
                 ultimo_error = str(e)
                 print('%s ventas de Binance: %s' % (hora(), ultimo_error[:200]), flush=True)
-        time.sleep(cb.CADA_S)
+        time.sleep(cb.CADA_S if cb.leer_ventas() else cb.CADA_SIN_VENTAS_S)
 
 
 def quedarme_solo(ruta=CANDADO, espera_s=10):
