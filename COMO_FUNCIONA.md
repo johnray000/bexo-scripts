@@ -206,12 +206,15 @@ Después de tu huella, `mercantil_pago.py` y `mercantil_transferencia.py` espera
 
 ## 6e. El capture de Binance al cliente (30/12)
 
-`capture_binance.py`, manejado por `escuchar_ntfy.py`. Solo para ventas armadas desde la tarjeta (✅ Armar en Binance):
-1. Con la orden lista, `binance_orden.py` la anota en `~/.binance_ventas.json`. Tocás Realizar Orden como siempre.
-2. Cada 30 s mira tus órdenes por la API. Cuando el trader marca pagado, busca la imagen en el chat, la baja y la
-   planilla la lee: si es un comprobante por esos Bs avisa "📷 Tengo el capture"; si no coincide, "📤 Mandar igual".
-3. A los 5 min de pagado sin imagen la pide en el chat, una vez (`MENSAJE` y `PEDIR_A_LOS_S`).
-4. Se la manda al cliente **recién cuando la orden figura liberada** (tu huella). Cancelada: nada, y botón Rearmar.
+`capture_binance.py`, manejado por `escuchar_ntfy.py`. Binance no da el chat por API: la imagen se baja de la pantalla.
+1. Armás desde la tarjeta y tocás Realizar Orden. Cuando la orden aparece en la API: "👀 Orden realizada"; si a los 3 min
+   no aparece: "❓ ¿Realizaste la orden?".
+2. Marcaron pagado: aviso, sin tocar la pantalla. Si a los 5 min no liberaste, mira el chat y, si no hay imagen, la
+   pide una vez (`MENSAJE`, `PEDIR_A_LOS_S`).
+3. **Liberaste con tu huella**: recién ahí busca la imagen, la baja, la planilla lee si es un comprobante por esos Bs y
+   se la manda al cliente (si no coincide: "📤 Mandar igual"). Cancelada: nada, y botón Rearmar.
+4. **Venta en VES hecha a mano**: al liberarla pregunta de qué cliente es, con hasta 3 botones (comprobantes de las
+   últimas 12 h con los Bs más parecidos, `clientesParaVenta_` en 29_CaptureCliente.gs). Sin tocar nada, no manda nada.
 
 Nunca toca "Pago recibido" ni "Confirmar liberación". Si estás en otra app no te saca: avisa con "📷 Buscar capture".
 Log: `~/capture_binance.log`. Prueba sin teléfono: `python3 pruebas/probar_capture_binance.py`.

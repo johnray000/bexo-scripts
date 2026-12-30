@@ -16,7 +16,7 @@ import capture_binance as cb  # noqa: E402
 
 PAQ = 'com.binance.dev'
 tmp = tempfile.mkdtemp()
-b.PAQ, cb.VENTAS = PAQ, os.path.join(tmp, 'ventas.json')
+b.PAQ, cb.VENTAS, cb.MANUALES = PAQ, os.path.join(tmp, 'ventas.json'), os.path.join(tmp, 'manuales.json')
 JPG = b'\xff\xd8' + b'x' * 300 + b'\xff\xd9'
 avisos, mandados = [], []
 bexo_ntfy.tema = lambda: 'tema'
@@ -61,6 +61,7 @@ DETALLE = '<hierarchy>' + n('TextView', 'Pendiente de tu liberación', 40, 225, 
     n('TextView', 'Bs 47,600', 120, 806, 990, 863) + n('Button', 'Pago recibido', 120, 1709, 1040, 1809, True) + '</hierarchy>'
 LIBERAR = '<hierarchy>' + n('TextView', '¿Recibiste el pago?', 40, 1723, 990, 1789) + \
     n('Button', 'Confirmar liberación', 38, 2140, 1042, 2240, True) + '</hierarchy>'
+EXITO = '<hierarchy>' + n('TextView', 'Vendido 42.72 USDT con éxito', 302, 722, 777, 772) + '</hierarchy>'
 VISOR = '<hierarchy>' + n('ImageView', '', 0, 0, 1080, 2360) + n('ImageView', '', 940, 2067, 1040, 2167, True) + '</hierarchy>'
 
 
@@ -84,7 +85,7 @@ class Falsa:
         return True
 
     def leer(self):
-        xml = {'detalle': DETALLE, 'liberar': LIBERAR, 'foto': VISOR}.get(self.donde) or chat(
+        xml = {'detalle': DETALLE, 'liberar': LIBERAR, 'foto': VISOR, 'exito': EXITO}.get(self.donde) or chat(
             self.burbujas, self.campo, dichos=self.dichos, **self.kw)
         return cb.cajas(xml, PAQ)
 
@@ -103,7 +104,7 @@ class Falsa:
             self.campo = 'Ingresa un mensaje'
 
     def atras(self):
-        self.donde = 'chat'
+        self.donde = 'detalle' if self.donde == 'exito' else 'chat'
 
     def teclado(self):
         return False
@@ -151,7 +152,19 @@ bien = lambda *a: (True, '')  # noqa: E731
 mirar = lambda P, rev=bien, ahora=AHORA, **k: cb.mirar_chat('MOV-1', P=P, ahora=ahora, revisar=rev, carpeta=tmp, **k)  # noqa: E731
 FOTO = burbuja('17:55', 1247)
 
-ver('marcaron pagado: hay que mirar el chat', nueva() == ['MOV-1'])
+ver('marcaron pagado: avisa y no toca la pantalla', nueva() == [] and 'liberá con tu huella' in avisos[-1][1], avisos)
+ver('a los 4 min 50 sigue sin tocarla', cb.mirar([orden('BUYER_PAYED')], AHORA + 290) == [])
+ver('a los 5 min sin liberar mira el chat', cb.mirar([orden('BUYER_PAYED')], AHORA + 301) == ['MOV-1'])
+nueva()
+ver('liberaste: recién ahí busca la imagen', cb.mirar([orden('COMPLETED')], AHORA + 60) == ['MOV-1'] and '🔓' in avisos[-1][0])
+P = Falsa(donde='exito', fotos=FOTO)
+ver('desde "Vendido con éxito" vuelve atrás y la encuentra', mirar(P) == 'capture ok' and 'Chat' in P.tocados, P.tocados)
+cb.mirar([orden('COMPLETED')], AHORA + 80)
+ver('y se la manda', len(mandados) == 1)
+nueva()
+P = Falsa(donde='exito', fotos=FOTO)
+ver('sin liberar nunca aprieta Atrás ahí', mirar(P) == 'otra pantalla' and P.donde == 'exito')
+nueva()
 P = Falsa(fotos=FOTO)
 r = mirar(P)
 v = cb.leer_ventas()['MOV-1']
@@ -206,7 +219,7 @@ ver('si volvés al detalle para liberar, no te manda de nuevo al chat', mirar(P)
 nueva()
 P = Falsa(fotos=FOTO, frente='com.whatsapp')
 r = mirar(P)
-ver('en otra app no te saca: avisa con botón, una vez', r == 'en otra app' and not P.traida and avisos[-1][2] == ['📷 Buscar capture'], avisos)
+ver('en otra app no te saca: avisa con botón, una vez', r == 'en otra app' and not P.traida and avisos[-1][2] == ['💬 Pedir capture'], avisos)
 k = len(avisos)
 mirar(P)
 ver('el aviso no se repite', len(avisos) == k)
@@ -257,8 +270,57 @@ cb.mirar([], AHORA + 3000)
 ver('armada y nunca colocada: se olvida', not cb.leer_ventas())
 nueva()
 cb.mirar([orden('COMPLETED')], AHORA + 10)
-cb.mirar([orden('COMPLETED')], AHORA + 700)
-ver('liberada y sin imagen 10 min: te avisa', 'sin capture' in avisos[-1][0] and not mandados and not cb.leer_ventas())
+r = cb.mirar([orden('COMPLETED')], AHORA + 700)
+ver('liberada y sin imagen 10 min: te avisa y deja el botón', 'sin capture' in avisos[-1][0] and not mandados and r == []
+    and avisos[-1][2] == ['📷 Buscar capture', '✅ FIN'], avisos[-1:])
+
+for m in list(cb.leer_ventas()):
+    cb.olvidar(m)
+avisos.clear(), mandados.clear()
+cb.anotar(LINK % ('MOV-1', 'MOV-1'), 47600, 'Trader_1', ahora=AHORA - 300)
+cb.mirar([], AHORA - 200)
+ver('armada hace poco: no pregunta', not avisos)
+cb.mirar([], AHORA - 100)
+cb.mirar([], AHORA - 80)
+ver('3 min y no aparece: pregunta una vez si la realizaste', len(avisos) == 1 and '¿Realizaste la orden?' in avisos[0][0], avisos)
+cb.mirar([dict(orden('TRADING', creada=AHORA - 60), comprador='Otro_9')], AHORA - 50)
+ver('aparece: "Orden realizada", con el trader que dice Binance', 'Orden realizada' in avisos[-1][0] and
+    cb.leer_ventas()['MOV-1']['apodo'] == 'Otro_9', avisos[-1:])
+
+for m in list(cb.leer_ventas()):
+    cb.olvidar(m)
+avisos.clear(), mandados.clear()
+CL = [{'id': 'MOV-7', 'nombre': 'Ana', 'bs': 47600, 'hora': '17:40', 'fin': 'https://x/fin7'},
+      {'id': 'MOV-8', 'nombre': 'Luis', 'bs': 52000, 'hora': '17:10', 'fin': 'https://x/fin8'}]
+mano = dict(orden('COMPLETED', '20991234567890', creada=AHORA - 200), comprador='Trader_1')
+os.path.exists(cb.MANUALES) and os.remove(cb.MANUALES)
+cb.manuales([dict(mano, orderNumber='1', createTime=int((AHORA - 9000) * 1000))], AHORA - 300, pedir=lambda m: CL)
+ver('las ventas de antes de instalarlo no se preguntan', not avisos)
+cb.manuales([dict(mano, orderStatus='BUYER_PAYED')], AHORA - 30, pedir=lambda m: CL)
+ver('a mano y sin liberar: nada', not avisos)
+cb.manuales([mano], AHORA, pedir=lambda m: None)
+ver('sin red: queda para la vuelta siguiente', not avisos)
+cb.manuales([mano], AHORA, pedir=lambda m: CL)
+cb.manuales([mano], AHORA + 20, pedir=lambda m: CL)
+ver('a mano y liberada: pregunta el cliente, una vez', len(avisos) == 1 and avisos[0][2] == ['📤 Ana', '📤 Luis'], avisos)
+ver('sin elegir no manda nada', cb.mirar([mano], AHORA + 20) == [] and not mandados)
+mov = cb.elegir_cliente('manual-34567890', 1, ahora=AHORA + 30)
+ver('elegís: busca la imagen de esa orden', mov == 'MOV-7' and cb.mirar([mano], AHORA + 40) == ['MOV-7'])
+r = cb.mirar_chat('MOV-7', P=Falsa(fotos=FOTO), ahora=AHORA + 45, revisar=bien, carpeta=tmp)
+cb.mirar([mano], AHORA + 60)
+ver('y se la manda a ese cliente, con FIN', r == 'capture ok' and mandados == [('MOV-7', JPG)] and avisos[-1][2] == ['✅ FIN'], (r, mandados))
+avisos.clear()
+cb.manuales([mano], AHORA + 80, pedir=lambda m: CL)
+ver('no vuelve a preguntar por esa', not avisos)
+cb.manuales([dict(mano, orderNumber='77')], AHORA, pedir=lambda m: CL, mia=lambda o: True)
+cb.manuales([dict(mano, orderNumber='78', fiat='ARS')], AHORA, pedir=lambda m: CL)
+ver('las de tus anuncios o en otra moneda no se preguntan', not avisos)
+nueva()
+cb.manuales([orden('BUYER_PAYED')], AHORA, pedir=lambda m: CL)
+cb.olvidar('MOV-1')
+k = len(avisos)
+cb.manuales([orden('COMPLETED')], AHORA + 90, pedir=lambda m: CL)
+ver('la armada desde la tarjeta no se pregunta después', len(avisos) == k)
 try:
     cb.Pantalla().tocar('Chat', cb.cajas('<h>' + n('Button', 'Pago recibido', 0, 0, 9, 9, True) + '</h>', PAQ)[0])
     ver('nunca toca Pago recibido', False)

@@ -1,20 +1,22 @@
 #!/usr/bin/env python3
 """Ventas de Binance: el capture que el trader deja en el chat le llega al cliente por WhatsApp (30/12, pedido de john).
 
-No se corre a mano: lo maneja telefono/escuchar_ntfy.py. Cómo va una venta:
+No se corre a mano: lo maneja telefono/escuchar_ntfy.py. Cómo va una venta (30/12, como la pidió john):
   1. binance_orden.py deja la orden lista y la anota acá (comprobante, Bs, trader). Vos tocás Realizar Orden.
-  2. Cada CADA_S segundos se miran tus órdenes por la API (la misma lista en vivo de alerta_compras.py, solo lectura):
-     la venta en VES con esos Bs, creada después de armarla, es la de ese comprobante.
-  3. Cuando el trader marca "pagado", mira el chat: si está la imagen la abre, la baja (botón de descargar del visor) y
-     la planilla la lee (¿es un comprobante? ¿por esos Bs?). Te avisa: "tengo el capture, revisá y liberá".
-  4. Si pasaron PEDIR_A_LOS_S desde que marcó pagado y no hay imagen, la pide en el chat, una sola vez.
-  5. Recién cuando la orden figura COMPLETADA (vos liberaste con tu huella) se la manda al cliente. Si se cancela, no
-     le manda nada y te avisa para rehacerla.
+  2. Se miran tus órdenes por la API (la misma lista en vivo de alerta_compras.py, solo lectura). Cuando aparece la
+     venta con esos Bs avisa "Orden realizada"; si a los SIN_REALIZAR_S no aparece, te pregunta si la realizaste.
+  3. Marcaron pagado: no toca la pantalla. Solo si pasan PEDIR_A_LOS_S sin que liberes mira el chat y, si no hay
+     imagen, la pide una vez.
+  4. Liberaste con tu huella (la API dice COMPLETADA): recién ahí busca la imagen en el chat, la baja, la planilla la
+     lee (¿es un comprobante por esos Bs?) y se la manda al cliente. Si se cancela, no le manda nada.
+  5. Venta en VES que hiciste a mano: cuando la liberás te pregunta de qué cliente es (botones con los comprobantes
+     de Bs más parecidos). Si no tocás nada, no hace nada.
+Binance no da el chat ni sus imágenes por API (documentación de su "Agent SAPI", vista el 30/12): por eso la pantalla.
 
-La pantalla: solo actúa si Binance está al frente en ESA orden o en su chat (o si el teléfono está en la pantalla de
-inicio). Si estás en otra app no te la saca: avisa con el botón "📷 Buscar capture". Lo único que toca es "Chat", la
-imagen, descargar, el campo del mensaje y enviar. NUNCA "Pago recibido" ni "Confirmar liberación": eso es tuyo, y con
-esa hoja o la huella en pantalla no toca nada. Pantallas grabadas el 30/12 (telefono/grabar_venta.py).
+La pantalla: solo actúa si Binance está al frente (o el teléfono en la pantalla de inicio). Si estás en otra app no te
+la saca: avisa con un botón. Lo único que toca es "Chat", la imagen, descargar, el campo del mensaje y enviar (y Atrás
+en "Vendido con éxito"). NUNCA "Pago recibido" ni "Confirmar liberación": con esa hoja o la huella no toca nada.
+Pantallas grabadas el 30/12 (telefono/grabar_venta.py).
 """
 import fcntl
 import json
@@ -32,7 +34,10 @@ import binance_orden as b  # noqa: E402
 import capture_cliente  # noqa: E402
 
 VENTAS = os.path.expanduser('~/.binance_ventas.json')
-CADA_S = 30
+MANUALES = os.path.expanduser('~/.binance_manuales.json')
+CADA_S = 20                   # con una venta en curso
+CADA_SIN_VENTAS_S = 60        # sin ninguna: solo por si hacés una a mano
+SIN_REALIZAR_S = 3 * 60       # armada y no aparece en Binance: "¿realizaste la orden?"
 PEDIR_A_LOS_S = 5 * 60
 SIN_ORDEN_S = 45 * 60         # la armaste y no la colocaste: se olvida
 FIN_S = 3 * 3600              # tope de una venta anotada
@@ -40,12 +45,13 @@ DESPUES_DE_LIBERAR_S = 10 * 60   # liberada y sin imagen: hasta cuándo se sigue
 MENSAJE = 'Hola, me pasas por favor el capture del pago? Muchas gracias'   # sin acentos: adb no los escribe
 VACIO = ('', 'ingresa un mensaje')
 MIS_BOTONES = ('Chat', 'la imagen del chat', 'descargar la imagen', 'el campo del mensaje', 'enviar el mensaje')
+ENCABEZADO = r'vend\w+ \w+ con [\d.,]+ ves$'    # el del chat: "Vender USDT con 47,600 VES"
 PROHIBIDO = re.compile(r'pago recibido|confirmar|liberar|liberacion|apelar|cancelar')
 
 
 # ---------- las ventas anotadas ----------
 def con_ventas(cambiar, ruta=None):
-    """Lee, deja que `cambiar(ventas)` las modifique y guarda, todo con candado (escriben dos procesos)."""
+    """Lee el archivo, deja que `cambiar(ventas)` lo modifique y guarda, todo con candado (escriben dos procesos)."""
     ruta = ruta or VENTAS
     with open(ruta + '.lock', 'a') as candado:
         fcntl.flock(candado, fcntl.LOCK_EX)
@@ -126,7 +132,7 @@ def emparejar(ventas, ordenes, ahora):
                     and v['armada'] - 60 <= creada <= v['armada'] + SIN_ORDEN_S]
         if posibles:
             v = max(posibles, key=lambda v: v['armada'])
-            v.update(orden=o['orderNumber'], creada=creada)
+            v.update(orden=o['orderNumber'], creada=creada, apodo=o.get('comprador') or v['apodo'])
             usadas.add(o['orderNumber'])
 
 
@@ -138,7 +144,7 @@ def _numero(x):
 
 
 def mirar(ordenes, ahora=None):
-    """Una vuelta con la lista en vivo de la API. Manda lo que ya está liberado, avisa lo cancelado y devuelve los
+    """Una vuelta con la lista en vivo de la API: avisa cómo va cada venta, manda lo que ya está liberado y devuelve los
     comprobantes a los que hay que mirarles el chat."""
     ahora = ahora or time.time()
     con_ventas(lambda v: emparejar(v, ordenes, ahora))
@@ -147,6 +153,12 @@ def mirar(ordenes, ahora=None):
         if ahora - v['armada'] > (FIN_S if v['orden'] else SIN_ORDEN_S):
             olvidar(mov)
             continue
+        if not v['orden']:
+            if ahora - v['armada'] > SIN_REALIZAR_S and not v.get('pregunte'):
+                guardar(mov, pregunte=True)
+                avisar(v, '❓ ¿Realizaste la orden? · Bs %s' % bs(v['monto']), 'Todavía no la veo en Binance. Si ya la '
+                       'realizaste, aparece sola. Si no, tocá Realizar Orden o Rearmar.', extra=rearmar(v))
+            continue
         o = por_n.get(v['orden'])
         if not o:
             continue
@@ -154,31 +166,98 @@ def mirar(ordenes, ahora=None):
         if iguales != v.get('iguales'):
             guardar(mov, iguales=iguales)
         estado = o['orderStatus']
-        if estado in ('CANCELLED', 'CANCELLED_BY_SYSTEM'):
+        if estado in ('PENDING', 'TRADING') and not v.get('vista'):
+            guardar(mov, vista=True)
+            avisar(v, '👀 Orden realizada · Bs %s' % bs(v['monto']), 'Con %s. Espero que la marque pagada.'
+                   % (v['apodo'] or 'el trader'), 3)
+        elif estado in ('CANCELLED', 'CANCELLED_BY_SYSTEM'):
             olvidar(mov)
             avisar(v, '❌ Se canceló la venta de Bs %s' % bs(v['monto']),
-                   'Al cliente no le mandé nada. Hay que rehacerla: tocá Rearmar.',
-                   extra=[x for x in bexo_ntfy.botones_orden(v['link']) if 'Rearmar' in x['label']])
-        elif estado == 'COMPLETED':
-            if not v.get('liberada'):
-                v['liberada'] = ahora
-                guardar(mov, liberada=ahora)
-            if v.get('foto') and v.get('mandar'):
-                enviar(v)
-            elif v.get('foto'):
-                pass                                  # la lectura no coincidió: espera tu "📤 Mandar igual"
-            elif ahora - v['liberada'] > DESPUES_DE_LIBERAR_S:
-                olvidar(mov)
-                avisar(v, '⚠️ Venta liberada sin capture', 'No encontré la imagen en el chat: al cliente no le mandé '
-                       'nada. Si la tenés, mandásela vos.', fin=True)
-            else:
-                pantalla.append(mov)
+                   'Al cliente no le mandé nada. Hay que rehacerla: tocá Rearmar.', extra=rearmar(v))
         elif estado == 'BUYER_PAYED':
             if not v.get('pagada'):
                 guardar(mov, pagada=ahora)
-            if not v.get('foto'):
+                avisar(v, '💰 Marcaron pagado · Bs %s' % bs(v['monto']), 'Revisá y liberá con tu huella. Después busco '
+                       'el capture y se lo mando al cliente.')
+            elif ahora - v['pagada'] >= PEDIR_A_LOS_S and not v.get('pedida') and not v.get('foto'):
                 pantalla.append(mov)
+        elif estado == 'COMPLETED':
+            if not v.get('liberada'):
+                v['liberada'] = ahora
+                guardar(mov, liberada=ahora, pagada=v.get('pagada') or ahora)
+                if not v.get('foto'):
+                    avisar(v, '🔓 Liberada · busco el capture', 'Bs %s. Dejá Binance abierto unos segundos y no toques la '
+                           'pantalla.' % bs(v['monto']))
+            if v.get('foto'):
+                if v.get('mandar'):                   # si no, la lectura no coincidió: espera tu "📤 Mandar igual"
+                    enviar(v)
+            elif ahora - v['liberada'] <= DESPUES_DE_LIBERAR_S:
+                pantalla.append(mov)
+            elif not v.get('rendida'):
+                guardar(mov, rendida=True)
+                avisar(v, '⚠️ Venta liberada sin capture', 'No encontré la imagen: al cliente no le mandé nada. Abrí el '
+                       'chat de la orden y tocá Buscar capture, o mandásela vos.',
+                       extra=[boton(v, '📷 Buscar capture', 'ya')], fin=True)
     return pantalla
+
+
+def rearmar(v):
+    return [x for x in bexo_ntfy.botones_orden(v['link']) if 'Rearmar' in x['label']]
+
+
+# ---------- ventas hechas a mano ----------
+def manuales(ordenes, ahora=None, pedir=None, mia=None):
+    """Las ventas en VES que liberaste y no salieron de una tarjeta: pregunta una vez de qué cliente es cada una.
+    pedir(monto): los comprobantes posibles, de la planilla. mia(orden): el anuncio es tuyo (esas no se preguntan)."""
+    ahora = ahora or time.time()
+    armadas = {v['orden'] for v in leer_ventas().values() if v['orden']}
+
+    def cambiar(m):
+        m.setdefault('desde', ahora)                 # las de antes de instalar esto no se preguntan
+        m['hechas'] = (m.get('hechas', []) + [n for n in armadas if n not in m.get('hechas', [])])[-300:]
+        return dict(m)
+    m = con_ventas(cambiar, MANUALES)
+    for o in ordenes:
+        n = o['orderNumber']
+        if (o['tradeType'] != 'SELL' or o['orderStatus'] != 'COMPLETED' or o.get('fiat') != 'VES' or n in m['hechas']
+                or o['createTime'] / 1000 < m['desde'] - 60 or (mia and mia(o))):
+            continue
+        monto = _numero(o['totalPrice'])
+        if any(not v['orden'] and abs(v['monto'] - monto) <= 1 for v in leer_ventas().values()):
+            continue                                  # la está por tomar una armada desde la tarjeta
+        clientes = (pedir or capture_cliente.candidatos)(monto)
+        if clientes is None:
+            continue                                  # sin red: la próxima vuelta
+        clave = 'manual-' + n[-8:]
+
+        def anotada(x, n=n, clave=clave, o=o, clientes=clientes, monto=monto):
+            x['hechas'].append(n)
+            x[clave] = {'orden': n, 'monto': monto, 'creada': o['createTime'] / 1000, 'liberada': ahora,
+                        'apodo': o.get('comprador') or '', 'clientes': clientes}
+            for k in [k for k in x if k.startswith('manual-') and ahora - x[k]['liberada'] > FIN_S]:
+                del x[k]
+        con_ventas(anotada, MANUALES)
+        if clientes:
+            bexo_ntfy.publicar('🔓 Venta a mano liberada · Bs %s' % bs(monto), '¿De qué cliente es? Tocá el nombre y le mando '
+                               'el capture:\n%s\nSi no es de un cliente, no toques nada.' % '\n'.join(
+                                   '%s · %s Bs · %s' % (c['nombre'], bs(c['bs']), c['hora']) for c in clientes[:3]),
+                               4, acciones=[boton({'mov': clave}, '📤 ' + c['nombre'], 'c%d' % (i + 1))
+                                            for i, c in enumerate(clientes[:3])], secuencia=clave)
+
+
+def elegir_cliente(clave, k, ahora=None):
+    """Tocaste el nombre: la venta a mano pasa a ser de ese comprobante, ya liberada. Devuelve el comprobante o ''."""
+    m = con_ventas(lambda x: dict(x), MANUALES).get(clave)
+    if not m or not 1 <= k <= len(m['clientes']):
+        return ''
+    import urllib.parse
+    c, ahora = m['clientes'][k - 1], ahora or time.time()
+    con_ventas(lambda x: x.pop(clave, None), MANUALES)
+    link = 'https://c2c.binance.com/es-LA/adv?' + urllib.parse.urlencode({'mov': c['id'], 'fin': c['fin'], 'seq': clave})
+    con_ventas(lambda v: v.update({c['id']: {
+        'mov': c['id'], 'link': link, 'monto': m['monto'], 'apodo': m['apodo'], 'armada': ahora, 'orden': m['orden'],
+        'creada': m['creada'], 'vistas': [], 'vista': True, 'pagada': ahora, 'liberada': ahora, 'iguales': 2 if m['apodo'] else 1}}))
+    return c['id']
 
 
 def enviar(v):
@@ -257,14 +336,17 @@ def numero(t):
 
 
 def que_pantalla(cs):
-    """'liberar' (la hoja ¿Recibiste el pago?: no se toca nada), 'chat', 'detalle', 'foto' u 'otra'."""
+    """'liberar' (la hoja ¿Recibiste el pago?: no se toca nada), 'chat', 'detalle', 'exito' (recién liberada),
+    'foto' u 'otra'."""
     textos = [plano(c.t) for c in cs if c.t]
     if any('recibiste el pago' in t or t == 'confirmar liberacion' for t in textos):
         return 'liberar'
-    if any(c.clase == 'EditText' for c in cs) and any(re.match(r'vender \w+ con [\d.,]+ ves$', t) for t in textos):
+    if any(c.clase == 'EditText' for c in cs) and any(re.match(ENCABEZADO, t) for t in textos):
         return 'chat'
-    if 'chat' in textos and any('pendiente de tu liberacion' in t or t.startswith('detalles de la orden') for t in textos):
-        return 'detalle'
+    if any(re.match(r'vendido .* con exito', t) for t in textos):
+        return 'exito'
+    if 'chat' in textos and any(re.match(r'bs ?[\d.,]+$', t) for t in textos):
+        return 'detalle'                           # la orden, pendiente o ya completada: solo se le toca "Chat"
     if not textos and any(c.clase == 'ImageView' and not c.clic and c.ancho * c.alto > 1000 * 1000 for c in cs):
         return 'foto'
     return 'otra'
@@ -273,7 +355,7 @@ def que_pantalla(cs):
 def monto_en_pantalla(cs, p):
     for c in cs:
         t = plano(c.t)
-        if p == 'chat' and re.match(r'vender \w+ con [\d.,]+ ves$', t):
+        if p == 'chat' and re.match(ENCABEZADO, t):
             return numero(t.split(' con ')[1])
         if p == 'detalle' and re.match(r'bs ?[\d.,]+$', t):
             return numero(t)
@@ -473,26 +555,30 @@ def mirar_chat(mov, ya=False, P=None, ahora=None, revisar=None, carpeta=None):
     iguales = v.get('iguales', 2)                  # sin el dato, exige que coincida el trader
     if not P.preparar():
         return 'sin ADB o bloqueado'
-    toca_pedir = bool(v.get('pagada')) and not v.get('pedida') and not v.get('liberada') \
+    toca_pedir = bool(v.get('pagada')) and not v.get('pedida') \
         and ahora - v['pagada'] >= PEDIR_A_LOS_S
-    etapa = 'pedir' if toca_pedir else 'pagada'
+    etapa = 'liberada' if v.get('liberada') else 'pedir'
     frente = P.al_frente()
     if b.PAQ not in frente:
         en_inicio = 'launcher' in frente.lower() and etapa not in v.get('traida', [])
         if not ya and not en_inicio:
             if etapa not in v.get('avisada', []):
                 guardar(mov, avisada=v.get('avisada', []) + [etapa])
-                avisar(v, '💬 5 min sin capture · Bs %s' % bs(v['monto']) if toca_pedir else
-                       '✅ Te pagaron Bs %s' % bs(v['monto']),
-                       'Tocá el botón%s o abrí el chat de la orden. No te saco de donde estás.'
-                       % (' y lo pido en el chat' if toca_pedir else ' y busco el capture'),
-                       extra=[boton(v, '💬 Pedir capture' if toca_pedir else '📷 Buscar capture', 'ya')])
+                lib = etapa == 'liberada'
+                avisar(v, ('🔓 Liberada · falta el capture · Bs %s' if lib else '⏱️ 5 min desde el pagado · Bs %s')
+                       % bs(v['monto']), 'Tocá el botón o abrí el chat de la orden y %s. No te saco de donde estás.'
+                       % ('lo busco' if lib else 'miro si está el capture; si no está, lo pido'),
+                       extra=[boton(v, '📷 Buscar capture' if lib else '💬 Pedir capture', 'ya')])
             return 'en otra app'
         guardar(mov, traida=v.get('traida', []) + [etapa])
         if not P.traer():
             return 'no se abrió Binance'
     cs = P.leer()
     p = que_pantalla(cs)
+    if p == 'exito' and v.get('liberada'):
+        P.atras()                                  # "Vendido con éxito": ya está liberada, vuelve a la orden o al chat
+        cs = P.leer()
+        p = que_pantalla(cs)
     if p == 'detalle' and es_la_orden(cs, p, v, iguales):
         # entra solo una vez por etapa: si volviste al detalle para liberar, no te manda de nuevo al chat
         if not ya and etapa in v.get('entro', []):
@@ -505,7 +591,8 @@ def mirar_chat(mov, ya=False, P=None, ahora=None, revisar=None, carpeta=None):
         cs = P.leer()
         p = que_pantalla(cs)
     if p != 'chat' or not es_la_orden(cs, p, v, iguales):
-        if ya:
+        if p != 'liberar' and (ya or etapa not in v.get('guie', [])):
+            guardar(mov, guie=v.get('guie', []) + [etapa])
             avisar(v, '📷 Abrí el chat de la orden', 'Binance no está en la orden de Bs %s. Entrá a su chat y sigo solo.'
                    % bs(v['monto']))
         return 'otra pantalla'
@@ -523,10 +610,10 @@ def mirar_chat(mov, ya=False, P=None, ahora=None, revisar=None, carpeta=None):
             return 'estás escribiendo'
         guardar(mov, pedida=True)
         if r:
-            avisar(v, '💬 Le pedí el capture al trader', 'Pasaron 5 min sin imagen (Bs %s). Sigo mirando el chat.'
-                   % bs(v['monto']), 3)
+            avisar(v, '💬 Le pedí el capture al trader', 'Pasaron 5 min sin imagen (Bs %s). %s' % (bs(v['monto']),
+                   'Sigo mirando el chat.' if v.get('liberada') else 'Cuando liberes lo busco de nuevo.'), 3)
             return 'pedida'
-        avisar(v, '⚠️ No pude pedir el capture', 'Pasaron 5 min sin imagen: pedíselo vos en el chat. Sigo mirando.')
+        avisar(v, '⚠️ No pude pedir el capture', 'Pasaron 5 min sin imagen: pedíselo vos en el chat.')
         return 'no pude pedirla'
     return 'sin imagen todavía'
 
@@ -549,7 +636,7 @@ def traer_capture(P, v, foto, revisar, carpeta):
     ok, detalle = revisar(mov, datos, v['monto'])
     if ok:
         guardar(mov, foto=ruta, mandar=True)
-        if v.get('liberada'):
+        if leer_ventas().get(mov, {}).get('liberada'):
             return 'capture ok'                    # ya liberaste: lo manda la vuelta siguiente
         avisar(v, '📷 Tengo el capture · Bs %s ✅' % bs(v['monto']), 'Coincide el monto. Revisá y liberá con tu huella: '
                'después se lo mando al cliente.')
@@ -559,13 +646,16 @@ def traer_capture(P, v, foto, revisar, carpeta):
         return 'no es un comprobante'
     guardar(mov, foto=ruta, mandar=False, clave_foto=[clave])
     avisar(v, '⚠️ Revisá el capture de Bs %s' % bs(v['monto']), '%s. No se lo mando solo al cliente: miralo en el chat y, '
-           'si está bien, tocá Mandar igual (sale cuando liberes).' % detalle.capitalize(),
+           'si está bien, tocá Mandar igual%s.' % (detalle.capitalize(), '' if v.get('liberada') else ' (sale cuando liberes)'),
            extra=[boton(v, '📤 Mandar igual', 'enviar'), boton(v, '📷 Buscar otra', 'otra')])
     return 'no coincide'
 
 
 def comando(mov, que):
     """Los botones de los avisos. Devuelve el resultado."""
+    if re.match(r'^c[1-3]$', que):
+        mov = elegir_cliente(mov, int(que[1])) or mov
+        que = 'ya'
     v = leer_ventas().get(mov)
     if not v:
         bexo_ntfy.publicar('Esa venta ya terminó', 'No quedó nada pendiente de ese comprobante.', 2,
@@ -590,7 +680,7 @@ if __name__ == '__main__':
     mov_, que_ = sys.argv[1], sys.argv[2] if len(sys.argv) > 2 else ''
     try:
         candado_ = b.un_solo_recorrido()   # si se está armando otra orden, no se pisa: la próxima vuelta
-        r_ = comando(mov_, que_) if que_ in ('ya', 'enviar', 'otra') else mirar_chat(mov_)
+        r_ = comando(mov_, que_) if que_ in ('ya', 'enviar', 'otra', 'c1', 'c2', 'c3') else mirar_chat(mov_)
         print(time.strftime('%d/%m %H:%M:%S'), mov_, r_, flush=True)
     except (b.Frenado, OSError, ValueError, ET.ParseError, subprocess.SubprocessError) as e:
         print(time.strftime('%d/%m %H:%M:%S'), mov_, 'no pude:', e, flush=True)

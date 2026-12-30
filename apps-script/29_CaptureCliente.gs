@@ -21,6 +21,7 @@ function captureClienteWeb_(data) {
   var token = propsBot_().getProperty('ORDENES_TOKEN');
   if (!token || data.token !== token) return salida({ error: 'no autorizado' });
   try {
+    if (data.candidatos) return salida({ ok: true, clientes: clientesParaVenta_(Number(data.candidatos) || 0) });
     if (data.revisar) return salida(revisarCapture_(String(data.imagen || ''), Number(data.monto) || 0));
     var mov = String(data.captureCliente || ''), id = mov.split('#')[0];
     var f = filaPorId_(hojaMovimientos_(), id);
@@ -40,6 +41,33 @@ function captureClienteWeb_(data) {
     logError_('CAPTURE_CLIENTE', e.message || e);
     return salida({ error: String(e.message || e) });
   }
+}
+
+var CAPTURE_CANDIDATOS_HORAS = 12;
+
+/**
+ * Venta de Binance hecha a mano por esos Bs: ¿de qué cliente puede ser? Los comprobantes en ARS de las últimas 12 h a
+ * los que no se les mandó capture, los de Bs más parecidos primero (hasta 3). Solo sugiere: elige john.
+ */
+function clientesParaVenta_(bs) {
+  var d = hojaMovimientos_().getDataRange().getValues(), cache = CacheService.getScriptCache();
+  var desde = Date.now() - CAPTURE_CANDIDATOS_HORAS * 3600e3, lista = [];
+  for (var i = 1; i < d.length; i++) {
+    var f = d[i], id = String(f[C.ID - 1] || ''), rec = f[C.RECIBIDO - 1], est = f[C.ESTADO - 1];
+    if (!id || !(rec instanceof Date) || rec.getTime() < desde || est === E_DESC || est === E_DUPL) continue;
+    if (String(f[C.MONEDA - 1]).trim().toUpperCase() !== 'ARS' || !(Number(f[C.MONTO - 1]) > 0)) continue;
+    if (!String(f[C.TELEFONO - 1] || '').replace(/\D/g, '')) continue;
+    if (cache.get('capt_' + id)) continue;
+    lista.push({ id: id, nombre: nombreTarjeta_(f[C.NOMBRE - 1] || f[C.TELEFONO - 1]), ars: Number(f[C.MONTO - 1]), rec: rec });
+  }
+  lista.sort(function (a, b) { return b.rec - a.rec; });
+  lista = lista.slice(0, 40);
+  lista.forEach(function (x) { x.bs = bsAEnviar_(x.ars, tasaComprobante_(x.id)); });     // 9_P2P.gs
+  lista.sort(function (a, b) { return Math.abs(a.bs - bs) - Math.abs(b.bs - bs) || b.rec - a.rec; });
+  return lista.slice(0, 3).map(function (x) {
+    return { id: x.id, nombre: x.nombre, bs: x.bs, hora: Utilities.formatDate(x.rec, Session.getScriptTimeZone(), 'HH:mm'),
+             fin: urlFin_(x.id) };
+  });
 }
 
 /** ¿La imagen que mandó el trader por el chat de Binance es un comprobante por esos Bs? No manda nada. */
