@@ -477,6 +477,28 @@ def pedir_cotejo_mercantil(desde='', hasta=''):
     return {'ok': True}
 
 
+SONAR = {'pedido': 0}
+
+
+def pedir_sonar(clase='compra'):
+    """Botón "Hacer sonar el teléfono": le pide al teléfono (ntfy, tema-cmd) que suene su alarma al máximo, para
+    encontrarlo. Como mucho uno cada 20 s. Devuelve {ok} o {error} para la página."""
+    if not NTFY_TEMA:
+        return {'error': 'Falta DASH_NTFY_TEMA en /etc/dashboard-p2p.env'}
+    if time.time() - SONAR['pedido'] < 20:
+        return {'error': 'Ya se lo pedí recién: esperá que termine de sonar'}
+    orden = 'sonar venta' if clase == 'venta' else 'sonar'
+    try:
+        req = urllib.request.Request(f'https://ntfy.sh/{NTFY_TEMA}-cmd', data=orden.encode())
+        urllib.request.urlopen(req, timeout=10).read()
+    except Exception as e:  # noqa: BLE001
+        log(f'No pude pedirle al teléfono que suene: {e}')
+        return {'error': 'No pude avisarle al teléfono'}
+    SONAR['pedido'] = int(time.time())
+    log('Le pedí al teléfono que suene')
+    return {'ok': True}
+
+
 def pedir_anuncios_bybit():
     """Le pide al teléfono (ntfy) el estado de tus anuncios de Bybit. Bybit no responde a la IP del VPS, así que
     lo lee el teléfono y lo manda a la planilla. True si mandó el pedido (después hay que esperar unos 40 s)."""
@@ -539,6 +561,10 @@ class Pagina(BaseHTTPRequestHandler):
         elif ruta == '/cotejar-mercantil':   # botón "Leer Mercantil" (27_CotejoMercantil.gs)
             q = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
             res = pedir_cotejo_mercantil(q.get('desde', [''])[0], q.get('hasta', [''])[0])
+            return self._mandar(200, json.dumps(res).encode(), 'application/json; charset=utf-8')
+        elif ruta == '/sonar':   # botón "Hacer sonar el teléfono": para encontrarlo si no sabés dónde quedó
+            q = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
+            res = pedir_sonar(q.get('clase', ['compra'])[0])
             return self._mandar(200, json.dumps(res).encode(), 'application/json; charset=utf-8')
         elif ruta == '/zelle':   # apartado "Zelle de confianza": busca solo cuando lo pedís
             q = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)

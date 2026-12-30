@@ -50,6 +50,12 @@ LS = L + '&mov=MOV-8&seq=rec-MOV-8'
 esc.OCUPADO[0] = 'leyendo los movimientos de Mercantil'
 ver('llega mientras está ocupado: avisa ya, en la notificación de esa orden', esc.avisar_ocupado(LS) and
     avisos_k[-1].get('secuencia') == 'rec-MOV-8' and 'ocupado' in avisos[-1][0] or 'Esperando' in avisos[-1][0], avisos[-1])
+# 30/12: "sonar" para encontrar el teléfono (botón de la Brújula o a mano desde ntfy)
+sonados = []
+esc.correr_sonar = sonados.append
+ver('"sonar" → suena la alarma de compra', esc.procesar({'message': 'sonar', 'time': ahora - 2}, ahora) == 'sonar' and sonados[-1] == 'compra', sonados)
+ver('"sonar venta" → suena la de venta', esc.procesar({'message': 'Sonar Venta', 'time': ahora - 2}, ahora) == 'sonar' and sonados[-1] == 'venta', sonados)
+ver('"sonar" viejo (3 min) → no suena', esc.procesar({'message': 'sonar', 'time': ahora - 180}, ahora) == 'viejo' and len(sonados) == 2)
 esc.OCUPADO[0] = ''
 ver('libre: no avisa nada', not esc.avisar_ocupado(LS))
 ver('esperó su turno 3 min (llegó a tiempo) → la arma igual',

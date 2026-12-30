@@ -393,6 +393,7 @@ details.pleg>summary:before{content:"▸ "}details.pleg[open]>summary:before{con
       <div class="sub">Binance · OKX · Bybit — valores en USD — ciclo UYU desde <span id="desde">—</span></div>
     </div>
     <button class="chip" id="btnAct" type="button">Actualizar ahora</button>
+    <button class="chip" id="btnSonar" type="button">📢 Hacer sonar el teléfono</button>
     <div class="live" id="live"><span class="dot"></span><span id="liveTxt">Cargando…</span></div>
   </div>
 
@@ -1624,6 +1625,17 @@ details.pleg>summary:before{content:"▸ "}details.pleg[open]>summary:before{con
     });
   });
   $('btnAct').onclick = function () { $('liveTxt').textContent = 'Actualizando…'; cargar('actualizar'); };
+  // Para encontrar el teléfono: suena la alarma de compra al máximo (el teléfono tiene que tener internet y
+  // escuchar_ntfy.py corriendo).
+  $('btnSonar').onclick = function () {
+    var b = $('btnSonar');
+    b.disabled = true; b.textContent = 'Pidiendo…';
+    fetch('sonar', { cache: 'no-store' }).then(function (r) { return r.json(); }).then(function (j) {
+      b.textContent = j.ok ? '📢 Sonando en unos segundos' : (j.error || 'No pude');
+    }).catch(function () { b.textContent = 'No pude avisarle'; }).then(function () {
+      setTimeout(function () { b.disabled = false; b.textContent = '📢 Hacer sonar el teléfono'; }, 20000);
+    });
+  };
   // Leer Mercantil ocupa el teléfono varios minutos: se confirma en un cartel que queda hasta que elijas (22/12, john lo
   // tocó sin querer, y la pregunta en el mismo botón se le pasaba). Después, una franja dice en qué anda hasta que llega.
   var PEDIDO = null;   // {ts, antes: la hora de la lectura que había}
