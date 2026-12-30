@@ -18,6 +18,7 @@ respaldo y para saber si la orden es de tu anuncio; si la lista en vivo falla, l
 
   python alerta_compras.py            # queda corriendo (lo arranca telefono/alerta.sh)
   python alerta_compras.py --probar   # una sola vuelta, muestra lo que ve y suena una alarma de prueba
+  python alerta_compras.py --sonar compra   # suena la alarma de compra (o venta) al máximo: para encontrar el teléfono
 """
 import argparse
 import hashlib
@@ -287,6 +288,17 @@ def pitar(n):
     tocar(*archivo_pitido(n))
 
 
+def sonar_para_encontrar(clase='compra', veces=5):
+    """Para encontrar el teléfono (comando "sonar" de ntfy, botón de la Brújula): la alarma de compra (pitidos
+    agudos) o la de venta (caja registradora), al máximo, varias veces seguidas. No toca órdenes ni notificaciones."""
+    for _ in range(veces):
+        if clase == 'venta':
+            tocar(*archivo_sonido(TEXTOS['venta']['sonido']), volumen=1.0)
+        else:
+            pitar(PITIDOS[True])
+        time.sleep(0.8)
+
+
 def probar_sonidos():
     """Toca las opciones de venta al 75% del volumen, cada una dos veces (el número sale en pantalla)."""
     for n, (desc, _) in sorted(SONIDOS.items()):
@@ -474,7 +486,12 @@ if __name__ == '__main__':
     ap = argparse.ArgumentParser()
     ap.add_argument('--probar', action='store_true')
     ap.add_argument('--sonidos', nargs='?', type=int, const=0, help='prueba los sonidos de venta (o solo el número dado)')
+    ap.add_argument('--sonar', nargs='?', const='compra', choices=('compra', 'venta'),
+                    help='suena la alarma al máximo para encontrar el teléfono')
     args = ap.parse_args()
+    if args.sonar:
+        sonar_para_encontrar(args.sonar)
+        sys.exit(0)
     if args.sonidos is not None:
         if args.sonidos:
             tocar(*archivo_sonido(args.sonidos), volumen=VOLUMEN_SUAVE)

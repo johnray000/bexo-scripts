@@ -16,6 +16,8 @@ Entiende estos comandos:
   Con dos fechas ("cotejar-mercantil 15/12/2026 17/12/2026", "Otros días") busca además esos días.
 - "anuncios-bybit" (lo manda el VPS cada 10 min) → bybit_ordenes.py --anuncios: el estado de tus anuncios de Bybit,
   para que "Qué anuncio mover ahora" no muestre uno que ya apagaste. Sin notificación.
+- "sonar" o "sonar venta" (botón "Hacer sonar el teléfono" de la Brújula, o escrito a mano en el tema -cmd desde
+  ntfy) → suena la alarma de compra (o la de venta) al máximo, varias veces, para encontrar el teléfono.
 Comandos de hace más de MAX_EDAD_S se ignoran: una orden vieja ya no sirve. De a uno: mientras arma una orden, los
 que llegan esperan su turno (y si para entonces son viejos, se ignoran).
 """
@@ -232,6 +234,15 @@ ULTIMO_COTEJO = [0]
 LOG_COTEJO = os.path.expanduser('~/mercantil_movimientos.log')
 
 
+CMD_SONAR = re.compile(r'^sonar(?: (compra|venta))?$', re.I)
+
+
+def correr_sonar(clase, correr=subprocess.run):
+    """Suena la alarma para encontrar el teléfono (alerta_compras.py --sonar)."""
+    print('%s sueno la alarma de %s para encontrar el teléfono' % (hora(), clase), flush=True)
+    correr([sys.executable, os.path.join(RAIZ, 'alerta_compras.py'), '--sonar', clase], check=False)
+
+
 CMD_COTEJO = re.compile(r'^cotejar-mercantil(?: (\d\d/\d\d/\d{4}) (\d\d/\d\d/\d{4}))?$')
 
 
@@ -346,6 +357,10 @@ def procesar(ev, ahora=None, recibido=None):
     if texto == 'subir-ordenes':           # botón "Actualizar ahora" de la Brújula P2P (vps/dashboard_p2p.py)
         correr_subir()
         return 'subir'
+    m = CMD_SONAR.match(texto)             # botón "Hacer sonar el teléfono" de la Brújula, o a mano desde ntfy
+    if m:
+        correr_sonar((m.group(1) or 'compra').lower())
+        return 'sonar'
     print('%s no sé qué hacer con: %s' % (hora(), texto[:80]), flush=True)
     publicar('Comando desconocido', texto[:200], 2)
     return 'desconocido'
