@@ -186,6 +186,8 @@ abre Mercantil (vos ponés la huella para entrar), lee el saldo de las cuentas c
 llena Tpago, revisa "Verifica tu operación", toca Aceptar e "Identificación Biométrica", y la plata sale recién
 con **tu huella**. Si algo no coincide, se frena y guarda la pantalla en Descargas (`mercantil_*.xml`). Issue #82.
 Para grabar pantallas de cualquier app: `python ~/bexo-scripts/telefono/grabar_app.py nombre 180`.
+Para grabar una venta de Binance entera (orden, chat, foto, liberar): `python ~/bexo-scripts/telefono/grabar_venta.py`, con la
+orden ya creada. Se corta con TERMINAR en la notificación y deja `Descargas/grabacion_venta_HHMMSS.tgz` para mandar.
 
 ## 6d. El capture al cliente (29/12)
 
