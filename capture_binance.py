@@ -5,18 +5,20 @@ No se corre a mano: lo maneja telefono/escuchar_ntfy.py. Cómo va una venta (30/
   1. binance_orden.py deja la orden lista y la anota acá (comprobante, Bs, trader). Vos tocás Realizar Orden.
   2. Se miran tus órdenes por la API (la misma lista en vivo de alerta_compras.py, solo lectura). Cuando aparece la
      venta con esos Bs avisa "Orden realizada"; si a los SIN_REALIZAR_S no aparece, te pregunta si la realizaste.
-  3. Marcaron pagado: no toca la pantalla. Solo si pasan PEDIR_A_LOS_S sin que liberes mira el chat y, si no hay
-     imagen, la pide una vez.
-  4. Liberaste con tu huella (la API dice COMPLETADA): recién ahí busca la imagen en el chat, la baja, la planilla la
-     lee (¿es un comprobante por esos Bs?) y se la manda al cliente. Si se cancela, no le manda nada.
-  5. Venta en VES que hiciste a mano: cuando la liberás te pregunta de qué cliente es (botones con los comprobantes
-     de Bs más parecidos). Si no tocás nada, no hace nada.
+  3. Marcaron pagado: va al chat (la orden está en "En curso", se llega sin vueltas), baja la imagen y la planilla la lee
+     (¿es un comprobante por esos Bs?). Te deja en el chat, donde está "Pago recibido". Al cliente todavía NO le manda
+     nada. Si a los PEDIR_A_LOS_S no hay imagen, la pide una vez.
+  4. Liberaste con tu huella (la API dice COMPLETADA): se la manda al cliente, sin tocar la pantalla. Si no la tenía,
+     recién ahí la busca. Si se cancela, no le manda nada.
+  5. Venta en VES que hiciste a mano: cuando la marcan pagada te pregunta de qué cliente es (botones con los
+     comprobantes de Bs más parecidos) y sigue igual. Si no tocás nada, no hace nada.
 Binance no da el chat ni sus imágenes por API (documentación de su "Agent SAPI", vista el 30/12): por eso la pantalla.
 
 La pantalla: solo actúa si Binance está al frente (o el teléfono en la pantalla de inicio). Si estás en otra app no te
-la saca: avisa con un botón, y con ese toque vuelve. Esté donde esté Binance, llega solo al chat (ir_al_chat): inicio →
-P2P → Órdenes → la orden de esos Bs → Chat, o por la pestaña Chat y el nombre del trader. Si no llega, deja en
-Descargas grabacion_chat_*.tgz con las pantallas que vio. Lo que toca está en MIS_BOTONES. NUNCA "Pago recibido" ni "Confirmar liberación": con esa hoja o la huella no toca nada.
+la saca: avisa con un botón, y con ese toque vuelve. Esté donde esté Binance, llega solo al chat (ir_al_chat): por la
+lista de Órdenes o por la pestaña Chat y el nombre del trader. Si no llega, deja en Descargas grabacion_chat_*.tgz con
+las pantallas que vio. Lo que toca está en MIS_BOTONES. NUNCA "Pago recibido" ni "Confirmar liberación": con esa hoja o
+la huella no toca nada.
 Pantallas grabadas el 30/12 (telefono/grabar_venta.py).
 """
 import fcntl
@@ -51,7 +53,11 @@ VACIO = ('', 'ingresa un mensaje')
 MIS_BOTONES = ('Chat', 'la imagen del chat', 'descargar la imagen', 'el campo del mensaje', 'enviar el mensaje',
                'P2P', 'Órdenes (abajo)', 'Chat (abajo)', 'la pestaña de la lista', 'la orden en la lista', 'el trader en la lista')
 SEGURIDAD = ('huella', 'biometr', 'contrasena', 'codigo de verificacion', 'verificacion de seguridad', 'clave de acceso', 'passkey')
-PESTANAS = ('completadas', 'completado', 'completada', 'finalizadas', 'finalizado', 'todas', 'todo', 'todos', 'historial')
+PESTANAS = {'en curso': ('en curso', 'en proceso', 'pendiente', 'activa'),
+            'completadas': ('completad', 'finalizad', 'historial')}
+# Cómo se recorre la lista de Órdenes. A veces Completadas no trae la última hasta refrescar En curso (john, 30/12).
+PASOS_PAGADA = ('en curso', 'refrescar', 'completadas')
+PASOS_LIBERADA = ('completadas', 'en curso', 'refrescar', 'completadas', 'refrescar', 'en curso', 'refrescar', 'completadas')
 ENCABEZADO = r'vend\w+ \w+ con [\d.,]+ ves$'    # el del chat: "Vender USDT con 47,600 VES"
 PROHIBIDO = re.compile(r'pago recibido|confirmar|liberar|liberacion|apelar|cancelar')
 
@@ -201,9 +207,10 @@ def mirar(ordenes, ahora=None):
         elif estado == 'BUYER_PAYED':
             if not v.get('pagada'):
                 guardar(mov, pagada=ahora)
-                avisar(v, '💰 Marcaron pagado · Bs %s' % bs(v['monto']), 'Revisá y liberá con tu huella. Después busco '
-                       'el capture y se lo mando al cliente.')
-            elif ahora - v['pagada'] >= PEDIR_A_LOS_S and not v.get('pedida') and not v.get('foto'):
+                avisar(v, '💰 Marcaron pagado · Bs %s' % bs(v['monto']), 'Bajo el capture del chat y te aviso para que '
+                       'liberes. Al cliente se lo mando recién cuando liberes. Si estás en otra app, tocá el botón.',
+                       extra=[boton(v, '📷 Traer capture', 'ya')])
+            if not v.get('foto'):
                 pantalla.append(mov)
         elif estado == 'COMPLETED':
             if not v.get('liberada'):
@@ -231,7 +238,7 @@ def rearmar(v):
 
 # ---------- ventas hechas a mano ----------
 def manuales(ordenes, ahora=None, pedir=None, mia=None):
-    """Las ventas en VES que liberaste y no salieron de una tarjeta: pregunta una vez de qué cliente es cada una.
+    """Las ventas en VES que te pagaron (o ya liberaste) y no salieron de una tarjeta: pregunta una vez de qué cliente es cada una.
     pedir(monto): los comprobantes posibles, de la planilla. mia(orden): el anuncio es tuyo (esas no se preguntan)."""
     ahora = ahora or time.time()
     armadas = {v['orden'] for v in leer_ventas().values() if v['orden']}
@@ -243,7 +250,7 @@ def manuales(ordenes, ahora=None, pedir=None, mia=None):
     m = con_ventas(cambiar, MANUALES)
     for o in ordenes:
         n = o['orderNumber']
-        if (o['tradeType'] != 'SELL' or o['orderStatus'] != 'COMPLETED' or o.get('fiat') != 'VES' or n in m['hechas']
+        if (o['tradeType'] != 'SELL' or o['orderStatus'] not in ('BUYER_PAYED', 'COMPLETED') or o.get('fiat') != 'VES' or n in m['hechas']
                 or o['createTime'] / 1000 < m['desde'] - 60 or (mia and mia(o))):
             continue
         monto = _numero(o['totalPrice'])
@@ -257,20 +264,21 @@ def manuales(ordenes, ahora=None, pedir=None, mia=None):
         def anotada(x, n=n, clave=clave, o=o, clientes=clientes, monto=monto):
             x['hechas'].append(n)
             x[clave] = {'orden': n, 'monto': monto, 'creada': o['createTime'] / 1000, 'liberada': ahora,
-                        'apodo': o.get('comprador') or '', 'clientes': clientes}
+                        'sin_liberar': o['orderStatus'] != 'COMPLETED', 'apodo': o.get('comprador') or '', 'clientes': clientes}
             for k in [k for k in x if k.startswith('manual-') and ahora - x[k]['liberada'] > FIN_S]:
                 del x[k]
         con_ventas(anotada, MANUALES)
         if clientes:
-            bexo_ntfy.publicar('🔓 Venta a mano liberada · Bs %s' % bs(monto), '¿De qué cliente es? Tocá el nombre y le mando '
-                               'el capture:\n%s\nSi no es de un cliente, no toques nada.' % '\n'.join(
+            bexo_ntfy.publicar('%s · Bs %s' % ('💰 Venta a mano pagada' if o['orderStatus'] != 'COMPLETED' else '🔓 Venta a mano liberada',
+                                                      bs(monto)), '¿De qué cliente es? Tocá el nombre: busco el capture y se lo '
+                               'mando cuando esté liberada:\n%s\nSi no es de un cliente, no toques nada.' % '\n'.join(
                                    '%s · %s Bs · %s' % (c['nombre'], bs(c['bs']), c['hora']) for c in clientes[:3]),
                                4, acciones=[boton({'mov': clave}, '📤 ' + c['nombre'], 'c%d' % (i + 1))
                                             for i, c in enumerate(clientes[:3])], secuencia=clave)
 
 
 def elegir_cliente(clave, k, ahora=None):
-    """Tocaste el nombre: la venta a mano pasa a ser de ese comprobante, ya liberada. Devuelve el comprobante o ''."""
+    """Tocaste el nombre: la venta a mano pasa a ser de ese comprobante. Devuelve el comprobante o ''."""
     m = con_ventas(lambda x: dict(x), MANUALES).get(clave)
     if not m or not 1 <= k <= len(m['clientes']):
         return ''
@@ -280,7 +288,8 @@ def elegir_cliente(clave, k, ahora=None):
     link = 'https://c2c.binance.com/es-LA/adv?' + urllib.parse.urlencode({'mov': c['id'], 'fin': c['fin'], 'seq': clave})
     con_ventas(lambda v: v.update({c['id']: {
         'mov': c['id'], 'link': link, 'monto': m['monto'], 'apodo': m['apodo'], 'armada': ahora, 'orden': m['orden'],
-        'creada': m['creada'], 'vistas': [], 'vista': True, 'pagada': ahora, 'liberada': ahora, 'iguales': 2 if m['apodo'] else 1}}))
+        'creada': m['creada'], 'vistas': [], 'vista': True, 'pagada': ahora, 'liberada': 0 if m.get('sin_liberar') else ahora,
+        'iguales': 2 if m['apodo'] else 1}}))
     return c['id']
 
 
@@ -361,7 +370,7 @@ def numero(t):
 
 def que_pantalla(cs):
     """'liberar' (la hoja ¿Recibiste el pago?: no se toca nada), 'armando', 'chat', 'exito' (recién
-    liberada), 'p2p' (con la barra de abajo), 'detalle' (una orden), 'foto', 'inicio' u 'otra'."""
+    liberada), 'chats' (la lista), 'p2p' (con la barra de abajo), 'detalle' (una orden), 'foto', 'inicio' u 'otra'."""
     textos = [plano(c.t) for c in cs if c.t]
     if any('recibiste el pago' in t or t == 'confirmar liberacion' for t in textos):
         return 'liberar'
@@ -377,6 +386,8 @@ def que_pantalla(cs):
         return 'detalle'                           # la orden, pendiente o ya completada: solo se le toca "Chat"
     if not textos and any(c.clase == 'ImageView' and not c.clic and c.ancho * c.alto > 1000 * 1000 for c in cs):
         return 'foto'
+    if any(t in ('chat', 'chats', 'mensajes') and c.y < 350 for t, c in ((plano(c.t), c) for c in cs)):
+        return 'chats'                             # la lista de conversaciones, sin la barra de abajo
     if 'p2p' in textos and ('depositar' in textos or 'exchange' in textos):
         return 'inicio'
     return 'otra'
@@ -388,13 +399,34 @@ def abajo(cs, texto):
     return x[0] if len(x) == 1 else None
 
 
+def boton_chat(cs):
+    """El "Chat" de adentro de la orden. En la app no es "clickable" él sino el recuadro que lo envuelve (grabado el
+    30/12): por eso no se le exige. En la lista de arriba, no abajo (la barra de P2P también dice Chat)."""
+    x = [c for c in cs if plano(c.t) == 'chat' and c.x > 600 and 300 < c.y < 2000]
+    return x[0] if len(x) == 1 else None
+
+
+def pestana(cs, cual):
+    x = [c for c in cs if plano(c.t).startswith(PESTANAS[cual]) and c.y < 700]
+    return min(x, key=lambda c: c.y) if x else None
+
+
+def traders_en_lista(cs, v):
+    """Las conversaciones de ese trader (puede haber una por orden). El nombre puede venir cortado con "…"."""
+    apodo = b.compacto(v['apodo'])
+
+    def es(t):
+        corto = b.compacto(re.sub(r'(…|\.\.\.)$', '', t.strip()))
+        return corto == apodo or t.strip().endswith(('…', '...')) and len(corto) >= 5 and apodo.startswith(corto)
+    return [c for c in cs if apodo and c.t and 200 < c.y < 2130 and es(c.t)]
+
+
 def orden_en_lista(cs, v):
     """El monto de ESTA orden en la lista de Órdenes. Si hay varias por los mismos Bs, la que tiene al lado el nombre del
     trader; si ninguna lo tiene, None."""
-    m = [c for c in cs if re.match(r'^(bs|ves)?\.? ?\d[\d.,]*( ?(bs|ves))?$', plano(c.t)) and numero(c.t) is not None
+    m = [c for c in cs if re.match(r'^\D{0,20}\d[\d.,]*\D{0,6}$', plano(c.t)) and numero(c.t) is not None
          and abs(numero(c.t) - v['monto']) <= 1 and 300 < c.y < 2130]
-    apodo = b.compacto(v['apodo'])
-    cerca = [c for c in m if apodo and any(b.compacto(o.t) == apodo and abs(o.y - c.y) < 260 for o in cs)]
+    cerca = [c for c in m if any(abs(o.y - c.y) < 260 for o in traders_en_lista(cs, v))]
     return cerca[0] if cerca else m[0] if len(m) == 1 and v.get('iguales', 2) <= 1 else None
 
 
@@ -534,6 +566,11 @@ class Pantalla:
         b.adb('shell', 'input', 'swipe', '540', str(a), '540', str(z), '400')
         time.sleep(1)
 
+    def refrescar(self):
+        b.paso('refresco la lista')
+        b.adb('shell', 'input', 'swipe', '540', '900', '540', '1900', '500')
+        time.sleep(1.5)
+
     def fotos(self):
         return {x.strip() for x in b.adb('shell', 'ls /sdcard/Pictures/*.jpg /sdcard/Pictures/*.jpeg '
                                          '/sdcard/Pictures/*.png 2>/dev/null').splitlines() if x.strip()}
@@ -632,20 +669,27 @@ def buscar(P, cs, v, ahora, a_fondo):
 
 def ir_al_chat(P, v, iguales, ya):
     """Desde donde esté Binance hasta el chat de esta orden. Devuelve ('chat', pantalla), ('ocupada', None) si estás en
-    algo que no hay que interrumpir (liberando, armando otra orden, escribiendo), o ('no llegué', None)."""
-    caminos, en, n = ['ordenes', 'chats'], '', {}
+    algo que no hay que interrumpir (liberando, armando otra orden, escribiendo), o ('no llegué', None).
+    Hay dos caminos: 'ordenes' (la lista de Órdenes) y 'chats' (la pestaña Chat, por el nombre del trader). Sin liberar
+    va primero por Órdenes (está arriba en "En curso"); ya liberada, por Chats, que no depende de que cargue Completadas.
+    Entre donde entre, el encabezado del chat tiene que decir los Bs de esta orden."""
+    liberada = bool(v.get('liberada'))
+    caminos = ['chats', 'ordenes'] if liberada and v['apodo'] else ['ordenes', 'chats']
+    pasos = list(PASOS_LIBERADA if liberada else PASOS_PAGADA)
+    en, n, probados = '', {}, 0
 
     def van(que, tope):
         n[que] = n.get(que, 0) + 1
         return n[que] <= tope
 
     def otro_camino():
-        caminos.pop(0)
-        for k in ('bajar', 'entrar', 'barra'):
+        if caminos:
+            caminos.pop(0)
+        for k in ('entrar', 'barra', 'chat', 'cargando'):
             n.pop(k, None)
 
-    tope = time.time() + 150
-    while time.time() < tope and van('pasos', 30):
+    tope = time.time() + 200
+    while time.time() < tope and van('pasos', 45):
         cs = P.leer()
         p = que_pantalla(cs)
         if p == 'otra' and not cs and P.en_inicio():
@@ -653,36 +697,36 @@ def ir_al_chat(P, v, iguales, ya):
         P.anotar(p)
         if p in ('liberar', 'armando') or any(x in plano(c.t) for c in cs for x in SEGURIDAD):
             return 'ocupada', None
-        if p == 'otra' and not ya and (not cs or not v.get('liberada') or
+        if p == 'otra' and not liberada and not cs:
+            return 'ocupada', None                 # puede ser la huella, que no se deja leer
+        if p == 'otra' and not ya and (not cs or not liberada or
                                        any(c.clase == 'EditText' and plano(c.t) not in VACIO for c in cs)):
-            return 'ocupada', None                 # puede ser la huella (no se deja leer) o algo que estás escribiendo
+            return 'ocupada', None
+        if p != 'otra':
+            n.pop('otra', None)
         if p == 'chat':
             if es_la_orden(cs, p, v, iguales):
                 return 'chat', cs
             campo = [c for c in cs if c.clase == 'EditText']
             if not ya and campo and plano(campo[0].t) not in VACIO:
                 return 'ocupada', None
-            if not van('salir', 4):
+            if not van('salir', 6):
                 break
             P.atras()
         elif p == 'detalle':
             if es_la_orden(cs, p, v, iguales):
-                chat = [c for c in cs if plano(c.t) == 'chat' and c.clic]
-                if len(chat) != 1 or not van('chat', 2):
-                    if len(caminos) < 2 or not van('salir', 4):
-                        break
-                    otro_camino()                  # sin botón de Chat acá: por la pestaña Chat
-                    P.atras()
+                c = boton_chat(cs)
+                if c and van('chat', 3):
+                    P.tocar('Chat', c)
                     continue
-                P.tocar('Chat', chat[0])
-                continue
-            if not ya and any('pendiente de tu liberacion' in plano(c.t) for c in cs):
+                otro_camino()                      # no hay botón o no abre: por el otro lado
+            elif not ya and any('pendiente de tu liberacion' in plano(c.t) for c in cs):
                 return 'ocupada', None             # estás por liberar otra
-            if not van('salir', 4):
+            if not van('salir', 6):
                 break
             P.atras()
         elif p in ('exito', 'foto'):
-            if not van('salir', 4):
+            if not van('salir', 6):
                 break
             P.atras()
         elif p == 'inicio':
@@ -693,45 +737,56 @@ def ir_al_chat(P, v, iguales, ya):
                 P.tocar('P2P', boton_p2p[0])
             else:
                 P.tocar_p2p_sin_ver()
+        elif p == 'chats' or p == 'p2p' and caminos and caminos[0] == en == 'chats' and not es_de_anuncios(cs):
+            filas = traders_en_lista(cs, v)
+            if caminos and caminos[0] == 'chats' or p == 'chats':
+                if probados < min(len(filas), 3):
+                    probados += 1
+                    P.tocar('el trader en la lista', filas[probados - 1])
+                    continue
+                if not filas and van('cargando', 2):
+                    P.esperar(1.5)
+                    continue
+                if caminos and caminos[0] == 'chats':
+                    otro_camino()
+            if p == 'chats':
+                if not van('salir', 6):
+                    break
+                P.atras()
         elif p == 'p2p':
-            n.pop('otra', None)
             if not caminos:
                 break
-            anuncios = any(plano(c.t) == 'comercio por bloques' or plano(c.t).startswith('limite') for c in cs)
-            if en != caminos[0] or anuncios:
+            if en != caminos[0] or es_de_anuncios(cs):
                 que = 'Órdenes' if caminos[0] == 'ordenes' else 'Chat'
-                tab = abajo(cs, que)
-                if not tab or not van('barra', 3):
+                c = abajo(cs, que)
+                if not c or not van('barra', 3):
                     otro_camino()
                     continue
                 en = caminos[0]
-                P.tocar(que + ' (abajo)', tab)
+                P.tocar(que + ' (abajo)', c)
                 continue
-            if en == 'ordenes':
-                x, que = orden_en_lista(cs, v), 'la orden en la lista'
-            else:
-                x = [c for c in cs if v['apodo'] and b.compacto(c.t) == b.compacto(v['apodo']) and 200 < c.y < 2130]
-                x, que = x[0] if x else None, 'el trader en la lista'
+            x = orden_en_lista(cs, v)
             if x:
-                if not van('entrar', 2):
+                if van('entrar', 2):
+                    P.tocar('la orden en la lista', x)
+                else:
                     otro_camino()
-                    continue
-                P.tocar(que, x)
                 continue
-            tab = [c for c in cs if en == 'ordenes' and plano(c.t) in PESTANAS and c.y < 700 and not n.get('tab ' + plano(c.t))]
-            if tab:
-                n['tab ' + plano(tab[0].t)] = 1
-                P.tocar('la pestaña de la lista', tab[0])
-            elif van('bajar', 2):
-                P.deslizar(False)
-            else:
+            if not pasos:
                 otro_camino()
+                continue
+            paso = pasos.pop(0)
+            if paso == 'refrescar':
+                P.refrescar()
+            elif pestana(cs, paso):
+                P.tocar('la pestaña de la lista', pestana(cs, paso))
+            P.esperar(1.5)                         # la lista tarda en cargar
         else:
             van('otra', 99)
             if n['otra'] == 1:
                 P.esperar(1.5)                     # puede estar cargando
-            elif n['otra'] == 2:
-                if n.get('entrar'):
+            elif n['otra'] <= 3:
+                if n['otra'] == 2 and n.get('entrar'):
                     otro_camino()                  # la orden se abrió en una pantalla que no conozco: por el otro lado
                 P.atras()
             elif van('reiniciar', 1):
@@ -740,6 +795,10 @@ def ir_al_chat(P, v, iguales, ya):
             else:
                 break
     return 'no llegué', None
+
+
+def es_de_anuncios(cs):
+    return any(plano(c.t) == 'comercio por bloques' or plano(c.t).startswith('limite') for c in cs)
 
 
 def mirar_chat(mov, ya=False, P=None, ahora=None, revisar=None, carpeta=None):
@@ -754,12 +813,12 @@ def mirar_chat(mov, ya=False, P=None, ahora=None, revisar=None, carpeta=None):
         return 'sin ADB o bloqueado'
     toca_pedir = bool(v.get('pagada')) and not v.get('pedida') \
         and ahora - v['pagada'] >= PEDIR_A_LOS_S
-    etapa = 'liberada' if v.get('liberada') else 'pedir'
+    etapa = 'liberada' if v.get('liberada') else 'pedir' if toca_pedir else 'pagada'
     frente = P.al_frente()
     if b.PAQ not in frente:
         en_inicio = 'launcher' in frente.lower() and etapa not in v.get('traida', [])
         if not ya and not en_inicio:
-            if etapa not in v.get('avisada', []):
+            if etapa != 'pagada' and etapa not in v.get('avisada', []):   # el de "pagado" ya trae el botón
                 guardar(mov, avisada=v.get('avisada', []) + [etapa])
                 lib = etapa == 'liberada'
                 avisar(v, ('🔓 Liberada · falta el capture · Bs %s' if lib else '⏱️ 5 min desde el pagado · Bs %s')
@@ -833,8 +892,8 @@ def traer_capture(P, v, foto, revisar, carpeta):
         guardar(mov, foto=ruta, mandar=True)
         if leer_ventas().get(mov, {}).get('liberada'):
             return 'capture ok'                    # ya liberaste: lo manda la vuelta siguiente
-        avisar(v, '📷 Tengo el capture · Bs %s ✅' % bs(v['monto']), 'Coincide el monto. Revisá y liberá con tu huella: '
-               'después se lo mando al cliente.')
+        avisar(v, '📷 Tengo el capture · Bs %s ✅' % bs(v['monto']), 'Coincide el monto. Mirá que te haya llegado y '
+               'liberá con tu huella: ahí se lo mando solo al cliente.')
         return 'capture ok'
     if detalle == 'no es un comprobante':
         guardar(mov, vistas=v['vistas'] + [clave])   # una foto de otra cosa: sigue esperando el capture

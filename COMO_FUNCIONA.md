@@ -209,17 +209,19 @@ Después de tu huella, `mercantil_pago.py` y `mercantil_transferencia.py` espera
 `capture_binance.py`, manejado por `escuchar_ntfy.py`. Binance no da el chat por API: la imagen se baja de la pantalla.
 1. Armás desde la tarjeta y tocás Realizar Orden. Cuando la orden aparece en la API: "👀 Orden realizada"; si a los 3 min
    no aparece: "❓ ¿Realizaste la orden?".
-2. Marcaron pagado: aviso, sin tocar la pantalla. Si a los 5 min no liberaste, mira el chat y, si no hay imagen, la
-   pide una vez (`MENSAJE`, `PEDIR_A_LOS_S`).
-3. **Liberaste con tu huella**: recién ahí busca la imagen, la baja, la planilla lee si es un comprobante por esos Bs y
-   se la manda al cliente (si no coincide: "📤 Mandar igual"). Cancelada: nada, y botón Rearmar.
-4. **Venta en VES hecha a mano**: al liberarla pregunta de qué cliente es, con hasta 3 botones (comprobantes de las
+2. **Marcaron pagado**: baja la imagen del chat (la orden está en "En curso", se llega directo), la planilla lee si es un
+   comprobante por esos Bs y te avisa "📷 Tengo el capture ✅". Te deja en el chat, donde está Pago recibido. Al cliente
+   todavía no le manda nada. Si a los 5 min no hay imagen, la pide una vez (`MENSAJE`, `PEDIR_A_LOS_S`).
+3. **Liberaste con tu huella**: la manda al cliente sin tocar la pantalla. Si no la tenía (liberaste antes), la busca ahí.
+   Si no coincide: "📤 Mandar igual". Cancelada: nada, y botón Rearmar.
+4. **Venta en VES hecha a mano**: al marcarla pagada pregunta de qué cliente es, con hasta 3 botones (comprobantes de las
    últimas 12 h con los Bs más parecidos, `clientesParaVenta_` en 29_CaptureCliente.gs). Sin tocar nada, no manda nada.
 
-**Llega al chat desde cualquier pantalla de Binance** (`ir_al_chat`): inicio → P2P → Órdenes → la orden de esos Bs → Chat,
-o por la pestaña Chat y el nombre del trader. Va solo hasta 2 veces; con "📷 Buscar capture", siempre. No interrumpe una
-liberación, una orden sin realizar ni algo que estés escribiendo. La lista de Órdenes y la orden completada no están
-grabadas: si no llega, deja `grabacion_chat_*.tgz` en Descargas.
+**Llega al chat desde cualquier pantalla de Binance** (`ir_al_chat`), por dos caminos: la lista de Órdenes (si Completadas no
+trae la última, va a En curso, refresca y vuelve) o la pestaña Chat, por el nombre del trader. Sin liberar empieza por
+Órdenes; ya liberada, por Chat. Siempre comprueba que el chat sea de esos Bs. Va solo hasta 2 veces por etapa; con el botón,
+siempre. No interrumpe una liberación, una orden sin realizar ni algo que estés escribiendo. La lista de Órdenes, la de
+Chats y la orden completada no están grabadas: si no llega, deja `grabacion_chat_*.tgz` en Descargas.
 Ver qué pasó: `python ~/bexo-scripts/capture_binance.py --estado`. Reintentar la última: `… --ultima`.
 
 Nunca toca "Pago recibido" ni "Confirmar liberación". Si estás en otra app no te saca: avisa con "📷 Buscar capture".
