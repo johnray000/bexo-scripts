@@ -51,6 +51,43 @@ ENV = os.path.expanduser('~/.subir-ordenes.env')
 
 CANDADO = os.path.expanduser('~/.escuchar_ntfy.lock')
 
+# 30/12: el capture de las ventas de Binance (capture_binance.py). Los botones de sus avisos mandan "ya", "enviar" u
+# "otra"; "mirar" lo pone vigilar_ventas en la misma cola, así nunca se pisa con una orden o un pago en curso.
+CMD_CAPTURE = re.compile(r'^capture-binance ([\w.:-]{1,80}(?:#\d{1,2})?) (mirar|ya|enviar|otra)$')
+LOG_CAPTURE = os.path.expanduser('~/capture_binance.log')
+CAPTURE_EN_COLA = set()
+
+
+def correr_capture(mov, que, correr=subprocess.run):
+    try:
+        with open(LOG_CAPTURE, 'a') as log:
+            correr([sys.executable, os.path.join(RAIZ, 'capture_binance.py'), mov, que], stdout=log,
+                   stderr=subprocess.STDOUT, timeout=180)
+    finally:
+        CAPTURE_EN_COLA.discard(mov)
+
+
+def vigilar_ventas(cola):
+    """Mientras haya una venta de Binance armada desde una tarjeta, mira por la API si ya la pagaron, la liberaste o se
+    canceló. Sin ventas anotadas no pregunta nada."""
+    import capture_binance as cb
+    ultimo_error = ''
+    while True:
+        try:
+            if cb.leer_ventas():
+                from alerta_compras import binance_vivo
+                from subir_ordenes import leer_env as env_ordenes
+                for mov in cb.mirar(binance_vivo(env_ordenes())):
+                    if mov not in CAPTURE_EN_COLA:
+                        CAPTURE_EN_COLA.add(mov)
+                        cola.put(({'message': 'capture-binance %s mirar' % mov, 'time': time.time()}, time.time()))
+            ultimo_error = ''
+        except (Exception, SystemExit) as e:  # noqa: BLE001  (sin internet o Binance caído: la próxima vuelta)
+            if str(e) != ultimo_error:
+                ultimo_error = str(e)
+                print('%s ventas de Binance: %s' % (hora(), ultimo_error[:200]), flush=True)
+        time.sleep(cb.CADA_S)
+
 
 def quedarme_solo(ruta=CANDADO, espera_s=10):
     """20/12: había dos escuchando a la vez: la misma orden se armó dos veces y los dos recorridos se pisaron en la
@@ -252,6 +289,15 @@ def procesar(ev, ahora=None, recibido=None):
     texto = (ev.get('message') or '').strip()
     enviado = float(ev.get('time') or 0)
     edad = (ahora or time.time()) - enviado
+    m = CMD_CAPTURE.match(texto)
+    if m:
+        if m.group(2) == 'mirar' or edad <= MAX_ESPERA_COLA_S:
+            OCUPADO[0] = 'buscando un capture en Binance'
+            try:
+                correr_capture(m.group(1), m.group(2))
+            finally:
+                OCUPADO[0] = ''
+        return 'capture'
     if edad > MAX_EDAD_S and texto == 'anuncios-bybit':
         return 'viejo'   # llega uno cada 10 min: si el teléfono estuvo dormido, los viejos se tiran sin avisar
     en_cola = recibido is not None and recibido - enviado <= MAX_EDAD_S
@@ -309,6 +355,7 @@ def escuchar():
     # 21/12: uno lee ntfy todo el tiempo (y avisa enseguida si el teléfono está ocupado); otro hace los comandos de a uno
     cola = queue.Queue()
     threading.Thread(target=leer_comandos, args=(t, cola), daemon=True).start()
+    threading.Thread(target=vigilar_ventas, args=(cola,), daemon=True).start()
     try:
         while True:
             ev, recibido = cola.get()

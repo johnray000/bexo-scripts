@@ -21,6 +21,7 @@ function captureClienteWeb_(data) {
   var token = propsBot_().getProperty('ORDENES_TOKEN');
   if (!token || data.token !== token) return salida({ error: 'no autorizado' });
   try {
+    if (data.revisar) return salida(revisarCapture_(String(data.imagen || ''), Number(data.monto) || 0));
     var mov = String(data.captureCliente || ''), id = mov.split('#')[0];
     var f = filaPorId_(hojaMovimientos_(), id);
     if (!f) return salida({ error: 'no encontré el comprobante ' + id });
@@ -41,14 +42,27 @@ function captureClienteWeb_(data) {
   }
 }
 
-/** Manda una foto (PNG en base64) por WAHA. { ok: true } o { ok: false, error: 'en palabras' }. */
+/** ¿La imagen que mandó el trader por el chat de Binance es un comprobante por esos Bs? No manda nada. */
+function revisarCapture_(base64, monto) {
+  var p = base64 ? leerComprobante_(base64) : null;                 // 4_LeerComprobantes.gs
+  if (!p) return { error: 'no pude leerlo' };
+  if (!p.es_comprobante) return { error: 'no es un comprobante' };
+  var leido = Number(p.monto) || 0;
+  if (!leido) return { error: 'no se ve el monto' };
+  if (Math.abs(leido - monto) > 1) return { error: 'el capture dice Bs ' + leido + ' y la orden es de Bs ' + monto };
+  return { ok: true };
+}
+
+/** Manda una foto (PNG o JPG en base64) por WAHA. { ok: true } o { ok: false, error: 'en palabras' }. */
 function mandarImagenWaha_(tel, base64, nombre) {
   if (!base64 || base64.length < 100) return { ok: false, error: 'la foto llegó vacía' };
+  var jpg = base64.slice(0, 4) === '/9j/';                          // el de Binance es JPG; el de Mercantil, PNG
+  if (jpg) nombre = 'capture.jpg';
   var r = UrlFetchApp.fetch(WAHA_URL + '/api/sendImage', {
     method: 'post', contentType: 'application/json', muteHttpExceptions: true,
     headers: { 'X-Api-Key': WAHA_API_KEY },
     payload: JSON.stringify({ session: 'default', chatId: tel + '@c.us',
-                              file: { mimetype: 'image/png', filename: nombre || 'capture.png', data: base64 } })
+                              file: { mimetype: jpg ? 'image/jpeg' : 'image/png', filename: nombre || 'capture.png', data: base64 } })
   });
   var c = r.getResponseCode();
   if (c >= 200 && c < 300) return { ok: true };
