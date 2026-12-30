@@ -216,6 +216,12 @@ Después de tu huella, `mercantil_pago.py` y `mercantil_transferencia.py` espera
 4. **Venta en VES hecha a mano**: al liberarla pregunta de qué cliente es, con hasta 3 botones (comprobantes de las
    últimas 12 h con los Bs más parecidos, `clientesParaVenta_` en 29_CaptureCliente.gs). Sin tocar nada, no manda nada.
 
+**Llega al chat desde cualquier pantalla de Binance** (`ir_al_chat`): inicio → P2P → Órdenes → la orden de esos Bs → Chat,
+o por la pestaña Chat y el nombre del trader. Va solo hasta 2 veces; con "📷 Buscar capture", siempre. No interrumpe una
+liberación, una orden sin realizar ni algo que estés escribiendo. La lista de Órdenes y la orden completada no están
+grabadas: si no llega, deja `grabacion_chat_*.tgz` en Descargas.
+Ver qué pasó: `python ~/bexo-scripts/capture_binance.py --estado`. Reintentar la última: `… --ultima`.
+
 Nunca toca "Pago recibido" ni "Confirmar liberación". Si estás en otra app no te saca: avisa con "📷 Buscar capture".
 Log: `~/capture_binance.log`. Prueba sin teléfono: `python3 pruebas/probar_capture_binance.py`.
 

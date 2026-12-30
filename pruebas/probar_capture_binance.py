@@ -61,6 +61,22 @@ DETALLE = '<hierarchy>' + n('TextView', 'Pendiente de tu liberación', 40, 225, 
     n('TextView', 'Bs 47,600', 120, 806, 990, 863) + n('Button', 'Pago recibido', 120, 1709, 1040, 1809, True) + '</hierarchy>'
 LIBERAR = '<hierarchy>' + n('TextView', '¿Recibiste el pago?', 40, 1723, 990, 1789) + \
     n('Button', 'Confirmar liberación', 38, 2140, 1042, 2240, True) + '</hierarchy>'
+BARRA = ''.join(n('TextView', t, 100 + i * 215, 2240, 150 + i * 215, 2276) for i, t in enumerate(
+    ('P2P', 'Órdenes', 'Anuncios', 'Chat', 'Perfil')))
+ANUNCIOS = '<hierarchy>' + n('TextView', 'Comercio por bloques', 431, 134, 827, 192) + n('TextView', '47,600', 250, 390, 400, 430) + \
+    n('Button', 'Vender', 842, 820, 1042, 880, True) + BARRA + '</hierarchy>'
+INICIO = '<hierarchy>' + n('TextView', 'P2P', 100, 700, 220, 760) + n('TextView', 'Depositar', 300, 700, 420, 760) + '</hierarchy>'
+RARA = '<hierarchy>' + n('TextView', 'Mercados', 100, 700, 220, 760) + '</hierarchy>'
+HUELLA = '<hierarchy>' + n('TextView', 'Verificación de seguridad', 100, 700, 620, 760) + '</hierarchy>'
+ARMANDO = '<hierarchy>' + n('TextView', 'Vendes', 100, 700, 220, 760) + n('Button', 'Realizar Orden', 100, 2000, 900, 2100, True) + '</hierarchy>'
+
+
+def lista(items, pestana='En proceso'):
+    return '<hierarchy>' + n('TextView', 'En proceso', 40, 250, 250, 300, True) + n('TextView', 'Completadas', 300, 250, 550, 300, True) + ''.join(
+        n('TextView', 'Vender USDT', 40, 500 + i * 400, 300, 540 + i * 400) + n('TextView', m, 700, 560 + i * 400, 1000, 600 + i * 400) +
+        n('TextView', a, 40, 640 + i * 400, 300, 680 + i * 400) for i, (m, a) in enumerate(items)) + BARRA + '</hierarchy>'
+
+
 EXITO = '<hierarchy>' + n('TextView', 'Vendido 42.72 USDT con éxito', 302, 722, 777, 772) + '</hierarchy>'
 VISOR = '<hierarchy>' + n('ImageView', '', 0, 0, 1080, 2360) + n('ImageView', '', 940, 2067, 1040, 2167, True) + '</hierarchy>'
 
@@ -70,7 +86,10 @@ class Falsa:
 
     def __init__(self, donde='chat', fotos='', frente=PAQ, campo='Ingresa un mensaje', envia=True, baja=JPG, **kw):
         self.donde, self.burbujas, self.frente, self.campo = donde, fotos, frente, campo
+        self.items = kw.pop('items', [('5,000 VES', 'Otro'), ('47,600 VES', 'Trader_1')])
+        self.detalle_raro = kw.pop('detalle_raro', False)
         self.envia, self.baja, self.kw = envia, baja, kw
+        self.atras_n, self.reinicios, self.paquetes = 0, 0, 0
         self.tocados, self.dichos, self.galeria, self.traida = [], [], {'/sdcard/Pictures/vieja.jpg'}, 0
 
     def preparar(self):
@@ -85,7 +104,12 @@ class Falsa:
         return True
 
     def leer(self):
-        xml = {'detalle': DETALLE, 'liberar': LIBERAR, 'foto': VISOR, 'exito': EXITO}.get(self.donde) or chat(
+        xml = {'detalle': DETALLE, 'liberar': LIBERAR, 'foto': VISOR, 'exito': EXITO, 'anuncios': ANUNCIOS, 'inicio': INICIO,
+               'rara': RARA, 'armando': ARMANDO, 'huella': HUELLA, 'nada': '', 'ordenes': lista([]), 'completadas': lista(self.items),
+               'chats': '<hierarchy>' + n('TextView', 'Trader_1', 200, 500, 500, 540) + BARRA + '</hierarchy>',
+               'ajeno': chat('', self.campo, monto='5,000', apodo='Otro'), 'sin leer': ''}.get(self.donde)
+        if xml is None:
+            xml = chat(
             self.burbujas, self.campo, dichos=self.dichos, **self.kw)
         return cb.cajas(xml, PAQ)
 
@@ -93,8 +117,19 @@ class Falsa:
         if que not in cb.MIS_BOTONES or cb.PROHIBIDO.search(cb.plano(c.t)):
             raise b.Frenado('prohibido ' + c.t)
         self.tocados.append(que)
-        if que == 'Chat':
+        if que in ('Chat', 'el trader en la lista'):
             self.donde = 'chat'
+        elif que == 'P2P':
+            self.donde = 'anuncios'
+        elif que == 'Órdenes (abajo)':
+            self.donde = 'ordenes'
+        elif que == 'Chat (abajo)':
+            self.donde = 'chats'
+        elif que == 'la pestaña de la lista':
+            self.donde = 'completadas'
+        elif que == 'la orden en la lista':
+            self.eligio = c.y
+            self.donde = 'rara' if self.detalle_raro else 'detalle'
         elif que == 'la imagen del chat':
             self.donde = 'foto'
         elif que == 'descargar la imagen' and self.baja:
@@ -104,7 +139,25 @@ class Falsa:
             self.campo = 'Ingresa un mensaje'
 
     def atras(self):
-        self.donde = 'detalle' if self.donde == 'exito' else 'chat'
+        self.atras_n += 1
+        self.donde = {'foto': 'chat', 'rara': 'completadas' if self.detalle_raro else 'rara'}.get(self.donde, 'inicio')
+
+    def en_inicio(self):
+        return self.donde == 'sin leer'
+
+    def tocar_p2p_sin_ver(self):
+        self.donde = 'anuncios'
+
+    def reiniciar(self):
+        self.reinicios += 1
+        self.donde = 'sin leer'
+
+    def anotar(self, que):
+        pass
+
+    def cerrar_viaje(self, llego):
+        self.paquetes += not llego
+        return 'x.tgz'
 
     def teclado(self):
         return False
@@ -158,12 +211,41 @@ ver('a los 5 min sin liberar mira el chat', cb.mirar([orden('BUYER_PAYED')], AHO
 nueva()
 ver('liberaste: recién ahí busca la imagen', cb.mirar([orden('COMPLETED')], AHORA + 60) == ['MOV-1'] and '🔓' in avisos[-1][0])
 P = Falsa(donde='exito', fotos=FOTO)
-ver('desde "Vendido con éxito" vuelve atrás y la encuentra', mirar(P) == 'capture ok' and 'Chat' in P.tocados, P.tocados)
+ver('"Vendido con éxito" y Atrás cae en el inicio (30/12): llega igual por Órdenes', mirar(P) == 'capture ok' and P.tocados[:5] ==
+    ['P2P', 'Órdenes (abajo)', 'la pestaña de la lista', 'la orden en la lista', 'Chat'], P.tocados)
 cb.mirar([orden('COMPLETED')], AHORA + 80)
 ver('y se la manda', len(mandados) == 1)
+for donde in ('inicio', 'sin leer', 'anuncios', 'ordenes', 'completadas', 'chats', 'rara', 'ajeno', 'detalle'):
+    nueva()
+    cb.mirar([orden('COMPLETED')], AHORA + 60)
+    P = Falsa(donde=donde, fotos=FOTO)
+    r = mirar(P)
+    ver('Binance en "%s": llega y la baja' % donde, r == 'capture ok', (r, P.tocados))
 nueva()
-P = Falsa(donde='exito', fotos=FOTO)
-ver('sin liberar nunca aprieta Atrás ahí', mirar(P) == 'otra pantalla' and P.donde == 'exito')
+cb.mirar([orden('COMPLETED')], AHORA + 60)
+P = Falsa(donde='anuncios', fotos=FOTO, detalle_raro=True)
+r = mirar(P)
+ver('si la orden abre en una pantalla que no conoce, va por la pestaña Chat', r == 'capture ok' and 'el trader en la lista' in P.tocados, (r, P.tocados))
+nueva()
+cb.mirar([orden('COMPLETED')], AHORA + 60)
+cb.guardar('MOV-1', iguales=2)
+P = Falsa(donde='completadas', fotos=FOTO, items=[('47,600 VES', 'Otro'), ('47,600 VES', 'Trader_1')])
+ver('dos por los mismos Bs: entra en la del trader', mirar(P) == 'capture ok' and P.eligio > 900, P.tocados)
+for donde in ('liberar', 'armando', 'huella', 'nada'):
+    nueva()
+    cb.mirar([orden('COMPLETED')], AHORA + 60)
+    P = Falsa(donde=donde)
+    ver('en medio de otra orden (%s) no interrumpe' % donde, mirar(P) == 'ocupada' and not P.tocados and not P.atras_n)
+nueva()
+cb.mirar([orden('COMPLETED')], AHORA + 60)
+P = Falsa(donde='ajeno', campo='escribiendo a otro')
+ver('escribiendo en otro chat: no interrumpe', mirar(P) == 'ocupada' and not P.atras_n)
+nueva()
+cb.mirar([orden('COMPLETED')], AHORA + 60)
+P = Falsa(donde='anuncios', items=[], apodo='Otro', monto='1')
+r = [mirar(P), mirar(P), mirar(P)]
+ver('si no llega: prueba dos veces, avisa con el paquete y no insiste', r == ['no llegué al chat'] * 2 + ['otra pantalla'] and
+    P.paquetes == 2 and 'x.tgz' in avisos[-1][1], (r, avisos[-1:]))
 nueva()
 P = Falsa(fotos=FOTO)
 r = mirar(P)
@@ -205,16 +287,11 @@ P = Falsa(campo='estoy escribiendo')
 ver('si estás escribiendo no toca nada', mirar(P) == 'estás escribiendo' and not P.tocados)
 nueva(pagada=AHORA - 400)
 P = Falsa(donde='liberar', fotos=FOTO)
-ver('con la hoja de liberar en pantalla no toca nada', mirar(P) == 'otra pantalla' and not P.tocados, P.tocados)
+ver('con la hoja de liberar en pantalla no toca nada', mirar(P) == 'ocupada' and not P.tocados, P.tocados)
 
 nueva()
 P = Falsa(donde='detalle', fotos=FOTO)
 ver('desde el detalle entra al chat', mirar(P) == 'capture ok' and P.tocados[0] == 'Chat', P.tocados)
-nueva()
-P = Falsa(donde='detalle')
-mirar(P)
-P.donde = 'detalle'
-ver('si volvés al detalle para liberar, no te manda de nuevo al chat', mirar(P) == 'en el detalle' and P.tocados == ['Chat'])
 
 nueva()
 P = Falsa(fotos=FOTO, frente='com.whatsapp')
@@ -245,9 +322,9 @@ ver('una foto que no es comprobante se saltea y sigue esperando', r == 'no es un
 nueva()
 ver('imagen de una venta vieja (otra hora): no', mirar(Falsa(fotos=burbuja('14:10', 1247))) == 'sin imagen todavía')
 ver('imagen que mandaste vos (a la derecha): no', mirar(Falsa(fotos=burbuja('17:55', 1247, der=True))) == 'sin imagen todavía')
-ver('chat de otra orden (otros Bs): no', mirar(Falsa(fotos=FOTO, monto='5,000')) == 'otra pantalla')
+ver('chat de otra orden (otros Bs): no', mirar(Falsa(fotos=FOTO, monto='5,000', items=[])) == 'no llegué al chat')
 cb.guardar('MOV-1', iguales=2)
-ver('dos ventas iguales y otro trader: no', mirar(Falsa(fotos=FOTO, apodo='Otro')) == 'otra pantalla')
+ver('dos ventas iguales y otro trader: no', mirar(Falsa(fotos=FOTO, apodo='Otro', items=[])) == 'no llegué al chat')
 P = Falsa(fotos=FOTO, baja=None)
 for _ in range(3):
     r = mirar(P)
