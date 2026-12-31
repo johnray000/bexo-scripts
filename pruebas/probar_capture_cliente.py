@@ -59,6 +59,32 @@ linea = cc.capture_al_cliente('MOV-1', 'mercantil', crudo=lambda: PNG, abrir=abr
 ver('sin el archivo de la planilla: lo dice', 'no llegué a la planilla' in linea, linea)
 
 
+def lenta(*respuestas):
+    cola = list(respuestas)
+
+    def abrir(req, timeout=0):
+        pedidos.append(json.loads(req.data.decode()))
+        r = cola.pop(0)
+        if r is None:
+            raise TimeoutError('The read operation timed out')
+        return io.BytesIO(json.dumps(r).encode())
+    return abrir
+
+
+def manda(*r):
+    pedidos.clear()
+    x = cc.capture_al_cliente('MOV-1', 'mercantil', crudo=lambda: PNG, abrir=lenta(*r), env=env, esperar=lambda s: None)
+    return x, sum('imagen' in p for p in pedidos)
+
+
+linea, k = manda(None, None, {'ok': True, 'estado': 'enviando'}, {'ok': True, 'estado': 'enviado'})
+ver('planilla lenta: pregunta y confirma, sin mandarla dos veces', linea.startswith('📤') and k == 1, (linea, k))
+linea, k = manda(None, {'ok': True, 'estado': 'nada'}, {'ok': True, 'estado': 'enviado'})
+ver('si no había salido, la manda', linea.startswith('📤') and k == 2, (linea, k))
+linea, k = manda(None, None, None, None, None)
+ver('si nunca contesta, no dice que no se mandó', linea.startswith('❓ No sé') and k == 1, (linea, k))
+
+
 class Fake:
     def __init__(self, pantallas, manda=True):
         self.p, self.mandados, self.manda = list(pantallas), [], manda

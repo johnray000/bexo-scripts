@@ -529,8 +529,8 @@ def transferir(cuenta='', cedula='', nombre='', monto=0, tel=None, mov='', fin='
         T.avisar('Mercantil: no vi la transferencia exitosa', 'Pasaron %d s. Revisá en la app si salió; si salió, '
                  'tocá FIN.' % mp.ESPERA_LISTO_S, 4, mp.botones(mov, fin))
         return 'sin listo'
+    mp.marcar_pagado(mov, ref, monto=monto)   # antes que el capture: si la planilla tarda, que no se pueda pagar dos veces
     capture = mp.capture_si_salio(mov, exitoso=exito)
-    mp.marcar_pagado(mov, ref, monto=monto)
     faltan = mp.faltan_partes(mov, partes)
     cual = ' (pago %s de %s)' % (mov.split('#')[1], partes) if partes and '#' in mov else ''
     # en un reparto, FIN recién cuando están todos (igual que en mercantil_pago.py)
