@@ -20,6 +20,7 @@ function doPost(e) {
     }
 
     const data = JSON.parse(e.postData.contents);
+    avisoPedidosClaude_(ss);   // 30_PedidosClaude.gs: si Claude dejó pedidos, agenda una revisión (solo lee H1)
     if (data.diagnostico) return diagnosticoPlanilla_(data);
     if (data.pagoMovil) return datosPagoMovil_(data);
     if (data.captureCliente) return captureClienteWeb_(data);     // capture_cliente.py: el capture al cliente (29_CaptureCliente.gs)
