@@ -1,5 +1,10 @@
 # Bandeja central
 
+> **APAGADA por ahora (31/12/2026).** El 30/12, a las pocas horas de instalarla, el VPS de WAHA se colgó (contenedores
+> de la bandeja trabados desde las 21:07, WhatsApp cortado desde las 21:18). Sus líneas del cron de root quedaron
+> comentadas. Se vuelve a prender solo siguiendo [PLAN_REACTIVAR.md](PLAN_REACTIVAR.md) y con el OK de john: las
+> instrucciones de abajo son las de antes y **no** se deben volver a usar tal cual.
+
 Junta los mensajes de WhatsApp y Telegram en la tabla `mensajes` de Supabase, para que Claude los barra y los
 ordene en Mis frentes. Solo lee: no toca la configuración de WAHA ni manda nada.
 

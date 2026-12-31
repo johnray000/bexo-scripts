@@ -11,6 +11,21 @@ TOKEN = os.environ["BANDEJA_TOKEN"]
 DIAS = int(os.environ.get("DIAS", "90"))
 MAX = int(os.environ.get("MAX", "1000"))
 SESION = os.environ.get("TG_SESION", "/app/tg")  # archivo tg.session: es tu acceso, no lo compartas
+# 31/12: cada vuelta lee solo desde la anterior (menos 10 min de margen), no el último día entero otra vez.
+# DESDE="2026-12-30 21:21" (hora de Argentina) fuerza el comienzo, por ejemplo para recuperar un corte.
+ESTADO = os.environ.get("TG_ESTADO", SESION + ".ultima")
+ART = datetime.timezone(datetime.timedelta(hours=-3))
+
+
+def comienzo(ahora):
+    if os.environ.get("DESDE"):
+        return datetime.datetime.strptime(os.environ["DESDE"], "%Y-%m-%d %H:%M").replace(tzinfo=ART)
+    tope = ahora - datetime.timedelta(days=DIAS)
+    try:
+        ultima = datetime.datetime.fromtimestamp(float(open(ESTADO).read().strip()), datetime.timezone.utc)
+        return max(tope, ultima - datetime.timedelta(minutes=10))
+    except (OSError, ValueError):
+        return tope
 
 
 def enviar(filas):
@@ -24,7 +39,8 @@ def enviar(filas):
 
 
 async def main():
-    desde = datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(days=DIAS)
+    ahora = datetime.datetime.now(datetime.timezone.utc)
+    desde = comienzo(ahora)
     total = 0
     async with TelegramClient(SESION, API_ID, API_HASH) as tg:
         async for d in tg.iter_dialogs():
@@ -50,6 +66,8 @@ async def main():
                 total += enviar(filas[i:i + 200])
             print(d.name, len(filas))
     print("guardados en total:", total)
+    with open(ESTADO, "w") as f:
+        f.write(str(ahora.timestamp()))
 
 
 asyncio.run(main())

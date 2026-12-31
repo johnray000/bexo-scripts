@@ -9,6 +9,7 @@ sh ~/bexo-scripts/telefono/movs_uy_boton.sh
 sh ~/bexo-scripts/telefono/tunel_vps.sh
 sh ~/bexo-scripts/telefono/diagnostico.sh boton
 sh ~/bexo-scripts/telefono/diagnostico.sh vigilar &
+sh ~/bexo-scripts/telefono/telegram_bandeja.sh &
 sh ~/bexo-scripts/telefono/escuchar.sh vigilar
 PID=~/.alerta_compras.pid
 if [ -f "$PID" ] && kill -0 "$(cat "$PID")" 2>/dev/null; then exit 0; fi
