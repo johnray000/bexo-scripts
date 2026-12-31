@@ -1,9 +1,11 @@
 // ==========================================
-// 30_PedidosClaude.gs — Claude lee y manda WhatsApp por la planilla
+// 30_PedidosClaude.gs — Claude lee y manda WhatsApp por la planilla, A PEDIDO
 // ==========================================
-// Claude (desde el chat de Claude Duet) escribe pedidos en la hoja "Claude" de esta planilla.
-// Cada minuto revisarPedidosClaude() los toma y los hace con WAHA, igual que las cotizaciones
-// (misma WAHA_URL, misma WAHA_API_KEY, sesión default). No toca WAHA ni el VPS: solo le pide cosas.
+// Claude (desde el chat de Claude Duet) escribe pedidos en la hoja "Claude" de esta planilla y pone una marca en H1.
+// No hay activador de fondo: doPost (cada mensaje que entra o sale por el webhook de WAHA, y el chequeo del teléfono
+// cada ~15 min) mira solo la celda H1. Si tiene marca, agenda revisarPedidosClaude una vez, a los pocos segundos.
+// Sin pedidos no se hace nada más que leer esa celda. Usa WAHA igual que las cotizaciones (WAHA_URL, WAHA_API_KEY,
+// sesión default). No toca WAHA ni el VPS: solo le pide cosas.
 //
 // Columnas de la hoja "Claude":
 //   A Pedido   → enviar | leer
@@ -12,15 +14,19 @@
 //   D Estado   → vacío = pendiente. El script pone: enviado | leído | error
 //   E Hora     → cuándo lo hizo
 //   F Resultado → enviar: id del mensaje o el error. leer: los mensajes, uno por línea
+//   H1         → marca de "hay pedidos" (la pone Claude, la borra el script cuando no queda ninguno)
 //
-// Una sola vez, desde el editor: ejecutá instalarPedidosClaude (crea la hoja y el activador de cada minuto).
-// Para apagarlo: ejecutá apagarPedidosClaude.
+// Para apagarlo del todo: borrá la hoja "Claude" (o vaciá H1). apagarPedidosClaude saca cualquier activador suyo.
 
 var PC_HOJA = 'Claude';
 var PC_FILAS_MIRADAS = 60;     // solo mira las últimas filas: la hoja puede crecer sin hacerse lenta
 var PC_MAX_POR_VUELTA = 10;    // como mucho 10 pedidos por minuto
 var PC_TZ = 'America/Montevideo';
 
+var PC_MARCA = 'H1';
+var PC_ESPERA_SEG = 5;
+
+/** Opcional: crea la hoja "Claude" si no existe y saca activadores viejos de esta función. */
 function instalarPedidosClaude() {
   var ss = SpreadsheetApp.getActiveSpreadsheet(), sh = ss.getSheetByName(PC_HOJA);
   if (!sh) {
@@ -28,12 +34,9 @@ function instalarPedidosClaude() {
     sh.appendRow(['Pedido', 'Chat', 'Texto', 'Estado', 'Hora', 'Resultado']);
     sh.getRange('A1:F1').setFontWeight('bold');
     sh.setFrozenRows(1);
-    sh.setColumnWidth(3, 380);
-    sh.setColumnWidth(6, 480);
   }
   apagarPedidosClaude();
-  ScriptApp.newTrigger('revisarPedidosClaude').timeBased().everyMinutes(1).create();
-  Logger.log('✅ Listo: la hoja "' + PC_HOJA + '" existe y se revisa cada minuto.');
+  Logger.log('✅ Listo: la hoja "' + PC_HOJA + '" existe. Corre a pedido, sin activador de fondo.');
 }
 
 function apagarPedidosClaude() {
@@ -42,18 +45,35 @@ function apagarPedidosClaude() {
   });
 }
 
+/** doPost: rapidísimo. Lee H1 de la hoja Claude; si hay marca, agenda una revisión (si no hay una en camino). */
+function avisoPedidosClaude_(ss) {
+  try {
+    var sh = (ss || SpreadsheetApp.getActiveSpreadsheet()).getSheetByName(PC_HOJA);
+    if (!sh || !String(sh.getRange(PC_MARCA).getValue()).trim()) return;
+    var cache = CacheService.getScriptCache();
+    if (cache.get('PC_AGENDADO')) return;   // ya hay una en camino (o recién corrió)
+    cache.put('PC_AGENDADO', '1', 120);
+    apagarPedidosClaude();   // uno que quedó de hace más de 2 min ya debió correr: se borra y se agenda de nuevo
+    ScriptApp.newTrigger('revisarPedidosClaude').timeBased().after(PC_ESPERA_SEG * 1000).create();
+  } catch (e) {
+    logError_('PEDIDOS_CLAUDE', e.message || e);
+  }
+}
+
 function revisarPedidosClaude() {
+  apagarPedidosClaude();   // el activador de una vez ya corrió (y saca el de cada minuto, si quedó de antes)
+  CacheService.getScriptCache().remove('PC_AGENDADO');
   var sh = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(PC_HOJA);
   if (!sh) return;
   var ultima = sh.getLastRow();
-  if (ultima < 2) return;
+  if (ultima < 2) { sh.getRange(PC_MARCA).clearContent(); return; }
   var desde = Math.max(2, ultima - PC_FILAS_MIRADAS + 1);
   var filas = sh.getRange(desde, 1, ultima - desde + 1, 4).getValues();
   var pendientes = [];
   filas.forEach(function (f, i) {
     if (String(f[0]).trim() && String(f[1]).trim() && !String(f[3]).trim()) pendientes.push({ fila: desde + i, f: f });
   });
-  if (!pendientes.length) return;
+  if (!pendientes.length) { sh.getRange(PC_MARCA).clearContent(); return; }
 
   var lock = LockService.getScriptLock();
   if (!lock.tryLock(5000)) return;   // otra vuelta sigue trabajando
@@ -73,6 +93,8 @@ function revisarPedidosClaude() {
       }
       sh.getRange(p.fila, 4, 1, 3).setValues([[r[0], new Date(), r[1]]]);
     });
+    // Si quedaron más de PC_MAX_POR_VUELTA, la marca sigue y el próximo aviso los toma
+    if (pendientes.length <= PC_MAX_POR_VUELTA) sh.getRange(PC_MARCA).clearContent();
   } finally { lock.releaseLock(); }
 }
 
