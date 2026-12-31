@@ -1,48 +1,78 @@
-# Plan para volver a prender la bandeja central sin tumbar producción
+# Volver a prender la bandeja central sin cargar el VPS
 
-Estado: **apagada** desde el 31/12/2026. No se instala nada de esto sin el OK de john.
+Estado: **apagada** (31/12/2026). Todo lo de abajo está listo en el repo, pero no se prende nada en el VPS ni se
+cambia WAHA sin el OK de john.
 
-## Qué pasó y cuánto margen hay
+## Cómo funciona la central (en corto)
 
-- 30/12: a las pocas horas de instalada (dos crons cada 15 min con `docker run`), los contenedores de la bandeja
-  se trabaron desde las 21:07 (00:07 UTC). A las 21:18 se cortó WhatsApp hacia la planilla y el VPS dejó de contestar.
-- Ese minuto (00:00 UTC, 21:00 en Argentina) ya estaba cargado: CyberCP corre ahí `IncBackups Daily`, `findBWUsage`,
-  `hourlyCleanup` y `logrotate`. La bandeja también arrancaba a las :00.
-- El VPS tiene 952 MB de swap: sin memoria no mata procesos, se pone lentísimo. Así se veía el cuelgue.
-- **Margen real hoy, sin la bandeja:** con WAHA recién prendida, 208 MB libres y 117 MB de swap usada (31/12).
-  Además corren CyberCP (MySQL, Postfix), el relay, la Brújula, el radar y Tailscale. **No alcanza para un
-  contenedor de 50 a 100 MB cada 15 minutos.** Cualquier opción que levante procesos en este VPS queda descartada.
+- **Qué guarda:** cada mensaje (WhatsApp y Telegram) es una fila en la tabla `mensajes` de Supabase: fuente, chat,
+  nombre, si es tuyo, texto, si trae foto y hora. Sin imágenes. Repetidos no: la función `bandeja` hace upsert por id.
+- **Cómo llega:** hasta el 30/12, dos crons cada 15 min en el VPS (`importar.mjs` y `telegram_bandeja.py`) releían
+  el último día entero de todos los chats y se lo mandaban a la función.
+- **Categorías:** no las pone la base (no hay triggers ni tareas en Supabase). Las pone Claude en una sesión: lee los
+  mensajes sin categoría (`categoria is null`) y corre un `UPDATE … CASE chat_nombre …`. **Ese es el único paso que
+  gasta tokens:** cada barrido relee textos. Mejora para después: una tabla `chat → categoría` y un trigger que la
+  aplique solo, así Claude lee únicamente los chats nuevos.
 
-## Las dos formas
+## Qué fue pesado el 30/12
 
-| | A. Webhook de WAHA directo a Supabase (**recomendada**) | B. Lectura espaciada o paginada (la de antes, con frenos) |
-|---|---|---|
-| Qué hace | WAHA manda cada mensaje una sola vez, al llegar, a la función `bandeja` (un segundo webhook, aparte del de la planilla) | Cada X minutos le pide a WAHA los chats y los mensajes |
-| Carga en el VPS | Un POST chico por mensaje. Sin contenedores ni procesos nuevos | Un contenedor (~50 MB) por vuelta, y WAHA arma listas de hasta 1000 chats |
-| Demora | Segundos | Hasta X minutos |
-| Riesgo | Si Supabase tarda, WAHA reintenta ese webhook. El de la planilla es otro y no se toca | Igual que el 30/12 si se juntan vueltas, poca memoria o las tareas de CyberCP |
-| Historial viejo | No lo trae (ya está importado hasta el 30/12 20:45) | Lo trae |
+Lo pesado no fue escribir en Supabase (un POST chico), sino **releer**: cada vuelta levantaba un contenedor
+(~50 MB node, ~70 MB python con telethon) y le pedía a WAHA hasta 1000 chats con sus mensajes. Eso se juntó con las
+tareas de CyberCP a las 00:00 UTC (21:00 en Argentina) en un VPS que, sin la central, queda con ~208 MB libres y
+117 MB de swap usada. Con swap, sin memoria el VPS no mata procesos: se pone lentísimo, como se vio.
 
-B solo sería aceptable corriendo **fuera** de este VPS (en otra máquina que llegue a WAHA), con paginado
-(`limit` chico y pausa entre chats), sin pasar nunca por las :00 y con `--memory 100m`, `flock` y `timeout`.
+## Las ideas de john, evaluadas
 
-**Telegram:** nunca en este VPS. Puede correr en el teléfono (Termux, cada 30 min) o en otra máquina.
+| Opción | Carga en el VPS | Demora | Veredicto |
+|---|---|---|---|
+| Cada hora (en vez de 15 min) | La misma relectura, 4 veces menos seguido. Cada vuelta igual levanta un contenedor y relee | 1 h | Mejor que antes, pero el pico es el mismo: con 208 MB libres, una vuelta en mal momento repite el 30/12 |
+| Hoja de Drive en el medio | No alivia nada: lo pesado es leer de WAHA, no escribir en Supabase. Suma un paso más y otra cosa que puede fallar | Más | No conviene |
+| **Webhook de WAHA directo a Supabase** | Ninguna relectura ni contenedor. WAHA manda cada mensaje una vez, al llegar (un POST chico) | Segundos | **Recomendado para WhatsApp** |
+| Telegram cada hora **desde el teléfono**, leyendo solo lo nuevo | Cero en el VPS | 1 h | **Recomendado para Telegram** |
 
-## Pasos (de a uno, cada uno con el OK de john)
+## Lo que dice la documentación de WAHA (y el repo)
 
-1. **Medir antes (2 días, sin la bandeja):** cada 5 min anotar `MemAvailable` y la swap en un log. Así se sabe el
-   piso real, sobre todo a las 00:00 UTC (CyberCP). Si el piso baja de 150 MB, primero hay que liberar memoria:
-   por ejemplo, revisar si hace falta el backup diario de CyberCP o MySQL.
-2. **Aviso a john:** que el vigilante del teléfono (`diagnostico.sh vigilar`, cada 15 min) avise ⚠️ si
-   `MemAvailable` baja de 150 MB, además del aviso de VPS caído (PR 248).
-3. **WhatsApp (A):** la función `bandeja` acepta el formato del webhook de WAHA, con la clave en un encabezado. Se
-   agrega el segundo webhook con un script que tenga `ver`, `aplicar` y `volver`, como `vps/webhook_tus_mensajes.py`.
-   Mirar 24 h: memoria, que la planilla siga recibiendo en 7-8 s y que Supabase guarde lo nuevo.
-4. **Apagado automático:** si `MemAvailable` baja de 120 MB dos veces seguidas, un cron liviano (sin docker, un `sh`
-   que lee `/proc/meminfo`) saca el webhook de la bandeja y avisa por ntfy "apagué la bandeja: poca memoria".
-5. **Telegram**, recién después de una semana estable, fuera del VPS.
+- La sesión acepta **varios webhooks** (`config.webhooks` es una lista), cada uno con sus `events`, sus
+  `customHeaders` (por ahí va `x-bandeja-token`) y sus `retries` (`policy`, `delaySeconds`, `attempts`).
+- Reintentos: por defecto 15 cada 2 s y después descarta el evento. Corren adentro de WAHA y no frenan los envíos
+  siguientes. Para la bandeja se configuran **3 cada 10 s**: si Supabase no contesta, WAHA no acumula nada, y lo
+  perdido se recupera después. El webhook de la planilla es otra entrada de la lista y no se toca.
+- **Guardar la config reinicia la sesión unos segundos** (ya pasó con `webhook_tus_mensajes.py`): hacerlo en un rato
+  tranquilo, no a las 21:00.
+- La función `bandeja` ya acepta el formato del webhook. Lo único propuesto, sin desplegar, es leer el nombre del chat
+  como lo manda GOWS (`funcion_bandeja.ts`). Los avisos de GitHub (función `repos`) no se tocan.
+
+## Qué hay en el repo (rama `vps-sin-cuelgues`)
+
+| Archivo | Qué hace |
+|---|---|
+| `vps/webhook_bandeja.py` | `ver` / `aplicar` / `volver`: agrega o saca **solo** el webhook de la bandeja |
+| `vps/vigilar_memoria.sh` | Cron de 5 min, solo sh: anota memoria y swap (sirve para **medir antes**), y con menos de 120 MB dos veces seguidas saca el webhook de la bandeja y avisa por ntfy |
+| `vps/bandeja/recuperar_whatsapp.py` | Pasa lo que falta desde una fecha: de a 20 chats, 1 s entre chat y chat, no arranca con menos de 250 MB |
+| `vps/bandeja/telegram_bandeja.py` | Ahora lee solo desde la vuelta anterior (o desde `DESDE=`) |
+| `telefono/telegram_bandeja.sh` | Telegram una vez por hora desde el teléfono. Apagado mientras no exista `~/.bandeja-tg.env` |
+| `vps/bandeja/funcion_bandeja.ts` | La función con el cambio del nombre (sin desplegar) |
+| `telefono/diagnostico.sh` | El aviso de VPS caído (el SSH ya no se queda esperando) |
+
+## Pasos, de a uno, cada uno con el OK de john
+
+1. **Medir (2 días):** instalar `vigilar_memoria.sh` (instrucciones en su encabezado). Mirar
+   `/var/log/memoria-vps.log`, sobre todo a las 00:00 UTC. Si el piso baja de 150 MB, antes de seguir hay que liberar
+   memoria (por ejemplo, el backup diario de CyberCP o MySQL, si no se usan).
+2. **WhatsApp:** `ssh <vps> python3 - aplicar < ~/bexo-scripts/vps/webhook_bandeja.py` a una hora tranquila. Mirar
+   24 h: la planilla sigue recibiendo en 7-8 s, la memoria no baja y Supabase guarda lo nuevo.
+3. **Recuperar el hueco de WhatsApp** (desde el 30/12 20:45), una vez y a una hora tranquila:
+   `ssh <vps> python3 - "2026-12-30 20:45" < ~/bexo-scripts/vps/bandeja/recuperar_whatsapp.py`
+   (con `ver` al final, primero cuenta sin mandar nada).
+4. **Telegram en el teléfono:** `pip install telethon`, copiar `~/bandeja/tg.session` del VPS a
+   `~/.bandeja/tg.session` y crear `~/.bandeja-tg.env`. La primera vuelta con `DESDE="2026-12-30 21:21"` recupera el
+   hueco. Después corre sola, una vez por hora. Borrar la sesión del VPS una vez que ande en el teléfono.
+5. **Aviso a john:** el vigilante del teléfono ya avisa con menos de 120 MB (etapa 1 del diagnóstico) y ahora también
+   si el VPS no contesta. El apagado automático avisa por ntfy.
 
 ## Volver atrás
 
-- A: `python3 - volver < webhook_bandeja.py` saca solo el webhook de la bandeja. El de la planilla queda igual.
-- B: comentar sus líneas en el cron (`sudo crontab -l | sed '/bandeja/s/^/#/' | sudo crontab -`).
+- WhatsApp: `ssh <vps> python3 - volver < ~/bexo-scripts/vps/webhook_bandeja.py` (la planilla queda igual).
+- Telegram: `rm ~/.bandeja-tg.env` en el teléfono.
+- Medición: `sudo rm /etc/cron.d/vigilar-memoria`.
+- Los crons viejos de la bandeja quedan comentados en el cron de root: **no se vuelven a usar**.
