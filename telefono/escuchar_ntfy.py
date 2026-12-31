@@ -53,7 +53,7 @@ CANDADO = os.path.expanduser('~/.escuchar_ntfy.lock')
 
 # 30/12: el capture de las ventas de Binance (capture_binance.py). Los botones de sus avisos mandan "ya", "enviar",
 # "otra" o "c1" (el cliente de una venta hecha a mano); "mirar" lo pone vigilar_ventas en la misma cola, así nunca se pisa con una orden o un pago en curso.
-CMD_CAPTURE = re.compile(r'^capture-binance ([\w.:-]{1,80}(?:#\d{1,2})?) (mirar|ya|enviar|denuevo|otra|c[1-3])$')
+CMD_CAPTURE = re.compile(r'^capture-binance ([\w.:-]{1,80}(?:#\d{1,2})?) (mirar|ya|enviar|denuevo|listo|otra|c[1-3])$')
 LOG_CAPTURE = os.path.expanduser('~/capture_binance.log')
 CAPTURE_EN_COLA = set()
 
