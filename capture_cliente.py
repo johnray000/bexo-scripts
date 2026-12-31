@@ -10,6 +10,7 @@ A mano (manda una captura de la pantalla de ahora al cliente de ese comprobante)
   python ~/bexo-scripts/capture_cliente.py MOV-20261229-...
 """
 import base64
+import http.client
 import json
 import os
 import sys
@@ -47,25 +48,45 @@ def sacar_captura(nombre, carpeta=None, crudo=None):
     return datos, ruta
 
 
-def mandar(mov, png, origen, env=ENV_PLANILLA, abrir=None):
+def pedir(datos, env, abrir, espera):
+    cfg = leer_env(env)
+    cuerpo = json.dumps(dict(datos, token=cfg['ORDENES_TOKEN'])).encode()
+    req = urllib.request.Request(cfg['WEBAPP_URL'], data=cuerpo, headers={'Content-Type': 'application/json'})
+    with (abrir or urllib.request.urlopen)(req, timeout=espera) as resp:
+        return json.loads(resp.read().decode())
+
+
+def mandar(mov, png, origen, env=ENV_PLANILLA, abrir=None, denuevo=False):
     """Le pide al Apps Script que mande la foto al cliente del comprobante mov ("MOV-…" o "MOV-…#2" en un reparto).
-    Devuelve (True, 'enviado') o (False, motivo en palabras)."""
+    (True, 'enviado') · (False, motivo): seguro que no salió · (None, 'enviando' | 'duda' | motivo): no se sabe, puede
+    estar saliendo. Con None no hay que decir que no se mandó ni mandarla otra vez sin preguntar antes estado()."""
     if not mov:
         return False, 'sin comprobante (pago a mano): mandalo vos'
     if not png:
         return False, 'no pude sacar la captura'
+    datos = {'captureCliente': mov, 'origen': origen, 'imagen': base64.b64encode(png).decode()}
+    if denuevo:
+        datos['denuevo'] = True
     try:
-        cfg = leer_env(env)
-        cuerpo = json.dumps({'captureCliente': mov, 'origen': origen, 'token': cfg['ORDENES_TOKEN'],
-                             'imagen': base64.b64encode(png).decode()}).encode()
-        req = urllib.request.Request(cfg['WEBAPP_URL'], data=cuerpo, headers={'Content-Type': 'application/json'})
-        with (abrir or urllib.request.urlopen)(req, timeout=60) as resp:
-            d = json.loads(resp.read().decode())
-    except (OSError, ValueError, KeyError) as e:
+        d = pedir(datos, env, abrir, 60)
+    except (FileNotFoundError, KeyError) as e:
         return False, 'no llegué a la planilla (%s)' % e
+    except (OSError, ValueError, http.client.HTTPException) as e:
+        return None, 'la planilla no contestó (%s)' % e
     if d.get('ok'):
         return True, d.get('estado') or 'enviado'
+    if d.get('estado'):
+        return None, d['estado']
     return False, d.get('error') or 'la planilla no dijo por qué'
+
+
+def estado(mov, env=ENV_PLANILLA, abrir=None):
+    """¿Qué pasó con ese envío? 'enviado', 'enviando', 'duda', 'nada' o None (la planilla no contesta)."""
+    try:
+        e = pedir({'captureCliente': mov, 'consultar': True}, env, abrir, 40).get('estado')
+    except (OSError, ValueError, KeyError, http.client.HTTPException):
+        return None
+    return 'enviado' if e == 'ya enviado' else e
 
 
 def revisar(mov, foto, monto, env=ENV_PLANILLA, abrir=None):
@@ -78,7 +99,7 @@ def revisar(mov, foto, monto, env=ENV_PLANILLA, abrir=None):
         req = urllib.request.Request(cfg['WEBAPP_URL'], data=cuerpo, headers={'Content-Type': 'application/json'})
         with (abrir or urllib.request.urlopen)(req, timeout=90) as resp:
             d = json.loads(resp.read().decode())
-    except (OSError, ValueError, KeyError) as e:
+    except (OSError, ValueError, KeyError, http.client.HTTPException) as e:
         return False, 'no pude leerlo (%s)' % e
     return (True, '') if d.get('ok') else (False, d.get('error') or 'no pude leerlo')
 
@@ -92,18 +113,29 @@ def candidatos(monto, env=ENV_PLANILLA, abrir=None):
         req = urllib.request.Request(cfg['WEBAPP_URL'], data=cuerpo, headers={'Content-Type': 'application/json'})
         with (abrir or urllib.request.urlopen)(req, timeout=60) as resp:
             d = json.loads(resp.read().decode())
-    except (OSError, ValueError, KeyError):
+    except (OSError, ValueError, KeyError, http.client.HTTPException):
         return None
     return d.get('clientes') if d.get('ok') else None
 
 
-def capture_al_cliente(mov, origen, nombre='capture', crudo=None, abrir=None, env=ENV_PLANILLA):
+def capture_al_cliente(mov, origen, nombre='capture', crudo=None, abrir=None, env=ENV_PLANILLA, esperar=time.sleep):
     """Saca la captura y la manda. Devuelve la línea para el aviso de ntfy (sin datos del cliente)."""
     png, ruta = sacar_captura(nombre, crudo=crudo)
     ok, motivo = mandar(mov, png, origen, env=env, abrir=abrir)
+    for _ in range(4):
+        if ok is not None or motivo == 'duda':
+            break
+        esperar(10)                                # la planilla está lenta: pregunta antes de volver a mandar
+        motivo = estado(mov, env=env, abrir=abrir) or motivo
+        if motivo == 'enviado':
+            ok = True
+        elif motivo == 'nada':
+            ok, motivo = mandar(mov, png, origen, env=env, abrir=abrir)
     if ok:
         return '📤 Capture enviado al cliente' + (' (ya se lo había mandado)' if motivo == 'ya enviado' else '')
     donde = ' Está en Descargas/%s.' % os.path.basename(ruta) if ruta else ''
+    if ok is None:
+        return '❓ No sé si al cliente le llegó el capture: la planilla no me confirmó. Fijate en su chat.' + donde
     return '⚠️ No le mandé el capture al cliente: %s.%s' % (motivo, donde)
 
 

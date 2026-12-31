@@ -210,9 +210,10 @@ Después de tu huella, `mercantil_pago.py` y `mercantil_transferencia.py` espera
 1. Armás desde la tarjeta y tocás Realizar Orden. Cuando la orden aparece en la API: "👀 Orden realizada"; si a los 3 min
    no aparece: "❓ ¿Realizaste la orden?".
 2. **Marcaron pagado**: baja la imagen del chat (la orden está en "En curso", se llega directo), la planilla lee si es un
-   comprobante por esos Bs y te avisa "📷 Tengo el capture ✅". Te deja en el chat, donde está Pago recibido. Al cliente
+   comprobante por esos Bs y te avisa "📷 Capture bajado · falta liberar". Te deja en el chat, donde está Pago recibido. Al cliente
    todavía no le manda nada. Si a los 5 min no hay imagen, la pide una vez (`MENSAJE`, `PEDIR_A_LOS_S`).
-3. **Liberaste con tu huella**: la manda al cliente sin tocar la pantalla. Si no la tenía (liberaste antes), la busca ahí.
+3. **Liberaste con tu huella**: la manda al cliente sin tocar la pantalla. Si la planilla no contesta, pregunta en qué quedó
+   y solo la repite si no había salido (nunca dos veces a ciegas); insiste 20 min y, si no puede confirmarlo, lo dice. Si no la tenía (liberaste antes), la busca ahí.
    Si no coincide: "📤 Mandar igual". Cancelada: nada, y botón Rearmar.
 4. **Venta en VES hecha a mano**: al marcarla pagada pregunta de qué cliente es, con hasta 3 botones (comprobantes de las
    últimas 12 h con los Bs más parecidos, `clientesParaVenta_` en 29_CaptureCliente.gs). Sin tocar nada, no manda nada.

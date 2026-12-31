@@ -6,6 +6,8 @@
 //   doPost { captureCliente: 'MOV-…' (o 'MOV-…#2' en un reparto), imagen: base64 PNG, origen, token }
 // y esto se la manda por WAHA al teléfono del cliente de ese comprobante. Con la pantalla roja de error el teléfono
 // no manda nada. Una sola vez por comprobante (o por pago, en un reparto).
+// 30/12: si el teléfono se queda sin respuesta (planilla lenta), pregunta { captureCliente, consultar: true } y recién
+// reintenta si acá no hay nada empezado. En la caché: '1' = enviado · 'E<ms>' = enviando · 'D<ms>' = WAHA no contestó.
 //
 // Prueba: probarCaptureCliente (29_CaptureCliente.gs) te manda a VOS (MI_TELEFONO) un cuadradito verde por el mismo
 // camino. Si te llega, WAHA deja mandar fotos y el capture le va a llegar a los clientes.
@@ -24,14 +26,25 @@ function captureClienteWeb_(data) {
     if (data.candidatos) return salida({ ok: true, clientes: clientesParaVenta_(Number(data.candidatos) || 0) });
     if (data.revisar) return salida(revisarCapture_(String(data.imagen || ''), Number(data.monto) || 0));
     var mov = String(data.captureCliente || ''), id = mov.split('#')[0];
+    var clave = 'capt_' + mov.slice(0, 200), cache = CacheService.getScriptCache();
+    if (data.consultar) return salida({ ok: true, estado: estadoCapture_(clave, id) });
+    if (cache.get(clave) === '1') return salida({ ok: true, estado: 'ya enviado' });
     var f = filaPorId_(hojaMovimientos_(), id);
     if (!f) return salida({ error: 'no encontré el comprobante ' + id });
     var tel = String(f.datos[C.TELEFONO - 1] || '').replace(/\D/g, '');
     if (!tel) return salida({ error: 'el comprobante no tiene teléfono' });
-    var cache = CacheService.getScriptCache(), clave = 'capt_' + mov.slice(0, 200);
-    if (cache.get(clave)) return salida({ ok: true, estado: 'ya enviado' });
-    var r = mandarImagenWaha_(tel, String(data.imagen || ''), 'capture.png');
+    var ocupado = reservarCapture_(clave, id, data.denuevo === true);
+    if (ocupado) return salida(ocupado === 'enviado' ? { ok: true, estado: 'ya enviado' } : { ok: false, estado: ocupado });
+    var r;
+    try {
+      r = mandarImagenWaha_(tel, String(data.imagen || ''), 'capture.png');
+    } catch (e) {                                                  // WAHA no contestó: puede haberla mandado igual
+      cache.put(clave, 'D' + Date.now(), CAPTURE_REPETIDO_SEG);
+      logError_('CAPTURE_CLIENTE', id + ' | WAHA no contestó: ' + (e.message || e));
+      return salida({ ok: false, estado: 'duda' });
+    }
     if (!r.ok) {
+      cache.remove(clave);
       logError_('CAPTURE_CLIENTE', id + ' | ' + r.error);
       return salida({ error: r.error });
     }
@@ -41,6 +54,44 @@ function captureClienteWeb_(data) {
     logError_('CAPTURE_CLIENTE', e.message || e);
     return salida({ error: String(e.message || e) });
   }
+}
+
+var CAPTURE_CORRIDA_MS = 7 * 60e3;   // Google corta a los 6 min: un "enviando" más viejo quedó a medias
+
+/** 'enviado' | 'enviando' | 'duda' (pudo haberle llegado o no) | 'nada' (no se mandó). */
+function estadoCapture_(clave, id) {
+  var cache = CacheService.getScriptCache(), x = String(cache.get(clave) || '');
+  if (!x) return 'nada';
+  if (x === '1') return 'enviado';
+  var desde = Number(x.slice(1));
+  if (x.charAt(0) === 'E' && Date.now() - desde < CAPTURE_CORRIDA_MS) return 'enviando';
+  if (!captureEnElChat_(id, desde)) return 'duda';
+  cache.put(clave, '1', CAPTURE_REPETIDO_SEG);
+  return 'enviado';
+}
+
+/** Marca "enviando" antes de mandar, de a uno: dos pedidos a la vez no le mandan la foto dos veces. '' si te toca. */
+function reservarCapture_(clave, id, deNuevo) {
+  var lock = LockService.getUserLock();                            // no el del script: ese lo usa el intake
+  lock.waitLock(20000);
+  try {
+    var e = estadoCapture_(clave, id);
+    if (e !== 'nada' && !(e === 'duda' && deNuevo)) return e;
+    CacheService.getScriptCache().put(clave, 'E' + Date.now(), CAPTURE_REPETIDO_SEG);
+    return '';
+  } finally { lock.releaseLock(); }
+}
+
+/** ¿WhatsApp muestra una foto nuestra en el chat del cliente, de cuando se mandó? Si no se puede saber, false. */
+function captureEnElChat_(id, desdeMs) {
+  try {
+    var f = filaPorId_(hojaMovimientos_(), id), tel = f ? String(f.datos[C.TELEFONO - 1] || '').replace(/\D/g, '') : '';
+    if (!tel) return false;
+    var desde = Math.floor(desdeMs / 1000) - 5;
+    var ms = escGet_('/api/default/chats/' + encodeURIComponent(tel + '@c.us') +                       // Escaner.gs
+                     '/messages?limit=30&downloadMedia=false&filter.fromMe=true&filter.timestamp.gte=' + desde) || [];
+    return ms.some(function (m) { return m.fromMe && m.hasMedia && m.timestamp >= desde && m.timestamp <= desde + 400; });
+  } catch (e) { return false; }
 }
 
 var CAPTURE_CANDIDATOS_HORAS = 12;

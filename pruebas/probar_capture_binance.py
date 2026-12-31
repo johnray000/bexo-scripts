@@ -410,8 +410,10 @@ cb.manuales([dict(mano, orderStatus='TRADING')], AHORA - 30, pedir=lambda m: CL)
 ver('a mano y sin pagar: nada', not avisos)
 cb.manuales([mano], AHORA, pedir=lambda m: None)
 ver('sin red: queda para la vuelta siguiente', not avisos)
-cb.manuales([mano], AHORA, pedir=lambda m: CL)
-cb.manuales([mano], AHORA + 20, pedir=lambda m: CL)
+cb.manuales([mano], AHORA + 15, pedir=lambda m: 1 / 0)
+ver('y no le insiste a la planilla enseguida', not avisos)
+cb.manuales([mano], AHORA + 121, pedir=lambda m: CL)
+cb.manuales([mano], AHORA + 135, pedir=lambda m: CL)
 ver('a mano y liberada: pregunta el cliente, una vez', len(avisos) == 1 and avisos[0][2] == ['📤 Ana', '📤 Luis'], avisos)
 ver('sin elegir no manda nada', cb.mirar([mano], AHORA + 20) == [] and not mandados)
 mov = cb.elegir_cliente('manual-34567890', 1, ahora=AHORA + 30)
@@ -431,11 +433,66 @@ cb.olvidar('MOV-1')
 k = len(avisos)
 cb.manuales([orden('COMPLETED')], AHORA + 90, pedir=lambda m: CL)
 ver('la armada desde la tarjeta no se pregunta después', len(avisos) == k)
+# 30/12, Anderson: la foto estaba bajada y la planilla no contestó al mandarla
+bueno = cb.capture_cliente.mandar
+
+
+def lista_para_mandar():
+    nueva()
+    mirar(Falsa(fotos=FOTO))
+    avisos.clear()
+
+
+def planilla(respuestas, estados=()):
+    respuestas, estados, k = list(respuestas), list(estados), []
+    cb.capture_cliente.mandar = lambda mov, foto, origen, **kw: k.append(kw) or respuestas.pop(0)
+    cb.capture_cliente.estado = lambda mov: estados.pop(0)
+    return k
+
+
+lista_para_mandar()
+k = planilla([(None, 'la planilla no contestó')], [None, 'enviando', 'enviado'])
+for s in (60, 61, 90, 120, 150):
+    cb.mirar([orden('COMPLETED')], AHORA + s)
+ver('planilla lenta: la manda una vez, pregunta y confirma', len(k) == 1 and [a[0][:1] for a in avisos] == ['📤', '⏳', '✅'] and
+    not cb.leer_ventas(), (k, avisos))
+lista_para_mandar()
+k = planilla([(None, 'x'), (True, 'enviado')], ['nada'])
+for s in (60, 90):
+    cb.mirar([orden('COMPLETED')], AHORA + s)
+ver('si no había salido, la repite sola', len(k) == 2 and avisos[-1][0][:1] == '✅', (k, avisos))
+lista_para_mandar()
+k = planilla([(None, 'x'), (True, 'enviado')], ['duda'])
+for s in (60, 90, 120, 150):
+    cb.mirar([orden('COMPLETED')], AHORA + s)
+ver('en duda: no la repite, te pregunta con botón', len(k) == 1 and avisos[-1][2] == ['📤 Mandar de nuevo', '✅ FIN'], (k, avisos))
+cb.comando('MOV-1', 'denuevo')
+cb.mirar([orden('COMPLETED')], AHORA + 180)
+ver('y con el botón sale', k[-1] == {'denuevo': True} and avisos[-1][0][:1] == '✅', (k, avisos[-1:]))
+lista_para_mandar()
+k = planilla([(None, 'x')], [None] * 99)
+for s in range(60, 1500, 30):
+    cb.mirar([orden('COMPLETED')], AHORA + s)
+ver('si no contesta en 20 min, avisa una vez y para', len(k) == 1 and [a[0][:1] for a in avisos] == ['📤', '⏳', '❓'], avisos)
+lista_para_mandar()
+k = planilla([(False, 'WAHA no lo aceptó')] * 3)
+for s in (60, 100, 140, 180):
+    cb.mirar([orden('COMPLETED')], AHORA + s)
+ver('error seguro: tres veces y lo dice', len(k) == 3 and 'NO le llegó' in avisos[-1][0] and '📤 Mandar de nuevo' in avisos[-1][2], (k, avisos))
+cb.capture_cliente.mandar = bueno
+nueva()
+r = mirar(Falsa(fotos=FOTO), rev=lambda *a: (False, 'no pude leerlo (timed out)'))
+cb.capture_cliente.revisar = bien
+sigue = cb.leer_ventas()['MOV-1']['porleer'] == 1
+r2 = cb.mirar([orden('BUYER_PAYED')], AHORA + 40)
+ver('planilla lenta al leerla: no dice que está mal, prueba de nuevo sin tocar la pantalla', r == 'falta leerla' and sigue and r2 == []
+    and cb.leer_ventas().get('MOV-1', {}).get('mandar'), (r, r2, avisos))
+
 for m in list(cb.leer_ventas()):
     cb.olvidar(m)
 avisos.clear(), mandados.clear()
 paga = dict(mano, orderNumber='30000000000001', orderStatus='BUYER_PAYED')
-cb.manuales([paga], AHORA, pedir=lambda m: CL)
+cb.manuales([paga], AHORA + 200, pedir=lambda m: CL)
 mov = cb.elegir_cliente('manual-00000001', 1, ahora=AHORA)
 r = cb.mirar_chat(mov, ya=True, P=Falsa(donde='detalle', fotos=FOTO, pagada=True), ahora=AHORA, revisar=bien, carpeta=tmp)
 cb.mirar([paga], AHORA + 10)
