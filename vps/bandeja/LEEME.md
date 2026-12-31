@@ -1,15 +1,13 @@
 # Bandeja central
 
+> **APAGADA desde el 31/12/2026.** El 30/12, a las pocas horas de instalarla, el VPS de WAHA se colgó (contenedores
+> de la bandeja trabados desde las 21:07, WhatsApp cortado desde las 21:18). Sus líneas del cron de root quedaron
+> comentadas. **No volver a instalarla en el VPS de WAHA**: si vuelve, que lea desde otro lado (ver el hilo de john).
+
 Junta los mensajes de WhatsApp y Telegram en la tabla `mensajes` de Supabase, para que Claude los barra y los
 ordene en Mis frentes. Solo lee: no toca la configuración de WAHA ni manda nada.
 
 Los archivos viven en `~/bandeja` de la VPS, con las claves en archivos `.env` que nunca se suben al repo.
-
-## Para que no deje sin memoria a WAHA (31/12)
-
-El cron se instala con `sudo sh ~/bexo-scripts/vps/bandeja/cron_seguro.sh` (o bajándolo del repo). Cada vuelta corre
-solo si quedan más de 250 MB libres, nunca dos a la vez, con un techo de 150 MB por contenedor y 10 min por vuelta.
-Las vueltas salteadas quedan anotadas en `log.txt` / `log_tg.txt`. Las líneas de abajo son las de antes, sin esos frenos.
 
 ## WhatsApp (`importar.mjs`)
 
