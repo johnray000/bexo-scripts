@@ -47,7 +47,7 @@ tareas de CyberCP a las 00:00 UTC (21:00 en Argentina) en un VPS que, sin la cen
 | Archivo | Qué hace |
 |---|---|
 | `vps/webhook_bandeja.py` | `ver` / `aplicar` / `volver`: agrega o saca **solo** el webhook de la bandeja |
-| `vps/vigilar_memoria.sh` | Cron de 5 min, solo sh: anota memoria y swap (sirve para **medir antes**), y con menos de 120 MB dos veces seguidas saca el webhook de la bandeja y avisa por ntfy |
+| `vps/vigilar_memoria.sh` | Cron de 5 min, solo sh: anota memoria y swap (**medir antes**) y `resumen` lo muestra en pocas líneas. Con `APAGAR_BANDEJA=1` en `/etc/vigilar-memoria.env` (etapa siguiente) saca el webhook de la bandeja si baja de 120 MB dos veces seguidas |
 | `vps/bandeja/recuperar_whatsapp.py` | Pasa lo que falta desde una fecha: de a 20 chats, 1 s entre chat y chat, no arranca con menos de 250 MB |
 | `vps/bandeja/telegram_bandeja.py` | Ahora lee solo desde la vuelta anterior (o desde `DESDE=`) |
 | `telefono/telegram_bandeja.sh` | Telegram una vez por hora desde el teléfono. Apagado mientras no exista `~/.bandeja-tg.env` |
@@ -56,8 +56,8 @@ tareas de CyberCP a las 00:00 UTC (21:00 en Argentina) en un VPS que, sin la cen
 
 ## Pasos, de a uno, cada uno con el OK de john
 
-1. **Medir (2 días):** instalar `vigilar_memoria.sh` (instrucciones en su encabezado). Mirar
-   `/var/log/memoria-vps.log`, sobre todo a las 00:00 UTC. Si el piso baja de 150 MB, antes de seguir hay que liberar
+1. **Medir (2 días, en curso desde el 31/12):** `vigilar_memoria.sh` solo mide (instrucciones en su encabezado).
+   Se lee con `sh ~/bexo-scripts/vps/vigilar_memoria.sh resumen`, sobre todo la línea de las 00 UTC. Si el piso baja de 150 MB, antes de seguir hay que liberar
    memoria (por ejemplo, el backup diario de CyberCP o MySQL, si no se usan).
 2. **WhatsApp:** `ssh <vps> python3 - aplicar < ~/bexo-scripts/vps/webhook_bandeja.py` a una hora tranquila. Mirar
    24 h: la planilla sigue recibiendo en 7-8 s, la memoria no baja y Supabase guarda lo nuevo.
