@@ -15,12 +15,16 @@ LOG=~/diagnostico.log
 correr() {   # $@ = argumentos para diagnostico.py
   [ -n "$VPS" ] || { echo "❌ Falta VPS_SSH en ~/.subir-ordenes.env"; return 2; }
   # LogLevel=ERROR: sin avisos de SSH (p. ej. "post-quantum") que tapan el resultado en la notificación
-  OUT=$(ssh -o BatchMode=yes -o ConnectTimeout=20 -o StrictHostKeyChecking=accept-new -o LogLevel=ERROR \
-    "$VPS" python3 - "$@" < "$PY" 2>~/.diag_ssh_err)
+  # 31/12: el VPS quedó colgado aceptando la conexión sin contestar, y el SSH esperaba para siempre (el vigilante
+  # nunca avisaba). ServerAlive corta a los 30 s sin respuesta y timeout pone un techo de 150 s a todo.
+  TO=''; command -v timeout >/dev/null 2>&1 && TO='timeout 150'
+  OUT=$($TO ssh -o BatchMode=yes -o ConnectTimeout=20 -o ServerAliveInterval=10 -o ServerAliveCountMax=3 \
+    -o StrictHostKeyChecking=accept-new -o LogLevel=ERROR "$VPS" python3 - "$@" < "$PY" 2>~/.diag_ssh_err)
   r=$?
-  # 255 = no pudo entrar por SSH
-  if [ $r -eq 255 ]; then
-    echo "❌ Etapa 1: no pude entrar al VPS por SSH (¿VPS apagado o sin internet?)"
+  # 255 = no pudo entrar por SSH (o se cortó); 124 = pasaron 150 s sin terminar
+  if [ $r -eq 255 ] || [ $r -eq 124 ]; then
+    r=255
+    echo "❌ Etapa 1: el VPS no contesta por SSH (¿colgado o apagado?). Restablecelo desde la consola de Google Cloud."
     head -3 ~/.diag_ssh_err
   fi
   echo "$OUT"
