@@ -128,6 +128,9 @@ function clienteDelDirectorio_(tel) {
 
 /** doPost → cada mensaje tuyo. Solo chats de clientes. */
 function registrarMensajeTuyo_(payload) {
+  if (payload.hasMedia === true) {              // ¿es el capture de una venta? (29_CaptureCliente.gs)
+    try { anotarFotoTuya_(payload); } catch (e) { logError_('CAPTURE_CLIENTE', e.message || e); }
+  }
   if (modoIntake_() === 'apagado') return;
   var tel = telefonoChat_(payload);
   if (!tel) return;

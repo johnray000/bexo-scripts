@@ -22,7 +22,8 @@ avisos, mandados = [], []
 bexo_ntfy.tema = lambda: 'tema'
 bexo_ntfy.publicar = lambda t, x, p=3, acciones=(), secuencia=None, **k: avisos.append(
     (t, x, [a['label'] for a in acciones], secuencia)) or True
-cb.capture_cliente.mandar = lambda mov, foto, origen: mandados.append((mov, foto)) or (True, 'enviado')
+cb.capture_cliente.estado = lambda mov, **k: 'nada'
+cb.capture_cliente.mandar = lambda mov, foto, origen, **k: mandados.append((mov, foto)) or (True, 'enviado')
 AHORA = time.mktime((2026, 12, 30, 17, 58, 0, 0, 0, -1))
 LINK = 'https://c2c.binance.com/es-LA/adv?code=1&monto=47600&pago=PagoMovil&mov=%s&seq=rec-%s&fin=https://x/fin'
 malas = 0
@@ -380,9 +381,9 @@ cb.mirar([], AHORA + 3000)
 ver('armada y nunca colocada: se olvida', not cb.leer_ventas())
 nueva()
 cb.mirar([orden('COMPLETED')], AHORA + 10)
-r = cb.mirar([orden('COMPLETED')], AHORA + 700)
-ver('liberada y sin imagen 10 min: te avisa y deja el botón', 'sin capture' in avisos[-1][0] and not mandados and r == []
-    and avisos[-1][2] == ['📷 Buscar capture', '✅ FIN'], avisos[-1:])
+r = cb.mirar([orden('COMPLETED')], AHORA + 1300)
+ver('liberada y sin imagen 20 min: te avisa y deja el botón', 'sin capture' in avisos[-1][0] and not mandados and r == []
+    and avisos[-1][2] == ['📷 Buscar capture', '✅ Ya lo mandé', '✅ FIN'], avisos[-1:])
 
 for m in list(cb.leer_ventas()):
     cb.olvidar(m)
@@ -446,13 +447,13 @@ def lista_para_mandar():
 def planilla(respuestas, estados=()):
     respuestas, estados, k = list(respuestas), list(estados), []
     cb.capture_cliente.mandar = lambda mov, foto, origen, **kw: k.append(kw) or respuestas.pop(0)
-    cb.capture_cliente.estado = lambda mov: estados.pop(0)
+    cb.capture_cliente.estado = lambda mov, **kw: estados.pop(0)
     return k
 
 
 lista_para_mandar()
 k = planilla([(None, 'la planilla no contestó')], [None, 'enviando', 'enviado'])
-for s in (60, 61, 90, 120, 150):
+for s in (60, 61, 90, 125, 190):
     cb.mirar([orden('COMPLETED')], AHORA + s)
 ver('planilla lenta: la manda una vez, pregunta y confirma', len(k) == 1 and [a[0][:1] for a in avisos] == ['📤', '⏳', '✅'] and
     not cb.leer_ventas(), (k, avisos))
@@ -465,20 +466,61 @@ lista_para_mandar()
 k = planilla([(None, 'x'), (True, 'enviado')], ['duda'])
 for s in (60, 90, 120, 150):
     cb.mirar([orden('COMPLETED')], AHORA + s)
-ver('en duda: no la repite, te pregunta con botón', len(k) == 1 and avisos[-1][2] == ['📤 Mandar de nuevo', '✅ FIN'], (k, avisos))
+ver('en duda: no la repite, te pregunta con botón', len(k) == 1 and avisos[-1][2] == ['📤 Mandar de nuevo', '✅ Ya lo mandé', '✅ FIN'], (k, avisos))
 cb.comando('MOV-1', 'denuevo')
 cb.mirar([orden('COMPLETED')], AHORA + 180)
-ver('y con el botón sale', k[-1] == {'denuevo': True} and avisos[-1][0][:1] == '✅', (k, avisos[-1:]))
+ver('y con el botón sale', k[-1].get('denuevo') and not k[0].get('denuevo') and avisos[-1][0][:1] == '✅', (k, avisos[-1:]))
 lista_para_mandar()
 k = planilla([(None, 'x')], [None] * 99)
-for s in range(60, 1500, 30):
+for s in range(60, 4000, 30):
     cb.mirar([orden('COMPLETED')], AHORA + s)
-ver('si no contesta en 20 min, avisa una vez y para', len(k) == 1 and [a[0][:1] for a in avisos] == ['📤', '⏳', '❓'], avisos)
+ver('si no contesta en 45 min, avisa una vez y para', len(k) == 1 and [a[0][:1] for a in avisos] == ['📤', '⏳', '❓'], avisos)
 lista_para_mandar()
-k = planilla([(False, 'WAHA no lo aceptó')] * 3)
-for s in (60, 100, 140, 180):
+k = planilla([(False, 'WhatsApp no contesta')] * 4 + [(True, 'enviado')])
+for s in range(60, 700, 15):
     cb.mirar([orden('COMPLETED')], AHORA + s)
-ver('error seguro: tres veces y lo dice', len(k) == 3 and 'NO le llegó' in avisos[-1][0] and '📤 Mandar de nuevo' in avisos[-1][2], (k, avisos))
+ver('VPS caído 5 min: reintenta espaciado y al volver sale', len(k) == 5 and [a[0][:1] for a in avisos] == ['📤', '⏳', '✅'], (len(k), avisos))
+lista_para_mandar()
+k = planilla([(False, 'WhatsApp no contesta')] * 99)
+for s in range(60, 9000, 15):
+    cb.mirar([orden('COMPLETED')], AHORA + s)
+ver('VPS caído una hora: pocos intentos, y lo dice', len(k) <= 12 and 'NO le llegó' in avisos[-1][0] and
+    avisos[-1][2] == ['📤 Mandar de nuevo', '✅ Ya lo mandé', '✅ FIN'], (len(k), avisos))
+lista_para_mandar()
+k = planilla([(False, 'el comprobante no tiene teléfono')])
+cb.mirar([orden('COMPLETED')], AHORA + 60)
+ver('error que no se arregla solo: lo dice enseguida', 'NO le llegó' in avisos[-1][0], avisos)
+lista_para_mandar()
+k = planilla([(True, 'a mano')])
+cb.mirar([orden('COMPLETED')], AHORA + 60)
+ver('ya se lo mandó john: cierra sin repetir', 'mandaste vos' in avisos[-1][0] and not cb.leer_ventas() and k[0]['monto'] == 47600 and
+    k[0]['desde'] == AHORA - 240, (k, avisos))
+lista_para_mandar()
+k = planilla([(None, 'quiza')])
+for s in (60, 100, 200):
+    cb.mirar([orden('COMPLETED')], AHORA + s)
+ver('una foto de john que no se lee: pregunta y espera', len(k) == 1 and avisos[-1][2] == ['✅ Ya lo mandé', '📤 Mandarlo', '✅ FIN'], avisos)
+cb.comando('MOV-1', 'listo')
+ver('con "Ya lo mandé" termina', not cb.leer_ventas() and 'Listo' in avisos[-1][0], avisos[-1:])
+nueva()
+consultas = []
+cb.capture_cliente.estado = lambda mov, **kw: consultas.append(kw) or ('a mano' if len(consultas) > 2 else None)
+r = [cb.mirar([orden('COMPLETED')], AHORA + s) for s in range(60, 300, 15)]
+ver('liberó a mano y sin foto: sigue buscando y, cuando john la manda, deja de buscar', r[0] == ['MOV-1'] and r[-1] == [] and
+    len(consultas) == 3 and not cb.leer_ventas(), (r, consultas))
+cb.capture_cliente.estado = lambda mov, **k: 'nada'
+nueva()
+cb.mirar([orden('COMPLETED')], AHORA + 5)
+
+
+class Cierra(Falsa):
+    def tocar(self, que, c):
+        super().tocar(que, c)
+        cb.olvidar('MOV-1')
+
+
+P = Cierra(donde='anuncios', fotos=FOTO)
+ver('si la cierra en medio de la búsqueda, suelta la pantalla', mirar(P) == 'terminada' and len(P.tocados) == 1, P.tocados)
 cb.capture_cliente.mandar = bueno
 nueva()
 r = mirar(Falsa(fotos=FOTO), rev=lambda *a: (False, 'no pude leerlo (timed out)'))
