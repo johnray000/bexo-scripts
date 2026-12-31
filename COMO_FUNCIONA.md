@@ -213,8 +213,11 @@ Después de tu huella, `mercantil_pago.py` y `mercantil_transferencia.py` espera
    comprobante por esos Bs y te avisa "📷 Capture bajado · falta liberar". Te deja en el chat, donde está Pago recibido. Al cliente
    todavía no le manda nada. Si a los 5 min no hay imagen, la pide una vez (`MENSAJE`, `PEDIR_A_LOS_S`).
 3. **Liberaste con tu huella**: la manda al cliente sin tocar la pantalla. Si la planilla no contesta, pregunta en qué quedó
-   y solo la repite si no había salido (nunca dos veces a ciegas); insiste 20 min y, si no puede confirmarlo, lo dice. Si no la tenía (liberaste antes), la busca ahí.
+   y solo la repite si no había salido (nunca dos veces a ciegas); insiste 45 min, cada vez más espaciado, y si no puede confirmarlo, lo dice. Si no la tenía (liberaste antes), la busca ahí.
    Si no coincide: "📤 Mandar igual". Cancelada: nada, y botón Rearmar.
+   **Podés adelantarte siempre**: liberar o mandar el capture vos. Una foto tuya en el chat del cliente, desde que se creó la
+   orden, que sea un comprobante por esos Bs cierra la venta ("ya se lo mandaste vos"). Si no se puede leer, pregunta. El
+   botón "✅ Ya lo mandé" la cierra a mano. Las fotos se ven por el webhook; a WhatsApp se le pregunta solo antes de mandar.
 4. **Venta en VES hecha a mano**: al marcarla pagada pregunta de qué cliente es, con hasta 3 botones (comprobantes de las
    últimas 12 h con los Bs más parecidos, `clientesParaVenta_` en 29_CaptureCliente.gs). Sin tocar nada, no manda nada.
 

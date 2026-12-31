@@ -69,4 +69,30 @@ cae=true; pide('MOV-1#23'); cae=false; chat=[{fromMe:true,hasMedia:true,timestam
 ver('en duda, pero la foto está en el chat: enviado',pide('MOV-1#23',{consultar:true}).estado==='enviado'); chat=[];
 cache['capt_MOV-1#24']='E'+(Date.now()-8*60e3);
 ver('un envío cortado a la mitad queda en duda',pide('MOV-1#24',{consultar:true}).estado==='duda');
+// 30/12 (john): si el capture ya se lo mandó él, no se repite
+let lecturas=0, monto=47600, esComp=true, sinLeer=false, chatCae=null;
+Object.assign(ctx,{telefonoChat_:p=>String(p.to||'').replace(/\D/g,''),esComprobanteMedia_:m=>m.hasMedia&&!m.audio,
+  leerComprobante_:()=>{lecturas++;return sinLeer?null:{es_comprobante:esComp,monto:monto};},
+  escGet_:u=>{if(chatCae)throw new Error(chatCae);return u.includes('/messages/')?{media:{url:'http://waha/f'}}:chat;}});
+ctx.Utilities.base64Encode=()=>'x';
+let nEnv=0; ctx.UrlFetchApp.fetch=(u,o)=>{if(o.payload)nEnv++;return {getResponseCode:()=>200,getContentText:()=>JSON.stringify({id:'true_584140000000@c.us_BOTBOT'+nEnv}),getBlob:()=>({getBytes:()=>[]})};};
+const T0=Math.floor(Date.now()/1000), limpia=()=>{Object.keys(cache).forEach(k=>delete cache[k]);chat=[];lecturas=0;monto=47600;esComp=true;sinLeer=false;chatCae=null;nEnv=0;};
+const foto=(id,x)=>ctx.anotarFotoTuya_(Object.assign({id:'true_584140000000@c.us_'+id,to:'584140000000@c.us',hasMedia:true,timestamp:T0,media:{url:'http://waha/x'}},x));
+const V={monto:47600,desde:T0-300}, manda=(m,x)=>pide(m,Object.assign({},V,x)), cons=(m,x)=>pide(m,Object.assign({consultar:true},V,x));
+limpia(); r=manda('MOV-1'); ver('sin foto tuya: la manda',r.ok&&r.estado==='enviado'&&nEnv===1,r);
+foto('BOTBOT1'); r=manda('MOV-1#2'); ver('la foto que mandó el bot por otra venta no cuenta como tuya',r.estado==='enviado'&&nEnv===2&&!lecturas,r);
+limpia(); foto('AAAAAA'); r=cons('MOV-1'); ver('mandaste el capture: lo reconoce por los Bs',r.estado==='a mano',r);
+r=manda('MOV-1'); ver('y no lo repite',r.ok&&r.estado==='a mano'&&nEnv===0&&lecturas===1,r);
+r=cons('MOV-1#2'); ver('una foto cuenta para una sola venta',r.estado==='nada',r);
+limpia(); foto('AAAAAA'); monto=5000; r=manda('MOV-1'); ver('foto tuya por otros Bs: es de otra cosa, lo manda',r.estado==='enviado'&&nEnv===1,r);
+limpia(); foto('AAAAAA'); esComp=false; r=manda('MOV-1'); ver('foto que no es comprobante: lo manda',r.estado==='enviado',r);
+limpia(); foto('AAAAAA',{timestamp:T0-900}); r=manda('MOV-1'); ver('foto de antes de la orden: no cuenta',r.estado==='enviado'&&!lecturas,r);
+limpia(); foto('AAAAAA'); sinLeer=true; r=manda('MOV-1'); ver('no se puede leer: no la manda, pregunta',!r.ok&&r.estado==='quiza'&&nEnv===0,r);
+cons('MOV-1');cons('MOV-1'); ver('y no la lee de nuevo en cada consulta',lecturas===1,lecturas);
+r=manda('MOV-1',{denuevo:true}); ver('si decís Mandarlo, sale',r.estado==='enviado'&&nEnv===1,r);
+limpia(); foto('AAAAAA',{audio:true}); r=manda('MOV-1'); ver('un audio tuyo no cuenta',r.estado==='enviado'&&!lecturas,r);
+limpia(); chat=[{id:'true_584140000000@c.us_CCCCCC',fromMe:true,hasMedia:true,timestamp:T0}]; r=cons('MOV-1'); const sinVps=r.estado==='nada'; r=manda('MOV-1');
+ver('webhook cortado: la encuentra en el chat antes de mandar (consultar no le pregunta al VPS)',sinVps&&r.estado==='a mano'&&nEnv===0,r);
+limpia(); chatCae='Timeout'; r=manda('MOV-1'); ver('WhatsApp no contesta: no manda y queda para reintentar',r.error==='WhatsApp no contesta'&&nEnv===0&&!cache['capt_MOV-1'],r);
+limpia(); chatCae='WAHA 404 en x'; r=manda('MOV-1'); ver('chat que no se deja leer: lo manda igual',r.estado==='enviado',r);
 console.log(bien+'/'+total+' bien'); process.exit(bien===total?0:1);

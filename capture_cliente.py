@@ -56,15 +56,17 @@ def pedir(datos, env, abrir, espera):
         return json.loads(resp.read().decode())
 
 
-def mandar(mov, png, origen, env=ENV_PLANILLA, abrir=None, denuevo=False):
+def mandar(mov, png, origen, env=ENV_PLANILLA, abrir=None, denuevo=False, monto=0, desde=0):
     """Le pide al Apps Script que mande la foto al cliente del comprobante mov ("MOV-…" o "MOV-…#2" en un reparto).
     (True, 'enviado') · (False, motivo): seguro que no salió · (None, 'enviando' | 'duda' | motivo): no se sabe, puede
-    estar saliendo. Con None no hay que decir que no se mandó ni mandarla otra vez sin preguntar antes estado()."""
+    estar saliendo. (True, 'a mano') y (None, 'quiza'): con monto y desde, si ya se lo mandó john. Con None no hay que decir que no se mandó ni mandarla otra vez sin preguntar antes estado()."""
     if not mov:
         return False, 'sin comprobante (pago a mano): mandalo vos'
     if not png:
         return False, 'no pude sacar la captura'
     datos = {'captureCliente': mov, 'origen': origen, 'imagen': base64.b64encode(png).decode()}
+    if monto and desde:
+        datos.update(monto=monto, desde=int(desde))
     if denuevo:
         datos['denuevo'] = True
     try:
@@ -80,10 +82,13 @@ def mandar(mov, png, origen, env=ENV_PLANILLA, abrir=None, denuevo=False):
     return False, d.get('error') or 'la planilla no dijo por qué'
 
 
-def estado(mov, env=ENV_PLANILLA, abrir=None):
-    """¿Qué pasó con ese envío? 'enviado', 'enviando', 'duda', 'nada' o None (la planilla no contesta)."""
+def estado(mov, env=ENV_PLANILLA, abrir=None, monto=0, desde=0, espera=40):
+    """¿Qué pasó con ese envío? 'enviado', 'a mano' (se lo mandó john), 'quiza' (una foto suya que no se pudo leer), 'enviando', 'duda', 'nada' o None (la planilla no contesta)."""
     try:
-        e = pedir({'captureCliente': mov, 'consultar': True}, env, abrir, 40).get('estado')
+        datos = {'captureCliente': mov, 'consultar': True}
+        if monto and desde:
+            datos.update(monto=monto, desde=int(desde))
+        e = pedir(datos, env, abrir, espera).get('estado')
     except (OSError, ValueError, KeyError, http.client.HTTPException):
         return None
     return 'enviado' if e == 'ya enviado' else e

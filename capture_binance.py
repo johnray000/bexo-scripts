@@ -46,10 +46,12 @@ VIAJES = 2                    # veces que va solo hasta el chat en cada etapa (c
 SIN_REALIZAR_S = 3 * 60       # armada y no aparece en Binance: "¿realizaste la orden?"
 PEDIR_A_LOS_S = 5 * 60
 SIN_ORDEN_S = 45 * 60         # la armaste y no la colocaste: se olvida
-INSISTIR_S = 20 * 60          # la planilla no confirma el envío: hasta cuándo se le pregunta
+INSISTIR_S = 45 * 60          # el envío no se confirma: hasta cuándo se insiste
+ESPERAS = (20, 30, 60, 120, 300, 600)   # entre intento e intento, cada vez más: con el VPS caído no hay que cargarlo
+SIN_ARREGLO = 'no deja mandar fotos|sin comprobante|no encontré el comprobante|no tiene teléfono|vacía|no autorizado|captura'
 SIN_LEER = 'no pude leerlo ('  # no contestó la planilla (no es que la foto esté mal)
 FIN_S = 3 * 3600              # tope de una venta anotada
-DESPUES_DE_LIBERAR_S = 10 * 60   # liberada y sin imagen: hasta cuándo se sigue mirando
+DESPUES_DE_LIBERAR_S = 20 * 60   # liberada y sin imagen: hasta cuándo se sigue mirando
 MENSAJE = 'Hola, me pasas por favor el capture del pago? Muchas gracias'   # sin acentos: adb no los escribe
 VACIO = ('', 'ingresa un mensaje')
 MIS_BOTONES = ('Chat', 'la imagen del chat', 'descargar la imagen', 'el campo del mensaje', 'enviar el mensaje',
@@ -182,7 +184,7 @@ def mirar(ordenes, ahora=None):
     con_ventas(lambda v: emparejar(v, ordenes, ahora))
     por_n, pantalla = {o['orderNumber']: o for o in ordenes}, []
     for mov, v in leer_ventas().items():
-        if ahora - v['armada'] > (FIN_S if v['orden'] else SIN_ORDEN_S):
+        if ahora - v['armada'] > (FIN_S if v['orden'] else SIN_ORDEN_S) and not (v.get('liberada') and v.get('mandar')):
             olvidar(mov)
             continue
         if not v['orden']:
@@ -231,12 +233,13 @@ def mirar(ordenes, ahora=None):
                 if v.get('mandar'):                   # si no, la lectura no coincidió: espera tu "📤 Mandar igual"
                     enviar(v, ahora)
             elif ahora - v['liberada'] <= DESPUES_DE_LIBERAR_S:
-                pantalla.append(mov)
-            elif not v.get('rendida'):
+                if not ya_se_lo_mando(v, ahora):
+                    pantalla.append(mov)
+            elif not v.get('rendida') and not ya_se_lo_mando(v, ahora, seguro=True):
                 guardar(mov, rendida=True)
                 avisar(v, '⚠️ Venta liberada sin capture', 'No encontré la imagen: al cliente no le mandé nada. Abrí el '
                        'chat de la orden y tocá Buscar capture, o mandásela vos.',
-                       extra=[boton(v, '📷 Buscar capture', 'ya')], fin=True)
+                       extra=[boton(v, '📷 Buscar capture', 'ya'), boton(v, '✅ Ya lo mandé', 'listo')], fin=True)
     return pantalla
 
 
@@ -310,43 +313,79 @@ def enviar(v, ahora=None):
     mov, ahora = v['mov'], ahora or time.time()
     if ahora < v.get('proximo', 0):
         return False
-    reintentar = [boton(v, '📤 Mandar de nuevo', 'denuevo')]
+    botones = [boton(v, '📤 Mandar de nuevo', 'denuevo'), boton(v, '✅ Ya lo mandé', 'listo')]
     try:
         with open(v['foto'], 'rb') as f:
             foto = f.read()
     except OSError:
         foto = b''
+    desde = v.get('primero') or ahora
+    n = v.get('intentos', 0)
+    guardar(mov, primero=desde, intentos=n + 1, proximo=ahora + ESPERAS[min(n, len(ESPERAS) - 1)])
+    datos = {'monto': v['monto'], 'desde': v.get('creada', 0)}
     ok, motivo = None, ''
     if v.get('sin_saber'):
-        motivo = capture_cliente.estado(mov) or 'la planilla no contesta'
-        ok = True if motivo == 'enviado' else None
+        motivo = capture_cliente.estado(mov, **datos) or 'la planilla no contesta'
+        ok = True if motivo in ('enviado', 'a mano') else None
     if not v.get('sin_saber') or motivo == 'nada':
-        denuevo = bool(v.get('denuevo'))
-        guardar(mov, denuevo=False, sin_saber=v.get('sin_saber') or ahora)   # si esto se corta en el medio, pregunta antes
-        ok, motivo = capture_cliente.mandar(mov, foto, 'binance', **({'denuevo': True} if denuevo else {}))
+        if v.get('denuevo'):
+            datos['denuevo'] = True
+        guardar(mov, denuevo=False, sin_saber=True)     # si esto se corta en el medio, pregunta antes de repetir
+        ok, motivo = capture_cliente.mandar(mov, foto, 'binance', **datos)
+    if mov not in leer_ventas():
+        return False                               # la cerraste vos mientras tanto
     if ok:
-        olvidar(mov)
-        avisar(v, '✅ Capture enviado al cliente', 'Venta liberada, Bs %s. Tocá FIN para pasarla a CONTADO.'
-               % bs(v['monto']), fin=True)
+        cerrar(v, motivo)
         return True
-    if ok is False:                                # seguro que no salió
-        fallos = v.get('fallos', 0) + 1
-        guardar(mov, fallos=fallos, sin_saber=0, proximo=ahora + 30)
-        if fallos >= 3:
-            guardar(mov, mandar=False, fallos=0)
-            avisar(v, '⚠️ Al cliente NO le llegó el capture', '%s. Probé 3 veces. La foto está en Descargas/%s.'
-                   % (motivo[:1].upper() + motivo[1:], os.path.basename(v['foto'])), extra=reintentar, fin=True)
-        return False
-    desde = v.get('sin_saber') or ahora
-    guardar(mov, sin_saber=desde, proximo=ahora + 20)
-    if motivo == 'duda' or ahora - desde > INSISTIR_S:
+    guardar(mov, sin_saber=ok is None)
+    if motivo in ('duda', 'quiza'):
         guardar(mov, mandar=False)
-        avisar(v, '❓ No sé si le llegó el capture', 'WhatsApp o la planilla no me confirmaron. Mirá el chat del cliente: si '
-               'no está, tocá Mandar de nuevo.', extra=reintentar, fin=True)
+        if motivo == 'quiza':
+            avisar(v, '❓ ¿Ya le mandaste el capture?', 'Vi una foto tuya en su chat y no pude leer si es la de Bs %s. No le '
+                   'mando nada hasta que me digas.' % bs(v['monto']), extra=[botones[1], boton(v, '📤 Mandarlo', 'denuevo')], fin=True)
+        else:
+            avisar(v, '❓ No sé si le llegó el capture', 'WhatsApp no me confirmó. Mirá el chat del cliente: si no está, tocá '
+                   'Mandar de nuevo.', extra=botones, fin=True)
+    elif ok is False and re.search(SIN_ARREGLO, motivo) or ahora - desde > INSISTIR_S:
+        guardar(mov, mandar=False)
+        if ok is None:
+            avisar(v, '❓ No sé si le llegó el capture', 'La planilla no me confirmó en %d min. Mirá el chat del cliente: si no '
+                   'está, tocá Mandar de nuevo.' % (INSISTIR_S // 60), extra=botones, fin=True)
+        else:
+            avisar(v, '⚠️ Al cliente NO le llegó el capture', '%s. Dejé de probar. La foto está en Descargas/%s.'
+                   % (motivo[:1].upper() + motivo[1:], os.path.basename(v['foto'])), extra=botones, fin=True)
     elif not v.get('avise_lenta'):
         guardar(mov, avise_lenta=True)
-        avisar(v, '⏳ Mandando el capture al cliente', 'La planilla está lenta. Sigo yo y te confirmo: no lo mandes vos.', 3)
+        avisar(v, '⏳ Todavía no confirmé el capture', '%s. Sigo probando hasta las %s. Si es urgente, fijate que no esté en su '
+               'chat y mandáselo vos: lo detecto y no lo repito.' % (
+                   'La planilla está lenta' if ok is None else motivo[:1].upper() + motivo[1:],
+                   time.strftime('%H:%M', time.localtime(desde + INSISTIR_S))), 3, extra=[botones[1]])
     return False
+
+
+def cerrar(v, como):
+    """La venta terminó: el capture ya está en el chat del cliente."""
+    olvidar(v['mov'])
+    if como == 'a mano':
+        avisar(v, '✅ El capture ya se lo mandaste vos', 'Vi tu foto por Bs %s en su chat: no busco ni mando nada más. Tocá FIN '
+               'para pasarla a CONTADO.' % bs(v['monto']), 3, fin=True)
+    else:
+        avisar(v, '✅ Capture enviado al cliente', 'Venta liberada, Bs %s. Tocá FIN para pasarla a CONTADO.'
+               % bs(v['monto']), fin=True)
+
+
+def ya_se_lo_mando(v, ahora, seguro=False):
+    """Liberada y sin la foto: ¿se la mandó john mientras tanto? Le pregunta a la planilla (no al VPS) al liberar y cada vez
+    más espaciado. Si no contesta, se sigue buscando igual. True si cerró la venta."""
+    n = v.get('pregunte_mano', 0)
+    if ahora < v.get('proxima_mano', 0) and not seguro:
+        return False
+    guardar(v['mov'], pregunte_mano=n + 1, proxima_mano=ahora + 60 * 2 ** min(n, 3))
+    e = capture_cliente.estado(v['mov'], monto=v['monto'], desde=v.get('creada', 0), espera=20)
+    if e not in ('a mano', 'enviado') or v['mov'] not in leer_ventas():
+        return False
+    cerrar(v, e)
+    return True
 
 
 def releer(v, ahora=None, revisar=None):
@@ -740,6 +779,8 @@ def ir_al_chat(P, v, iguales, ya):
 
     tope = time.time() + (200 if ya else 90)       # solo, no le ocupa el teléfono a una orden que esté esperando
     while time.time() < tope and van('pasos', 45):
+        if v['mov'] not in leer_ventas():
+            return 'terminada', None               # la cerraste vos: no sigue moviendo la pantalla
         cs = P.leer()
         p = que_pantalla(cs)
         if p == 'otra' and not cs and P.en_inicio():
@@ -886,6 +927,9 @@ def mirar_chat(mov, ya=False, P=None, ahora=None, revisar=None, carpeta=None):
         if not ya and viajes >= VIAJES:
             return 'otra pantalla'
         r, cs = ir_al_chat(P, v, iguales, ya)
+        if r == 'terminada':
+            P.cerrar_viaje(True)
+            return r
         if r == 'ocupada':
             P.cerrar_viaje(True)
             if ya:
@@ -950,6 +994,8 @@ def traer_capture(P, v, foto, revisar, carpeta, ahora):
 def lectura(v, ok, detalle):
     """Qué se hace con la foto bajada, según lo que leyó la planilla."""
     mov = v['mov']
+    if mov not in leer_ventas():
+        return 'terminada'                         # la cerraste vos mientras se leía
     if ok:
         guardar(mov, mandar=True, porleer=0, proximo=0)
         if leer_ventas().get(mov, {}).get('liberada'):
@@ -977,8 +1023,12 @@ def comando(mov, que):
         bexo_ntfy.publicar('Esa venta ya terminó', 'No quedó nada pendiente de ese comprobante.', 2,
                            secuencia=bexo_ntfy.secuencia(mov))
         return 'terminada'
+    if que == 'listo':
+        olvidar(mov)
+        avisar(v, '👍 Listo, ya se lo mandaste vos', 'No busco ni mando nada más por esos Bs %s.' % bs(v['monto']), 3, fin=True)
+        return 'cerrada'
     if que == 'denuevo':                           # no se sabía si le llegó y vos viste que no
-        guardar(mov, mandar=True, denuevo=True, sin_saber=0, fallos=0, proximo=0, avise_lenta=False)
+        guardar(mov, mandar=True, denuevo=True, sin_saber=False, primero=0, intentos=0, proximo=0, avise_lenta=False)
         return 'mandar de nuevo'
     if que == 'enviar':
         guardar(mov, mandar=True, porleer=0, proximo=0)
@@ -1026,7 +1076,7 @@ if __name__ == '__main__':
     mov_, que_ = sys.argv[1], sys.argv[2] if len(sys.argv) > 2 else ''
     try:
         candado_ = b.un_solo_recorrido()   # si se está armando otra orden, no se pisa: la próxima vuelta
-        r_ = comando(mov_, que_) if que_ in ('ya', 'enviar', 'denuevo', 'otra', 'c1', 'c2', 'c3') else mirar_chat(mov_)
+        r_ = comando(mov_, que_) if que_ in ('ya', 'enviar', 'denuevo', 'listo', 'otra', 'c1', 'c2', 'c3') else mirar_chat(mov_)
         print(time.strftime('%d/%m %H:%M:%S'), mov_, r_, flush=True)
     except (b.Frenado, OSError, ValueError, ET.ParseError, subprocess.SubprocessError) as e:
         print(time.strftime('%d/%m %H:%M:%S'), mov_, 'no pude:', e, flush=True)
