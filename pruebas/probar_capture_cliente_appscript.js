@@ -1,15 +1,16 @@
 // Prueba sin Google el capture al cliente: node pruebas/probar_capture_cliente_appscript.js (desde la raíz del repo)
 const fs=require('fs'),vm=require('vm');
 const enviados=[], errores=[]; let respuesta={code:201,txt:'{}'};
-const cache={};
+const cache={}; let chat=[], cae=false;
 const ctx={console, C:{TELEFONO:3,NOMBRE:2}, WAHA_URL:'http://waha', WAHA_API_KEY:'k', MI_TELEFONO:'59899000000',
   propsBot_:()=>({getProperty:k=>k==='ORDENES_TOKEN'?'tok':null}),
   hojaMovimientos_:()=>null,
   filaPorId_:(sh,id)=>id==='MOV-1'?{datos:['MOV-1','Cliente','+58 414-000-0000']}:(id==='MOV-2'?{datos:['MOV-2','X','']}:null),
   logError_:(e,d)=>errores.push(e+' '+d),
-  CacheService:{getScriptCache:()=>({get:k=>cache[k]||null,put:(k,v)=>{cache[k]=v;}})},
+  CacheService:{getScriptCache:()=>({get:k=>cache[k]||null,put:(k,v)=>{cache[k]=v;},remove:k=>{delete cache[k];}})},
+  LockService:{getUserLock:()=>({waitLock(){},releaseLock(){}})},escGet_:()=>chat,
   ContentService:{createTextOutput:t=>({t,setMimeType(){return JSON.parse(t);}}),MimeType:{JSON:1}},
-  UrlFetchApp:{fetch:(u,o)=>{enviados.push({u,p:JSON.parse(o.payload)});return {getResponseCode:()=>respuesta.code,getContentText:()=>respuesta.txt};}},
+  UrlFetchApp:{fetch:(u,o)=>{enviados.push({u,p:JSON.parse(o.payload)});if(cae)throw new Error('Timeout');return {getResponseCode:()=>respuesta.code,getContentText:()=>respuesta.txt};}},
   Logger:{log:()=>{}}};
 vm.createContext(ctx);
 vm.runInContext(fs.readFileSync('apps-script/29_CaptureCliente.gs','utf8'),ctx);
@@ -53,4 +54,19 @@ const F=[['ID'],['A','Ana','54911',h(1),'LEIDO','ARS',20000],['B','Beto','54912'
 ctx.hojaMovimientos_=()=>({getDataRange:()=>({getValues:()=>F})});
 const cl=ctx.captureClienteWeb_({captureCliente:'-',candidatos:5000,token:'tok'});
 ver('candidatos: el de Bs más parecidos primero, sin viejos, duplicados, otra moneda ni ya enviados',cl.ok&&cl.clientes.map(x=>x.id).join()==='B,A',cl);
+// 30/12: la planilla o WAHA lentas
+ctx.C={TELEFONO:3,NOMBRE:2};ctx.hojaMovimientos_=()=>null;
+const pide=(mov,x)=>ctx.captureClienteWeb_(Object.assign({captureCliente:mov,imagen:img,token:'tok'},x)), va=()=>enviados.length;
+ver('consultar uno sin mandar: nada, y no manda',(()=>{const a=va();return pide('MOV-1#20',{consultar:true}).estado==='nada'&&va()===a;})());
+cache['capt_MOV-1#21']='E'+Date.now();
+ver('si otro pedido lo está mandando, no lo repite',(()=>{const a=va();return pide('MOV-1#21').estado==='enviando'&&va()===a;})());
+cae=true; r=pide('MOV-1#22'); cae=false;
+ver('WAHA no contesta: queda en duda',r.estado==='duda'&&!r.ok&&pide('MOV-1#22',{consultar:true}).estado==='duda',r);
+ver('en duda no repite solo',(()=>{const a=va();return pide('MOV-1#22').estado==='duda'&&va()===a;})());
+ver('con Mandar de nuevo, sí',(()=>{const a=va();return pide('MOV-1#22',{denuevo:true}).ok&&va()===a+1;})());
+ver('ya enviado: ni con Mandar de nuevo',(()=>{const a=va();return pide('MOV-1#22',{denuevo:true}).estado==='ya enviado'&&va()===a;})());
+cae=true; pide('MOV-1#23'); cae=false; chat=[{fromMe:true,hasMedia:true,timestamp:Math.floor(Date.now()/1000)}];
+ver('en duda, pero la foto está en el chat: enviado',pide('MOV-1#23',{consultar:true}).estado==='enviado'); chat=[];
+cache['capt_MOV-1#24']='E'+(Date.now()-8*60e3);
+ver('un envío cortado a la mitad queda en duda',pide('MOV-1#24',{consultar:true}).estado==='duda');
 console.log(bien+'/'+total+' bien'); process.exit(bien===total?0:1);

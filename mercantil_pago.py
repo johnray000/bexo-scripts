@@ -652,8 +652,8 @@ def pagar(telefono, cedula, banco, monto, tel=None, mov='', fin='', partes=0):
         T.avisar('Mercantil: no vi el "¡Listo!"', 'Pasaron %d s. Revisá en la app si salió; si salió, tocá FIN.'
                  % ESPERA_LISTO_S, 4, botones(mov, fin))
         return 'sin listo'
+    marcar_pagado(mov, ref, monto=monto)   # antes que el capture: si la planilla tarda, que no se pueda pagar dos veces
     capture = capture_si_salio(mov, exitoso=lambda v: any('Tu Tpago fue exitoso' in n.t for n in v))
-    marcar_pagado(mov, ref, monto=monto)
     faltan = faltan_partes(mov, partes)
     cual = ' (pago %s de %s)' % (mov.split('#')[1], partes) if partes and '#' in mov else ''
     # en un reparto, FIN recién cuando están todos: si no, pasaría a CONTADO con un pago pendiente

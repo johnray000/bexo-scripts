@@ -221,5 +221,12 @@ ver('pago 2 de 4 hecho: botón ▶ Pago 3 al tema de comandos', bs and bs[0]['la
     bs[0]['body'] == 'mercantil MOV-7#3' and bs[0]['url'].endswith('-cmd'), bs)
 ver('sin pagos pendientes no hay ▶', not any('▶' in b['label'] for b in mercantil_pago.botones('MOV-7#4', 'https://x/fin')))
 bexo_ntfy.tema = _t
+import queue  # noqa: E402
+cola_ = queue.Queue()
+mira = {'message': 'capture-binance MOV-1 mirar'}
+solo = esc.cede_el_turno(mira, cola_)
+cola_.put(({'message': L}, 0))
+ver('mirar el chat le cede el turno a una orden en la cola', not solo and esc.cede_el_turno(mira, cola_) and
+    not esc.cede_el_turno({'message': 'capture-binance MOV-1 ya'}, cola_))
 print('%d de %d bien' % (bien, n))
 sys.exit(0 if bien == n else 1)

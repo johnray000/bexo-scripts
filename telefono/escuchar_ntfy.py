@@ -53,7 +53,7 @@ CANDADO = os.path.expanduser('~/.escuchar_ntfy.lock')
 
 # 30/12: el capture de las ventas de Binance (capture_binance.py). Los botones de sus avisos mandan "ya", "enviar",
 # "otra" o "c1" (el cliente de una venta hecha a mano); "mirar" lo pone vigilar_ventas en la misma cola, así nunca se pisa con una orden o un pago en curso.
-CMD_CAPTURE = re.compile(r'^capture-binance ([\w.:-]{1,80}(?:#\d{1,2})?) (mirar|ya|enviar|otra|c[1-3])$')
+CMD_CAPTURE = re.compile(r'^capture-binance ([\w.:-]{1,80}(?:#\d{1,2})?) (mirar|ya|enviar|denuevo|otra|c[1-3])$')
 LOG_CAPTURE = os.path.expanduser('~/capture_binance.log')
 CAPTURE_EN_COLA = set()
 
@@ -365,12 +365,24 @@ def escuchar():
     try:
         while True:
             ev, recibido = cola.get()
+            if cede_el_turno(ev, cola):
+                continue
             try:
                 procesar(ev, recibido=recibido)
             except Exception as e:  # noqa: BLE001  (un comando que falla no puede dejar al teléfono sordo)
                 print('%s error con un comando: %s' % (hora(), e), flush=True)
     except KeyboardInterrupt:
         print('chau', flush=True)
+
+
+def cede_el_turno(ev, cola):
+    """Mirar el chat por su cuenta espera si hay una orden, un pago o un botón en la cola (30/12). Se vuelve a pedir solo."""
+    m = CMD_CAPTURE.match((ev.get('message') or '').strip())
+    if not m or m.group(2) != 'mirar' or not any(
+            not (x[0].get('message') or '').strip().endswith(' mirar') for x in list(cola.queue)):
+        return False
+    CAPTURE_EN_COLA.discard(m.group(1))
+    return True
 
 
 def leer_comandos(t, cola):
